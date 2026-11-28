@@ -62,3 +62,10 @@
 /* Keep CodeMirror and both Live panes aligned with the selected application theme. */
 .source-editor .cm-editor,.source-editor .cm-scroller{background:var(--panel);color:var(--text)}
 .markdown-preview{background:var(--panel)}
+
+/* Keep the CodeMirror completion menu readable in all application themes. */
+.source-editor .cm-tooltip-autocomplete{background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:7px;box-shadow:0 6px 22px rgba(0,0,0,.18);overflow:hidden}
+.source-editor .cm-tooltip-autocomplete ul li{padding:4px 8px}
+.source-editor .cm-tooltip-autocomplete ul li[aria-selected]{background:var(--selected);color:var(--text)}
+.source-editor .cm-tooltip-autocomplete .cm-completionLabel{color:var(--text)}
+.source-editor .cm-tooltip-autocomplete .cm-completionDetail{color:var(--muted);font-size:11px;margin-left:10px}

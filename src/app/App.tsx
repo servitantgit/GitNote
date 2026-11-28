@@ -147,6 +147,13 @@ export function App() {
     [notes, activeTab],
   );
   const activeBacklinks = useMemo(() => activeNote ? findBacklinks(notes, activeNote) : [], [activeNote, notes]);
+  const workspaceLinkSuggestions = useMemo(() => {
+    const noteTitles = new Map(notes.map(note => [note.id, note.title.trim()]));
+    return fileNodes.filter(node => node.kind === 'file').map(node => ({
+      path: node.path,
+      title: (node.documentId && noteTitles.get(node.documentId)) || node.name,
+    }));
+  }, [fileNodes, notes]);
   const activeBinaryDocument = activeTab && workspaceTabDocumentType(activeTab) === 'binary'
     ? binaryDocumentRecords[workspaceTabDocumentId(activeTab)] ?? null
     : null;
@@ -754,7 +761,7 @@ export function App() {
                     : <Suspense fallback={<div className="office-viewer-loading">Завантаження редактора документа…</div>}><OfficeDocumentViewer document={document} onSave={save} onDirtyChange={dirty} onError={error} printRequest={ui.printRequest} downloadRequest={ui.downloadRequest} /></Suspense>}
               </div>;
             })}
-            {activeNote && <div className="workspace-document-panel"><EditorWorkspace documentId={activeNote.id} editorStates={editorStatesRef.current} backlinks={activeBacklinks} onOpenBacklink={openBacklink} scrollPosition={scrollPositionsRef.current.get(activeNote.id)} onScrollPositionChange={handleScrollPositionChange} mode={mode} onModeChange={setMode}
+            {activeNote && <div className="workspace-document-panel"><EditorWorkspace documentId={activeNote.id} editorStates={editorStatesRef.current} backlinks={activeBacklinks} onOpenBacklink={openBacklink} linkSuggestions={workspaceLinkSuggestions} scrollPosition={scrollPositionsRef.current.get(activeNote.id)} onScrollPositionChange={handleScrollPositionChange} mode={mode} onModeChange={setMode}
                 lineWrapping={preferences.lineWrapping} lineNumbersEnabled={preferences.lineNumbers}
                 fontSize={preferences.editorFontSize} outlineOpenByDefault={preferences.outlineOpenByDefault}
                 minimapOpenByDefault={preferences.minimapOpenByDefault}

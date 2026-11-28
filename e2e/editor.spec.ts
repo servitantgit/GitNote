@@ -1402,3 +1402,29 @@ test('shows local note backlinks and opens the referencing note', async ({ page 
   await source.click();
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Backlink source');
 });
+
+
+test('suggests workspace files after [[ and inserts a title-based Markdown link', async ({ page }) => {
+  await createNoteFromMenu(page);
+  await page.getByLabel('Назва нотатки').fill('Wiki target');
+  await expect(page.locator('.save-indicator')).toHaveText('Збережено локально');
+  const target = await page.evaluate(async () => {
+    const { database } = await import('/src/infrastructure/storage/database.ts');
+    return (await database.notes.toArray()).find(note => note.title === 'Wiki target');
+  });
+  expect(target?.path).toBeTruthy();
+
+  await createNoteFromMenu(page);
+  await page.getByLabel('Назва нотатки').fill('Wiki source');
+  const editor = page.locator('.cm-content');
+  await editor.fill('Reference: [[Wiki tar');
+  const menu = page.locator('.cm-tooltip-autocomplete');
+  await expect(menu).toContainText('Wiki target');
+  await expect(menu).toContainText(target!.path!);
+  await editor.press('Enter');
+  const encodedPath = target!.path!.split('/').map(segment =>
+    encodeURIComponent(segment).replace(/[!'()*]/g, character =>
+      '%' + character.charCodeAt(0).toString(16).toUpperCase())).join('/');
+  await expect(editor).toContainText('[Wiki target](/' + encodedPath + ')');
+  await expect(menu).toHaveCount(0);
+});

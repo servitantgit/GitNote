@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import CodeMirror from '@uiw/react-codemirror';
 import { markdown } from '@codemirror/lang-markdown';
+import { autocompletion } from '@codemirror/autocomplete';
 import { codeLanguages } from './code-languages';
 import { redo, undo } from '@codemirror/commands';
 import { Compartment, Prec } from '@codemirror/state';
@@ -26,6 +27,7 @@ import { Minimap } from './Minimap';
 import { Outline } from './Outline';
 import { Backlinks } from './Backlinks';
 import type { BacklinkItem } from './backlinks';
+import { createWorkspaceLinkCompletionSource, type WorkspaceLinkTarget } from './wiki-links';
 import { renderMarkdown } from './markdown-preview';
 import './editor.css';
 
@@ -47,6 +49,7 @@ interface Props {
   outlineOpenByDefault: boolean; minimapOpenByDefault: boolean;
   backlinks: BacklinkItem[];
   onOpenBacklink: (documentId: string) => void;
+  linkSuggestions: WorkspaceLinkTarget[];
 }
 
 interface ScrollDebugHook {
@@ -97,7 +100,7 @@ export function EditorWorkspace({
   resolveAttachment,
   notePath,
   resolveWorkspaceImage,
-  searchNavigation, lineWrapping, lineNumbersEnabled, fontSize, outlineOpenByDefault, minimapOpenByDefault, backlinks, onOpenBacklink,
+  searchNavigation, lineWrapping, lineNumbersEnabled, fontSize, outlineOpenByDefault, minimapOpenByDefault, backlinks, onOpenBacklink, linkSuggestions,
 }: Props) {
   const editorRef = useRef<EditorView | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -107,6 +110,12 @@ export function EditorWorkspace({
   const [minimapOpen, setMinimapOpen] = useState(minimapOpenByDefault);
   const [outlineOpen, setOutlineOpen] = useState(outlineOpenByDefault);
   const [backlinksOpen, setBacklinksOpen] = useState(false);
+  const linkSuggestionsRef = useRef(linkSuggestions);
+  linkSuggestionsRef.current = linkSuggestions;
+  const linkCompletion = useMemo(() => autocompletion({
+    override: [createWorkspaceLinkCompletionSource(() => linkSuggestionsRef.current)],
+    maxRenderedOptions: 8,
+  }), []);
   const wrappingCompartment = useMemo(() => new Compartment(), []);
   const gutterCompartment = useMemo(() => new Compartment(), []);
   const [rendered, setRendered] = useState<{ content: string; html: string } | null>(null);
@@ -153,10 +162,10 @@ export function EditorWorkspace({
     };
   };
 
-  const extensions = useMemo(() => [markdown({ codeLanguages }), markdownKeymap, searchHighlightExtension,
+  const extensions = useMemo(() => [markdown({ codeLanguages }), markdownKeymap, searchHighlightExtension, linkCompletion,
     wrappingCompartment.of(lineWrapping ? EditorView.lineWrapping : []),
     gutterCompartment.of(lineNumbersEnabled ? lineNumbersExtension() : []),
-  ], [wrappingCompartment, gutterCompartment]);
+  ], [wrappingCompartment, gutterCompartment, linkCompletion]);
 
   useEffect(() => { setOutlineOpen(outlineOpenByDefault); }, [outlineOpenByDefault]);
   useEffect(() => { setMinimapOpen(minimapOpenByDefault); }, [minimapOpenByDefault]);
@@ -439,7 +448,7 @@ export function EditorWorkspace({
             highlightActiveLineGutter: true,
             bracketMatching: true,
             closeBrackets: true,
-            autocompletion: true,
+            autocompletion: false,
             indentOnInput: true,
           }}
           className="gitnotes-codemirror"
