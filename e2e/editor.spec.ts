@@ -592,11 +592,11 @@ test('inserts a URL on selected Markdown text from the toolbar and Ctrl+K', asyn
   await editor.press('Control+a');
 
   page.once('dialog', dialog => dialog.dismiss());
-  await page.getByRole('button', { name: 'Посилання' }).click();
+  await page.getByRole('button', { name: 'Посилання', exact: true }).click();
   await expect(editor).toHaveText('selected text');
 
   page.once('dialog', dialog => dialog.accept('https://example.com/path_(1)'));
-  await page.getByRole('button', { name: 'Посилання' }).click();
+  await page.getByRole('button', { name: 'Посилання', exact: true }).click();
   await expect(editor).toContainText('[selected text](https://example.com/path_%281%29)');
 
   await page.getByRole('tab', { name: 'Live', exact: true }).click();
