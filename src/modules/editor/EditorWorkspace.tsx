@@ -246,7 +246,7 @@ export function EditorWorkspace({
   }, [content, mode, documentId, notePath, resolveAttachment, resolveWorkspaceImage]);
   useEffect(() => {
     const preview = previewRef.current;
-    if (!preview || !previewReady || (mode !== 'preview' && mode !== 'live')) return;
+    if (!preview || rendered?.content !== content || (mode !== 'preview' && mode !== 'live')) return;
 
     const onContextMenu = (event: MouseEvent) => {
       const target = event.target;
@@ -310,7 +310,7 @@ export function EditorWorkspace({
       preview.removeEventListener('contextmenu', onContextMenu);
       preview.removeEventListener('pointerdown', onPointerDown);
     };
-  }, [documentId, mode, previewReady]);
+  }, [documentId, mode, rendered?.content, content]);
 
   useEffect(() => {
     if (!imageMenu) return;
