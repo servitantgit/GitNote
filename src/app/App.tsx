@@ -17,7 +17,7 @@ import { workspaceFileSystem } from '../infrastructure/storage/local-workspace-f
 import { resolveLocalWorkspaceImage } from '../infrastructure/storage/local-workspace-image-resolver';
 import { parentWorkspacePath, validateWorkspaceName, workspacePathName, type WorkspaceFileNode } from '../core/domain/workspace-file-system';
 import { WorkspaceFileTree } from '../modules/workspace/WorkspaceFileTree';
-import { detectDocumentFormat } from '../core/domain/document-format';
+import { getImportableDocumentExtensions, canImportDocument, resolveDocumentOpenTarget } from '../core/domain/document-opening';
 import { DocumentActions } from '../modules/documents/DocumentActions';
 import { NoteAttachmentsDialog } from '../modules/attachments/NoteAttachmentsDialog';
 import { noteAttachmentStore } from '../infrastructure/storage/local-note-attachment-store';
@@ -64,6 +64,7 @@ const OfficeDocumentViewer = lazy(() => import('../modules/documents/OfficeDocum
 const HtmlDocumentViewer = lazy(() => import('../modules/documents/html/HtmlDocumentViewer').then(module => ({ default: module.HtmlDocumentViewer })));
 const PdfDocumentViewer = lazy(() => import('../modules/documents/PdfDocumentViewer').then(module => ({ default: module.PdfDocumentViewer })));
 const ImageDocumentViewer = lazy(() => import('../modules/documents/ImageDocumentViewer').then(module => ({ default: module.ImageDocumentViewer })));
+const IMPORT_ACCEPT = getImportableDocumentExtensions().map(extension => `.${extension}`).join(',');
 
 type SaveState = 'loading' | 'saved' | 'saving' | 'error';
 
@@ -530,8 +531,7 @@ export function App() {
   const importBinaryDocument = useCallback(async (file: File) => {
     try {
       const name = validateWorkspaceName(file.name);
-      const extension = name.slice(name.lastIndexOf('.')).toLowerCase();
-      if (!['.docx', '.xlsx', '.pptx', '.md', '.html', '.svg', '.pdf', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.bmp', '.ico'].includes(extension)) {
+      if (!canImportDocument(name, file.type)) {
         throw new Error('Підтримуються формати DOCX, XLSX, PPTX, MD, HTML, SVG, PDF та поширені формати зображень.');
       }
       const now = Date.now();
@@ -678,9 +678,10 @@ export function App() {
   const activeRepository = workspace?.repositories.find(repository => repository.id === activeRepositoryId);
   const activeTabRepository = activeTab ? workspace?.repositories.find(repository => repository.id === activeTab.repositoryId) : null;
   const remoteAllowed = Boolean(activeTab && managerRef.current?.canUseRemote(activeTab.repositoryId, 'sync'));
-  const activeBinaryFormat = activeBinaryDocument
-    ? detectDocumentFormat(activeBinaryDocument.title, activeBinaryDocument.mediaType).id
+  const activeBinaryOpenTarget = activeBinaryDocument
+    ? resolveDocumentOpenTarget(activeBinaryDocument.title, activeBinaryDocument.mediaType)
     : null;
+  const activeBinaryHandler = activeBinaryOpenTarget?.handler;
 
   return (
     <main className={"app-shell" + (preferences.density === "compact" ? " density-compact" : "")}>
@@ -704,7 +705,7 @@ export function App() {
               <button className="icon-button" aria-label="Імпортувати документ" title="Імпортувати файл в обрану папку" onClick={() => fileInputRef.current?.click()} disabled={saveState === 'loading'}><Upload size={16} /></button>
             </div>
           </div>
-          <input ref={fileInputRef} className="workspace-file-input" type="file" accept=".docx,.xlsx,.pptx,.md,.html,.svg,.pdf,.png,.jpg,.jpeg,.gif,.webp,.avif,.bmp,.ico" aria-label="Файл для імпорту"
+          <input ref={fileInputRef} className="workspace-file-input" type="file" accept={IMPORT_ACCEPT} aria-label="Файл для імпорту"
             onChange={event => {
               const file = event.target.files?.[0];
               event.target.value = '';
@@ -738,7 +739,22 @@ export function App() {
           </div>
           {activeBinaryDocument && activeBinaryUi && <div className="document-header binary-document-header" aria-label="Дії з документом"><div className="document-actions">
             <span className={`save-indicator ${activeBinaryUi.saveState}`} title={storageError ?? undefined}>{activeBinaryUi.saveState === 'saving' ? <LoaderCircle size={14} /> : activeBinaryUi.saveState === 'error' ? <AlertCircle size={14} /> : <Check size={14} />}{activeBinaryUi.saveState === 'saving' ? 'Збереження…' : activeBinaryUi.saveState === 'error' ? 'Помилка збереження' : activeBinaryUi.dirty ? 'Є незбережені зміни' : 'Збережено локально'}</span>
-            <DocumentActions onDownload={() => { if (activeBinaryFormat === 'pdf' || activeBinaryFormat === 'image') downloadDocument(activeBinaryDocument.content, activeBinaryDocument.title); else setBinaryUiState(current => { const state = current[activeBinaryDocument.id] ?? activeBinaryUi; return { ...current, [activeBinaryDocument.id]: { ...state, downloadRequest: state.downloadRequest + 1 } }; }); }} onPrint={() => setBinaryUiState(current => { const state = current[activeBinaryDocument.id] ?? activeBinaryUi; return { ...current, [activeBinaryDocument.id]: { ...state, printRequest: state.printRequest + 1 } }; })} />
+            <DocumentActions
+              onDownload={activeBinaryHandler?.capabilities.export ? () => {
+                if (activeBinaryHandler.viewer === 'office' || activeBinaryHandler.viewer === 'html') {
+                  setBinaryUiState(current => {
+                    const state = current[activeBinaryDocument.id] ?? activeBinaryUi;
+                    return { ...current, [activeBinaryDocument.id]: { ...state, downloadRequest: state.downloadRequest + 1 } };
+                  });
+                } else {
+                  downloadDocument(activeBinaryDocument.content, activeBinaryDocument.title);
+                }
+              } : undefined}
+              onPrint={activeBinaryHandler?.capabilities.print ? () => setBinaryUiState(current => {
+                const state = current[activeBinaryDocument.id] ?? activeBinaryUi;
+                return { ...current, [activeBinaryDocument.id]: { ...state, printRequest: state.printRequest + 1 } };
+              }) : undefined}
+            />
             <button className="icon-button delete-note-button" aria-label="Видалити документ" title="Видалити документ" onClick={() => void deleteActiveBinaryDocument()}><Trash2 size={16} /></button>
           </div></div>}
           {activeNote && <div className="document-header"><div className="document-title-wrap"><div className="breadcrumb">Нотатки <span>/</span> {activeTabRepository?.name ?? 'Репозиторій'}</div><input className="document-title-input" aria-label="Назва нотатки" value={activeNote.title} onChange={event => updateActiveNote({ title: event.target.value })} placeholder="Без назви" /></div><div className="document-actions">
@@ -749,16 +765,21 @@ export function App() {
           <div className="workspace-document-stack">
             {workspace?.tabs.filter(tab => workspaceTabDocumentType(tab) === 'binary').map(tab => {
               const documentId = workspaceTabDocumentId(tab); const document = binaryDocumentRecords[documentId]; if (!document) return null;
-              const format = detectDocumentFormat(document.title, document.mediaType).id;
+              const target = resolveDocumentOpenTarget(document.title, document.mediaType);
+              const { viewer, capabilities } = target.handler;
               const ui = binaryUiState[documentId] ?? { dirty: false, saveState: 'saved' as SaveState, printRequest: 0, downloadRequest: 0 };
               const active = tab.id === workspace.activeTabId; const save = (content: Blob) => saveBinaryDocument(documentId, content);
               const dirty = (value: boolean) => setBinaryUiState(current => ({ ...current, [documentId]: { ...(current[documentId] ?? ui), dirty: value } }));
               const error = (value: Error) => setStorageError(value.message);
               return <div key={tab.id} className="workspace-document-panel" style={{ display: active ? 'flex' : 'none' }} aria-hidden={!active}>
-                {format === 'image' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження переглядача зображень…</div>}><ImageDocumentViewer document={document} /></Suspense>
-                  : format === 'pdf' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження переглядача PDF…</div>}><PdfDocumentViewer document={document} printRequest={ui.printRequest} /></Suspense>
-                  : format === 'html' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження редактора HTML…</div>}><HtmlDocumentViewer document={document} onSave={save} onDirtyChange={dirty} onError={error} printRequest={ui.printRequest} downloadRequest={ui.downloadRequest} /></Suspense>
-                    : <Suspense fallback={<div className="office-viewer-loading">Завантаження редактора документа…</div>}><OfficeDocumentViewer document={document} onSave={save} onDirtyChange={dirty} onError={error} printRequest={ui.printRequest} downloadRequest={ui.downloadRequest} /></Suspense>}
+                {viewer === 'image' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження переглядача зображень…</div>}><ImageDocumentViewer document={document} /></Suspense>
+                  : viewer === 'pdf' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження переглядача PDF…</div>}><PdfDocumentViewer document={document} printRequest={ui.printRequest} /></Suspense>
+                    : viewer === 'html' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження редактора HTML…</div>}><HtmlDocumentViewer document={document} editable={capabilities.edit} onSave={save} onDirtyChange={dirty} onError={error} printRequest={ui.printRequest} downloadRequest={ui.downloadRequest} /></Suspense>
+                      : viewer === 'office' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження редактора документа…</div>}><OfficeDocumentViewer document={document} editable={capabilities.edit} onSave={save} onDirtyChange={dirty} onError={error} printRequest={ui.printRequest} downloadRequest={ui.downloadRequest} /></Suspense>
+                        : <div className="unsupported-document-viewer" role="status">
+                          <strong>{document.title}</strong>
+                          <p>Перегляд цього формату поки не підтримується. Оригінальний файл можна завантажити.</p>
+                        </div>}
               </div>;
             })}
             {activeNote && <div className="workspace-document-panel"><EditorWorkspace documentId={activeNote.id} editorStates={editorStatesRef.current} backlinks={activeBacklinks} onOpenBacklink={openBacklink} linkSuggestions={workspaceLinkSuggestions} scrollPosition={scrollPositionsRef.current.get(activeNote.id)} onScrollPositionChange={handleScrollPositionChange} mode={mode} onModeChange={setMode}

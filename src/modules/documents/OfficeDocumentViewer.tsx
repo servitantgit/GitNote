@@ -5,6 +5,7 @@ import { downloadDocument } from './document-download';
 
 interface Props {
   document: BinaryDocumentRecord;
+  editable?: boolean;
   onSave: (content: Blob) => Promise<void>;
   onDirtyChange: (dirty: boolean) => void;
   onError: (error: Error) => void;
@@ -12,7 +13,7 @@ interface Props {
   downloadRequest: number;
 }
 
-export function OfficeDocumentViewer({ document, onSave, onDirtyChange, onError, printRequest, downloadRequest }: Props) {
+export function OfficeDocumentViewer({ document, editable = true, onSave, onDirtyChange, onError, printRequest, downloadRequest }: Props) {
   const controller = useMemo(() => createViewerController(), []);
   const viewerState = useViewerState(controller);
   const savedBlob = useRef<Blob | null>(null);
@@ -35,7 +36,7 @@ export function OfficeDocumentViewer({ document, onSave, onDirtyChange, onError,
       <DocViewer
         src={document.content}
         name={document.title}
-        editable
+        editable={editable}
         allowSave
         allowDownload
         fileMenu={false}

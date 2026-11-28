@@ -86,7 +86,7 @@ Note attachments are stored as Blob records in `noteAttachments`, keyed by the p
 
 - `git-engine`: repository-scoped operation journal, tree construction, commit batching, conflict detection and GitHub transport.
 - `attachments`: note-scoped attachment lifecycle and format-handler registry. The initial local attachment manager and Blob storage are implemented; format-specific inline rendering and insertion into Markdown remain planned.
-- `documents`: shared document-opening contract, format detection/capabilities and format-specific adapters. Markdown, Office (DOCX/XLSX/PPTX), PDF and HTML require appropriate independent viewers/editors; do not route every format through the Markdown editor.
+- `documents`: format detection and the shared document-opening/capability contract live in `src/core/domain/document-format.ts` and `src/core/domain/document-opening.ts`; format-specific React adapters remain in `src/modules/documents`. The domain descriptor is independent of React, storage and transport.
 - `settings`, `help`: independent modules with versioned data/configuration. Persistent search indexing is implemented in the `searchDocuments` Dexie store; PDF text extraction/OCR remains outside the current search boundary.
 
 These are planned boundaries, not claims that they are implemented.
