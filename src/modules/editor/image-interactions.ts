@@ -58,6 +58,11 @@ export function createImageWidthChange(content: string, imageIndex: number, widt
     const nextTitle = normalizedWidth === null
       ? baseTitle
       : (baseTitle ? baseTitle + ' ' : '') + '[gitnote-width:' + normalizedWidth + ']';
+    if (normalizedWidth === null && !baseTitle) {
+      let from = range.titleFrom;
+      while (from > range.from && /\\s/.test(content[from - 1])) from -= 1;
+      return { from, to: range.titleTo, insert: '' };
+    }
     const insert = nextTitle ? '"' + escapeMarkdownTitle(nextTitle) + '"' : '';
     if (insert === rawTitle) return null;
     return { from: range.titleFrom, to: range.titleTo, insert };

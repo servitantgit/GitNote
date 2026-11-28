@@ -102,7 +102,7 @@ describe('workspace image references', () => {
       async () => null,
     );
     expect(html).toContain('src="https://example.com/photo.png"');
-    expect(html).toContain('<img src="" alt="missing">');
+    expect(html).toContain('<img data-gitnote-image-index="1" src="" alt="missing">');
     expect(html).not.toContain('gitnote.invalid/workspace-image');
   });
 });
