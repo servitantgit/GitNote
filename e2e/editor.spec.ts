@@ -1369,3 +1369,35 @@ test('searches text in imported HTML without executing its scripts', async ({ pa
   await expect(page.locator('.workspace-search-results button')).toContainText('Search.html');
   expect(await page.evaluate(() => (window as Window & { htmlSearchExecuted?: boolean }).htmlSearchExecuted)).toBeUndefined();
 });
+
+
+test('shows local note backlinks and opens the referencing note', async ({ page }) => {
+  await createNoteFromMenu(page);
+  await page.getByLabel('Назва нотатки').fill('Backlink target');
+  const targetPath = await page.evaluate(async () => {
+    const { database } = await import('/src/infrastructure/storage/database.ts');
+    return (await database.notes.toArray()).find(note => note.title === 'Backlink target')?.path ?? null;
+  });
+  expect(targetPath).toBeTruthy();
+  const targetName = targetPath!.split('/').pop()!;
+
+  await createNoteFromMenu(page);
+  await page.getByLabel('Назва нотатки').fill('Backlink source');
+  await page.locator('.cm-content').fill([
+    '[Target](./' + encodeURIComponent(targetName) + '#section)',
+    '[External](https://example.com)',
+    '![Image](' + targetName + ')',
+    '```md',
+    '[Code](' + targetName + ')',
+    '```',
+  ].join('\n'));
+  await expect(page.locator('.save-indicator')).toHaveText('Збережено локально');
+
+  await page.getByRole('tab', { name: 'Backlink target', exact: true }).click();
+  await page.getByRole('button', { name: 'Показати зворотні посилання' }).click();
+  const panel = page.getByRole('navigation', { name: 'Зворотні посилання' });
+  const source = panel.getByRole('button', { name: /Backlink source/ });
+  await expect(source).toBeVisible();
+  await source.click();
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Backlink source');
+});

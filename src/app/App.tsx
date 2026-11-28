@@ -5,6 +5,7 @@ import { GitBranch, Paperclip, Search, Settings, FolderPlus, Upload, PanelLeftCl
 import { WorkspaceCreateMenu } from '../modules/workspace/WorkspaceCreateMenu';
 import { createOfficeDocumentBlob, type OfficeDocumentKind } from '../modules/documents/create-office-document';
 import { EditorWorkspace } from '../modules/editor/EditorWorkspace';
+import { findBacklinks } from '../modules/editor/backlinks';
 import type { EditorMode } from '../modules/editor/types';
 import type { SearchMatchRange } from '../modules/search/search-query';
 import { settingsStore, workspaceStore } from '../infrastructure/storage/database';
@@ -145,6 +146,7 @@ export function App() {
       : null,
     [notes, activeTab],
   );
+  const activeBacklinks = useMemo(() => activeNote ? findBacklinks(notes, activeNote) : [], [activeNote, notes]);
   const activeBinaryDocument = activeTab && workspaceTabDocumentType(activeTab) === 'binary'
     ? binaryDocumentRecords[workspaceTabDocumentId(activeTab)] ?? null
     : null;
@@ -171,6 +173,11 @@ export function App() {
     manager.openTab(tabForNote(note));
     persistWorkspace(manager);
   }, [persistWorkspace]);
+
+  const openBacklink = useCallback((noteId: string) => {
+    const note = notes.find(item => item.id === noteId);
+    if (note) openNote(note);
+  }, [notes, openNote]);
 
   useEffect(() => {
     let cancelled = false;
@@ -747,7 +754,7 @@ export function App() {
                     : <Suspense fallback={<div className="office-viewer-loading">Завантаження редактора документа…</div>}><OfficeDocumentViewer document={document} onSave={save} onDirtyChange={dirty} onError={error} printRequest={ui.printRequest} downloadRequest={ui.downloadRequest} /></Suspense>}
               </div>;
             })}
-            {activeNote && <div className="workspace-document-panel"><EditorWorkspace documentId={activeNote.id} editorStates={editorStatesRef.current} scrollPosition={scrollPositionsRef.current.get(activeNote.id)} onScrollPositionChange={handleScrollPositionChange} mode={mode} onModeChange={setMode}
+            {activeNote && <div className="workspace-document-panel"><EditorWorkspace documentId={activeNote.id} editorStates={editorStatesRef.current} backlinks={activeBacklinks} onOpenBacklink={openBacklink} scrollPosition={scrollPositionsRef.current.get(activeNote.id)} onScrollPositionChange={handleScrollPositionChange} mode={mode} onModeChange={setMode}
                 lineWrapping={preferences.lineWrapping} lineNumbersEnabled={preferences.lineNumbers}
                 fontSize={preferences.editorFontSize} outlineOpenByDefault={preferences.outlineOpenByDefault}
                 minimapOpenByDefault={preferences.minimapOpenByDefault}

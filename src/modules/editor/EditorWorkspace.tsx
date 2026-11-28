@@ -24,6 +24,8 @@ import {
 } from './navigation/scroll-position';
 import { Minimap } from './Minimap';
 import { Outline } from './Outline';
+import { Backlinks } from './Backlinks';
+import type { BacklinkItem } from './backlinks';
 import { renderMarkdown } from './markdown-preview';
 import './editor.css';
 
@@ -43,6 +45,8 @@ interface Props {
   searchNavigation?: { id: number; documentId: string; ranges: SearchMatchRange[] };
   lineWrapping: boolean; lineNumbersEnabled: boolean; fontSize: number;
   outlineOpenByDefault: boolean; minimapOpenByDefault: boolean;
+  backlinks: BacklinkItem[];
+  onOpenBacklink: (documentId: string) => void;
 }
 
 interface ScrollDebugHook {
@@ -93,7 +97,7 @@ export function EditorWorkspace({
   resolveAttachment,
   notePath,
   resolveWorkspaceImage,
-  searchNavigation, lineWrapping, lineNumbersEnabled, fontSize, outlineOpenByDefault, minimapOpenByDefault,
+  searchNavigation, lineWrapping, lineNumbersEnabled, fontSize, outlineOpenByDefault, minimapOpenByDefault, backlinks, onOpenBacklink,
 }: Props) {
   const editorRef = useRef<EditorView | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -102,6 +106,7 @@ export function EditorWorkspace({
   const [editorView, setEditorView] = useState<EditorView | null>(null);
   const [minimapOpen, setMinimapOpen] = useState(minimapOpenByDefault);
   const [outlineOpen, setOutlineOpen] = useState(outlineOpenByDefault);
+  const [backlinksOpen, setBacklinksOpen] = useState(false);
   const wrappingCompartment = useMemo(() => new Compartment(), []);
   const gutterCompartment = useMemo(() => new Compartment(), []);
   const [rendered, setRendered] = useState<{ content: string; html: string } | null>(null);
@@ -357,6 +362,16 @@ export function EditorWorkspace({
           </button>
           <button
             type="button"
+            className={'backlinks-toggle' + (backlinksOpen ? ' active' : '')}
+            aria-label={backlinksOpen ? 'Приховати зворотні посилання' : 'Показати зворотні посилання'}
+            aria-pressed={backlinksOpen}
+            title="Зворотні посилання"
+            onClick={() => setBacklinksOpen(open => !open)}
+          >
+            <Link2 size={15} />
+          </button>
+          <button
+            type="button"
             className={'minimap-toggle' + (minimapOpen ? ' active' : '')}
             aria-label={minimapOpen ? 'Приховати мінімапу' : 'Показати мінімапу'}
             aria-pressed={minimapOpen}
@@ -438,6 +453,7 @@ export function EditorWorkspace({
         dangerouslySetInnerHTML={{ __html: previewReady ? rendered.html : '' }}
       />
       {outlineOpen && <Outline content={content} coordinator={coordinator} />}
+      {backlinksOpen && <Backlinks items={backlinks} onOpen={onOpenBacklink} />}
       {minimapOpen && (
         <Minimap
           view={editorView}
