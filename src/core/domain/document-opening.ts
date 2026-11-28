@@ -1,4 +1,4 @@
-import { detectDocumentFormat, getDocumentFormatExtensions, type DocumentFormat, type DocumentFormatId } from './document-format';
+import { detectDocumentFormat, type DocumentFormat, type DocumentFormatId } from './document-format';
 
 export type DocumentViewerKind = 'office' | 'html' | 'pdf' | 'image' | 'unsupported';
 
@@ -92,7 +92,3 @@ export function getImportableDocumentExtensions(): string[] {
   return [...new Set(Object.values(HANDLERS).flatMap(handler => handler.importExtensions))].sort();
 }
 
-/** Exposes format extensions to callers without duplicating the detection table. */
-export function getKnownDocumentFormatExtensions(formatId: DocumentFormatId): readonly string[] {
-  return getDocumentFormatExtensions(formatId);
-}
