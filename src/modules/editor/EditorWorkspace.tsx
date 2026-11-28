@@ -13,8 +13,9 @@ import { searchHighlightExtension, setSearchHighlights } from './search-highligh
 import DOMPurify from 'dompurify';
 import {
   Bold, Italic, Strikethrough, Code2, Link2, Heading1, Heading2,
-  List, ListOrdered, Quote, Minus, Undo2, Redo2, Map as MapIcon, ListTree, ImagePlus,
+  List, ListOrdered, Quote, Minus, Undo2, Redo2, Map as MapIcon, ListTree, ImagePlus, Search,
 } from 'lucide-react';
+import { openSearchPanel, searchKeymap } from '@codemirror/search';
 import type { EditorMode } from './types';
 import { createLink, prefixLines, toggleHeading, wrapSelection } from './markdown-commands';
 import { createScrollCoordinator } from './navigation/scroll-coordinator';
@@ -98,6 +99,7 @@ function applyInlineCommand(view: EditorView, before: string, after = before, pl
 }
 
 const markdownKeymap = Prec.high(keymap.of([
+  ...searchKeymap,
   { key: 'Mod-b', run: view => applyInlineCommand(view, '**') },
   { key: 'Mod-i', run: view => applyInlineCommand(view, '*') },
   { key: 'Mod-Shift-x', run: view => applyInlineCommand(view, '~~') },
@@ -429,6 +431,15 @@ export function EditorWorkspace({
           >
             <MapIcon size={15} />
           </button>
+          {mode !== 'preview' && (
+            <button type="button" className="search-toggle" aria-label="Знайти та замінити"
+              title="Знайти та замінити (Ctrl+F)" onClick={() => {
+                const view = editorRef.current;
+                if (view) openSearchPanel(view);
+              }}>
+              <Search size={15} />
+            </button>
+          )}
           <span className="editor-language">{mode === 'live' ? 'LIVE MARKDOWN' : 'MARKDOWN'}</span>
         </div>
       </div>

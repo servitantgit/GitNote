@@ -65,7 +65,7 @@ Desktop/laptop is the primary work environment. Mobile is intended mainly for qu
 - CodeMirror 6 Source and Live surfaces, including the rendered Live Preview pane, use the selected application theme for their backgrounds and foreground text.
 - Markdown language extension with fenced Java and Python syntax highlighting selected by code-fence language tags, plus basic editor facilities: line numbers, fold gutter, active line, bracket matching, close brackets and indentation. Java/Python support is syntax highlighting only, not IDE functionality.
 - Formatting toolbar: bold, italic, strikethrough, inline code, link, H1/H2, bullet/numbered lists, quote, horizontal rule, undo and redo. The link command prompts for a destination and applies it to selected text; Ctrl+K invokes the same command.
-- Keyboard shortcuts for common inline formatting.
+- Keyboard shortcuts for common inline formatting. The local search/replace panel is available from the editor toolbar and Ctrl+F; it supports next/previous match, replace next/all, case-sensitive matching, whole-word matching and regular expressions.
 - Preview uses Marked with GFM and DOMPurify sanitization. Java and Python fenced blocks are highlighted in the rendered Preview with the same lazily loaded CodeMirror 6 / Lezer language parsers used by Source and Live; unsupported fence languages remain plain code. Task-list checkboxes in Live and Preview map back to Lezer-parsed ListItem/ListMark source positions and update the Markdown document; fenced-code lookalikes are excluded. Preview scroll synchronization attaches after the current rendered content is ready.
 - Live keeps Markdown source editing and rendered output visible together; Markdown formatting is handled by the rendered Preview pane.
 - A map keyed by document ID retains CodeMirror EditorState between tab switches, including undo history and selection. Editor change/state callbacks verify the mounted view's document ID before updating app state, preventing a late callback during a tab transition from writing into another note. Scroll position has one owner: the logical per-document position map and scroll coordinator. CodeMirror and Preview adapters restore that shared position, avoiding competing native and logical restoration mechanisms.
@@ -138,7 +138,7 @@ Desktop/laptop is the primary work environment. Mobile is intended mainly for qu
 - [x] `[[` file-link suggestions in the Markdown editor. Selecting a result inserts a root-relative Markdown link; the trigger itself is not stored as wiki-link syntax.
 - [x] Insert URL on selected text: the toolbar and Ctrl+K prompt for a destination, wrap selected text as a Markdown link, insert a selectable placeholder when there is no selection, and reject unsafe URL schemes.
 - [x] Markdown print support through a sanitized, format-specific browser print document.
-- [ ] Search/replace UX and explicit heading folding behavior as needed.
+- [x] Local Markdown search and replace through CodeMirror's native search panel, exposed by the toolbar and Ctrl+F; includes replace-next/all and match options. CodeMirror's fold gutter remains enabled for syntax-aware folding; dedicated heading-folding behavior is not a separate feature.
 
 ### Stage 2: file management and navigation
 

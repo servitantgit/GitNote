@@ -607,6 +607,25 @@ test('inserts a URL on selected Markdown text from the toolbar and Ctrl+K', asyn
   await expect(editor).toContainText('[keyboard link](mailto:user@example.com)');
 });
 
+test('opens the Markdown search panel and replaces all matching text', async ({ page }) => {
+  const editor = page.locator('.cm-content');
+  await editor.fill('alpha beta alpha');
+
+  const searchPanel = page.locator('.cm-search');
+  await page.getByRole('button', { name: 'Знайти та замінити' }).click();
+  await expect(searchPanel).toBeVisible();
+  await searchPanel.locator('input[aria-label="Find"]').fill('alpha');
+  await searchPanel.locator('input[aria-label="Replace"]').fill('gamma');
+  await searchPanel.locator('button[name="replaceAll"]').click();
+  await expect(editor).toContainText('gamma beta gamma');
+
+  await page.keyboard.press('Escape');
+  await expect(searchPanel).toHaveCount(0);
+  await editor.click();
+  await editor.press('Control+f');
+  await expect(searchPanel).toBeVisible();
+});
+
 test('deletes a note after confirmation', async ({ page }) => {
   await createNoteFromMenu(page);
   await expect(page.getByRole('tab', { name: 'Без назви', exact: true })).toHaveCount(1);
