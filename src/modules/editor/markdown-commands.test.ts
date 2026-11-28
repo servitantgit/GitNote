@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { prefixLines, toggleHeading, wrapSelection } from './markdown-commands';
+import { createLink, prefixLines, toggleHeading, wrapSelection } from './markdown-commands';
 
 describe('Markdown editing commands', () => {
   it('wraps selected text and preserves the inner selection', () => {
@@ -29,5 +29,39 @@ describe('Markdown editing commands', () => {
       text: '# \nsecond',
       selection: { from: 0, to: 2 },
     });
+  });
+});
+
+
+describe('Markdown link command', () => {
+  it('wraps selected text in a link and keeps the label selected', () => {
+    expect(createLink('read this', { from: 5, to: 9 }, 'https://example.com')).toEqual({
+      text: 'read [this](https://example.com)',
+      selection: { from: 6, to: 10 },
+    });
+  });
+
+  it('inserts and selects a placeholder when there is no selection', () => {
+    expect(createLink('start', { from: 5, to: 5 }, 'https://example.com')).toEqual({
+      text: 'start[текст посилання](https://example.com)',
+      selection: { from: 6, to: 21 },
+    });
+  });
+
+  it('encodes spaces and parentheses in the URL', () => {
+    expect(createLink('link', { from: 0, to: 4 }, 'https://example.com/a folder/(draft)')?.text)
+      .toBe('[link](https://example.com/a%20folder/%28draft%29)');
+  });
+
+  it('rejects empty addresses and unsafe URL schemes', () => {
+    expect(createLink('link', { from: 0, to: 4 }, '  ')).toBeNull();
+    expect(createLink('link', { from: 0, to: 4 }, 'javascript:alert(1)')).toBeNull();
+    expect(createLink('link', { from: 0, to: 4 }, 'data:text/html,test')).toBeNull();
+  });
+
+  it('allows relative paths, fragments, email and telephone links', () => {
+    for (const target of ['./notes/one.md', '../image.png', '#section', 'mailto:user@example.com', 'tel:+48123456789']) {
+      expect(createLink('link', { from: 0, to: 4 }, target)).not.toBeNull();
+    }
   });
 });

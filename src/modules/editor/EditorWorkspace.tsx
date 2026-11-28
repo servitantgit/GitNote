@@ -16,7 +16,7 @@ import {
   List, ListOrdered, Quote, Minus, Undo2, Redo2, Map as MapIcon, ListTree, ImagePlus,
 } from 'lucide-react';
 import type { EditorMode } from './types';
-import { prefixLines, toggleHeading, wrapSelection } from './markdown-commands';
+import { createLink, prefixLines, toggleHeading, wrapSelection } from './markdown-commands';
 import { createScrollCoordinator } from './navigation/scroll-coordinator';
 import {
   createCodeMirrorScrollSurface,
@@ -64,6 +64,28 @@ declare global {
   }
 }
 
+function applyLinkCommand(view: EditorView): boolean {
+  const { from, to } = view.state.selection.main;
+  const target = window.prompt('Введіть адресу посилання', 'https://');
+  if (target === null) {
+    view.focus();
+    return true;
+  }
+  const result = createLink(view.state.doc.toString(), { from, to }, target);
+  if (!result) {
+    window.alert('Адреса посилання порожня або використовує непідтримуваний протокол.');
+    view.focus();
+    return true;
+  }
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: result.text },
+    selection: { anchor: result.selection.from, head: result.selection.to },
+    scrollIntoView: true,
+  });
+  view.focus();
+  return true;
+}
+
 function applyInlineCommand(view: EditorView, before: string, after = before, placeholder = 'текст'): boolean {
   const { from, to } = view.state.selection.main;
   const result = wrapSelection(view.state.doc.toString(), { from, to }, before, after, placeholder);
@@ -79,7 +101,7 @@ const markdownKeymap = Prec.high(keymap.of([
   { key: 'Mod-b', run: view => applyInlineCommand(view, '**') },
   { key: 'Mod-i', run: view => applyInlineCommand(view, '*') },
   { key: 'Mod-Shift-x', run: view => applyInlineCommand(view, '~~') },
-  { key: 'Mod-k', run: view => applyInlineCommand(view, '[', '](https://)', 'текст посилання') },
+  { key: 'Mod-k', run: view => applyLinkCommand(view) },
 ]));
 
 const modes: { id: EditorMode; label: string }[] = [
@@ -427,7 +449,7 @@ export function EditorWorkspace({
           <button type="button" aria-label="Курсив" title="Курсив (Ctrl+I)" onClick={() => inline('*')}><Italic size={16} /></button>
           <button type="button" aria-label="Закреслений" title="Закреслений" onClick={() => inline('~~')}><Strikethrough size={16} /></button>
           <button type="button" aria-label="Вбудований код" title="Вбудований код" onClick={() => inline('`', '`', 'код')}><Code2 size={16} /></button>
-          <button type="button" aria-label="Посилання" title="Посилання" onClick={() => inline('[', '](https://)', 'текст посилання')}><Link2 size={16} /></button>
+          <button type="button" aria-label="Посилання" title="Посилання (Ctrl+K)" onClick={() => { const view = editorRef.current; if (view && mode !== 'preview') applyLinkCommand(view); }}><Link2 size={16} /></button>
           <span className="toolbar-separator" />
           <button type="button" aria-label="Заголовок 1" title="Заголовок 1" onClick={() => heading(1)}><Heading1 size={17} /></button>
           <button type="button" aria-label="Заголовок 2" title="Заголовок 2" onClick={() => heading(2)}><Heading2 size={17} /></button>

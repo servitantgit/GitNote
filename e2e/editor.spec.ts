@@ -586,6 +586,27 @@ test('applies Markdown formatting from the toolbar to the selected text', async 
   await expect(editor).toContainText('**selected text**');
 });
 
+test('inserts a URL on selected Markdown text from the toolbar and Ctrl+K', async ({ page }) => {
+  const editor = page.locator('.cm-content');
+  await editor.fill('selected text');
+  await editor.press('Control+a');
+
+  page.once('dialog', dialog => dialog.dismiss());
+  await page.getByRole('button', { name: 'Посилання' }).click();
+  await expect(editor).toHaveText('selected text');
+
+  page.once('dialog', dialog => dialog.accept('https://example.com/path_(1)'));
+  await page.getByRole('button', { name: 'Посилання' }).click();
+  await expect(editor).toContainText('[selected text](https://example.com/path_%281%29)');
+
+  await page.getByRole('tab', { name: 'Live', exact: true }).click();
+  await editor.fill('keyboard link');
+  await editor.press('Control+a');
+  page.once('dialog', dialog => dialog.accept('mailto:user@example.com'));
+  await editor.press('Control+k');
+  await expect(editor).toContainText('[keyboard link](mailto:user@example.com)');
+});
+
 test('deletes a note after confirmation', async ({ page }) => {
   await createNoteFromMenu(page);
   await expect(page.getByRole('tab', { name: 'Без назви', exact: true })).toHaveCount(1);

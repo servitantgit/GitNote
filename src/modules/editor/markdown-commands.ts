@@ -41,3 +41,22 @@ export function toggleHeading(text: string, range: TextRange, level: number): Te
     selection: { from: start, to: start + updated.length },
   };
 }
+
+
+export function createLink(text: string, range: TextRange, target: string, placeholder = 'текст посилання'): TextEdit | null {
+  const trimmedTarget = target.trim();
+  if (!trimmedTarget || /[\u0000-\u001f\u007f]/u.test(trimmedTarget)) return null;
+
+  const scheme = /^([a-z][a-z\d+.-]*):/iu.exec(trimmedTarget);
+  if (scheme && !['http', 'https', 'mailto', 'tel'].includes(scheme[1].toLowerCase())) return null;
+
+  let encodedTarget: string;
+  try {
+    encodedTarget = encodeURI(trimmedTarget).replace(/[()]/gu, character =>
+      character === '(' ? '%28' : '%29');
+  } catch {
+    return null;
+  }
+
+  return wrapSelection(text, range, '[', '](' + encodedTarget + ')', placeholder);
+}
