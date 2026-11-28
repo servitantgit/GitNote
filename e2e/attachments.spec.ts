@@ -192,3 +192,29 @@ test('resizes rendered Markdown images and exposes image context actions', async
   });
   expect(attachmentCount).toBe(1);
 });
+
+
+test('loads HTTPS Markdown images without a referrer and blocks unsafe image protocols', async ({ page }) => {
+  let requestHeaders: Record<string, string> | undefined;
+  await page.route('https://images.example.test/photo.png', async route => {
+    requestHeaders = route.request().headers();
+    await route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lS8AAAAASUVORK5CYII=', 'base64'),
+    });
+  });
+  await page.getByRole('tab', { name: 'Source' }).click();
+  await page.locator('.cm-content').fill([
+    '![remote](https://images.example.test/photo.png)',
+    '![unsafe](javascript:alert(1))',
+  ].join('\n'));
+  await page.getByRole('tab', { name: 'Preview' }).click();
+
+  const remoteImage = page.locator('.markdown-preview img[src^="https://images.example.test/"]');
+  await expect(remoteImage).toBeVisible();
+  await expect(remoteImage).toHaveAttribute('referrerpolicy', 'no-referrer');
+  await expect(page.locator('.markdown-image-blocked')).toContainText('Зовнішнє зображення заблоковано');
+  await expect.poll(() => requestHeaders).toBeDefined();
+  expect(requestHeaders).not.toHaveProperty('referer');
+});

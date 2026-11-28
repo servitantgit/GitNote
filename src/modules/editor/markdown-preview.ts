@@ -15,6 +15,23 @@ function escapeHtml(value: string): string {
   })[character]!);
 }
 
+/**
+ * Normalize a remote image target and reject unsafe protocols, invalid hosts,
+ * and credential-bearing URLs. HTTP(S) images are loaded without a Referer.
+ */
+export function normalizeExternalImageUrl(target: string): string | null {
+  const candidate = target.startsWith('//') ? 'https:' + target : target;
+  if (!/^https?:\/\//i.test(candidate)) return null;
+  try {
+    const url = new URL(candidate);
+    if ((url.protocol !== 'http:' && url.protocol !== 'https:') ||
+      !url.hostname || url.username || url.password) return null;
+    return candidate;
+  } catch {
+    return null;
+  }
+}
+
 function languageForInfo(info: string | undefined) {
   const tag = info?.trim().split(/\s+/, 1)[0];
   return tag ? LanguageDescription.matchLanguageName(codeLanguages, tag) : undefined;
@@ -120,9 +137,24 @@ export async function renderMarkdown(
   renderer.image = image => {
     const index = imageIndex++;
     const metadata = parseGitNoteImageTitle(image.title);
-    const imageHtml = renderImage({ ...image, title: metadata.title });
+    const externalTarget = image.href.startsWith('//') ||
+      (/^[a-z][a-z0-9+.-]*:/i.test(image.href) && !/^attachment:/i.test(image.href));
+    const safeExternalUrl = externalTarget ? normalizeExternalImageUrl(image.href) : null;
+    if (externalTarget && !safeExternalUrl) {
+      const label = 'Зовнішнє зображення заблоковано';
+      return '<span class="markdown-image-blocked" role="img" aria-label="' +
+        label + ': ' + escapeHtml(image.text) + '">' + label + '</span>';
+    }
+    const renderedImage = renderImage({
+      ...image,
+      ...(safeExternalUrl ? { href: safeExternalUrl } : {}),
+      title: metadata.title,
+    });
+    const referrerProtectedImage = safeExternalUrl
+      ? renderedImage.replace('<img ', '<img referrerpolicy="no-referrer" ')
+      : renderedImage;
     const widthStyle = metadata.width === null ? '' : ' style="width:' + metadata.width + 'px;height:auto;max-width:100%"';
-    const indexedImage = imageHtml.replace('<img ', '<img data-gitnote-image-index="' + index + '"' + widthStyle + ' ');
+    const indexedImage = referrerProtectedImage.replace('<img ', '<img data-gitnote-image-index="' + index + '"' + widthStyle + ' ');
     return '<span class="markdown-image-wrap" data-gitnote-image-index="' + index + '">' +
       indexedImage +
       '<span class="markdown-image-resize-handle" aria-hidden="true"></span>' +

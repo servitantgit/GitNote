@@ -87,3 +87,5 @@
 .markdown-image-context-menu button:hover{background:var(--hover)}
 .markdown-image-context-menu button.danger{color:var(--danger,var(--text))}
 .markdown-image-context-menu button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+
+.markdown-image-blocked{display:inline-block;padding:6px 9px;border:1px dashed var(--border);border-radius:5px;color:var(--muted);font-size:12px}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderMarkdown } from './markdown-preview';
+import { normalizeExternalImageUrl, renderMarkdown } from './markdown-preview';
 
 describe('rendered Markdown code highlighting', () => {
   const fence = String.fromCharCode(96).repeat(3);
@@ -154,5 +154,40 @@ describe('Markdown image width metadata', () => {
     expect(html).toContain('title="Diagram title"');
     expect(html).not.toContain('gitnote-width');
     expect(html).toContain('markdown-image-resize-handle');
+  });
+});
+
+
+describe('external Markdown image policy', () => {
+  it('allows HTTP(S) images and protocol-relative URLs while rejecting unsafe targets', () => {
+    expect(normalizeExternalImageUrl('https://images.example/photo.png')).toBe('https://images.example/photo.png');
+    expect(normalizeExternalImageUrl('http://images.example/photo.png')).toBe('http://images.example/photo.png');
+    expect(normalizeExternalImageUrl('//cdn.example/photo.png')).toBe('https://cdn.example/photo.png');
+    for (const target of [
+      'javascript:alert(1)',
+      'data:image/svg+xml,<svg/>',
+      'file:///etc/passwd',
+      'blob:https://example.com/id',
+      'ftp://example.com/photo.png',
+      'https://user:password@example.com/photo.png',
+      'https://',
+    ]) {
+      expect(normalizeExternalImageUrl(target)).toBeNull();
+    }
+  });
+
+  it('sets no-referrer on remote images and renders unsafe targets as blocked placeholders', async () => {
+    const html = await renderMarkdown([
+      '![remote](https://images.example/photo.png)',
+      '![protocol-relative](//cdn.example/photo.png)',
+      '![unsafe](javascript:alert(1))',
+      '![local](../Images/local.png)',
+    ].join(' '));
+    expect(html).toContain('src="https://images.example/photo.png"');
+    expect(html).toContain('referrerpolicy="no-referrer"');
+    expect(html).toContain('src="https://cdn.example/photo.png"');
+    expect(html).toContain('Зовнішнє зображення заблоковано');
+    expect(html).not.toContain('javascript:');
+    expect(html).toContain('src="../Images/local.png"');
   });
 });
