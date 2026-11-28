@@ -449,7 +449,7 @@ export function EditorWorkspace({
           <button type="button" aria-label="Курсив" title="Курсив (Ctrl+I)" onClick={() => inline('*')}><Italic size={16} /></button>
           <button type="button" aria-label="Закреслений" title="Закреслений" onClick={() => inline('~~')}><Strikethrough size={16} /></button>
           <button type="button" aria-label="Вбудований код" title="Вбудований код" onClick={() => inline('`', '`', 'код')}><Code2 size={16} /></button>
-          <button type="button" aria-label="Посилання" title="Посилання (Ctrl+K)" onClick={() => { const view = editorRef.current; if (view && mode !== 'preview') applyLinkCommand(view); }}><Link2 size={16} /></button>
+          <button type="button" aria-label="Посилання" title="Посилання (Ctrl+K)" onClick={() => { const view = editorRef.current; if (view) applyLinkCommand(view); }}><Link2 size={16} /></button>
           <span className="toolbar-separator" />
           <button type="button" aria-label="Заголовок 1" title="Заголовок 1" onClick={() => heading(1)}><Heading1 size={17} /></button>
           <button type="button" aria-label="Заголовок 2" title="Заголовок 2" onClick={() => heading(2)}><Heading2 size={17} /></button>
