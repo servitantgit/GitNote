@@ -432,7 +432,7 @@ export function EditorWorkspace({
             <MapIcon size={15} />
           </button>
           {mode !== 'preview' && (
-            <button type="button" className="search-toggle" aria-label="Знайти та замінити"
+            <button type="button" className="search-toggle" aria-label="Панель локального пошуку та заміни"
               title="Знайти та замінити (Ctrl+F)" onClick={() => {
                 const view = editorRef.current;
                 if (view) openSearchPanel(view);

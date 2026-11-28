@@ -612,7 +612,7 @@ test('opens the Markdown search panel and replaces all matching text', async ({ 
   await editor.fill('alpha beta alpha');
 
   const searchPanel = page.locator('.cm-search');
-  await page.getByRole('button', { name: 'Знайти та замінити' }).click();
+  await page.getByRole('button', { name: 'Панель локального пошуку та заміни' }).click();
   await expect(searchPanel).toBeVisible();
   await searchPanel.locator('input[aria-label="Find"]').fill('alpha');
   await searchPanel.locator('input[aria-label="Replace"]').fill('gamma');
