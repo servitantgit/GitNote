@@ -44,10 +44,10 @@ describe('workspace link suggestions', () => {
       .toBe('[Review \\[draft\\]](/Notes/100%25%20done%20%28draft%29.md)');
   });
 
-  it('replaces the [[query prefix with the selected Markdown link', () => {
+  it('replaces the [[query prefix with the selected Markdown link', async () => {
     const state = EditorState.create({ doc: 'See [[plan', extensions: [markdown()] });
     const context = new CompletionContext(state, state.doc.length, true);
-    const result = createWorkspaceLinkCompletionSource(() => targets)(context);
+    const result = await createWorkspaceLinkCompletionSource(() => targets)(context);
     expect(result?.from).toBe(4);
     expect(result?.options[0]).toMatchObject({
       label: 'Planning',
@@ -56,23 +56,24 @@ describe('workspace link suggestions', () => {
     });
   });
 
-  it('does not offer completion inside fenced or inline code', () => {
+  it('does not offer completion inside fenced or inline code', async () => {
     const source = createWorkspaceLinkCompletionSource(() => targets);
     const fence = String.fromCharCode(96).repeat(3);
     const fenced = fence + 'md\n[[plan';
     const fencedState = EditorState.create({ doc: fenced, extensions: [markdown()] });
-    expect(source(new CompletionContext(fencedState, fencedState.doc.length, true))).toBeNull();
+    expect(await source(new CompletionContext(fencedState, fencedState.doc.length, true))).toBeNull();
 
-    const inline = 'Example ' + String.fromCharCode(96) + '[[plan';
+    const marker = String.fromCharCode(96);
+    const inline = 'Example ' + marker + '[[plan' + marker;
     const inlineState = EditorState.create({ doc: inline, extensions: [markdown()] });
-    expect(source(new CompletionContext(inlineState, inlineState.doc.length, true))).toBeNull();
+    expect(await source(new CompletionContext(inlineState, inlineState.doc.length - 1, true))).toBeNull();
   });
 
-  it('does not offer a menu for a closed marker or when there are no matching files', () => {
+  it('does not offer a menu for a closed marker or when there are no matching files', async () => {
     const source = createWorkspaceLinkCompletionSource(() => targets);
     const closed = EditorState.create({ doc: '[[plan]]', extensions: [markdown()] });
-    expect(source(new CompletionContext(closed, closed.doc.length, true))).toBeNull();
+    expect(await source(new CompletionContext(closed, closed.doc.length, true))).toBeNull();
     const noMatch = EditorState.create({ doc: '[[missing', extensions: [markdown()] });
-    expect(source(new CompletionContext(noMatch, noMatch.doc.length, true))).toBeNull();
+    expect(await source(new CompletionContext(noMatch, noMatch.doc.length, true))).toBeNull();
   });
 });

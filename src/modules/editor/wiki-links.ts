@@ -54,10 +54,11 @@ export function buildWorkspaceMarkdownLink(path: string, title: string): string 
 }
 
 function cursorIsInCode(context: CompletionContext): boolean {
-  let node = syntaxTree(context.state).resolveInner(context.pos, -1);
-  while (node) {
+  for (let node = syntaxTree(context.state).resolveInner(context.pos, -1); node;) {
     if (node.name === 'FencedCode' || node.name === 'InlineCode' || node.name === 'CodeText') return true;
-    node = node.parent;
+    const parent = node.parent;
+    if (!parent) break;
+    node = parent;
   }
   return false;
 }
