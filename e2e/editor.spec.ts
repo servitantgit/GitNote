@@ -1417,7 +1417,8 @@ test('suggests workspace files after [[ and inserts a title-based Markdown link'
   await createNoteFromMenu(page);
   await page.getByLabel('Назва нотатки').fill('Wiki source');
   const editor = page.locator('.cm-content');
-  await editor.fill('Reference: [[Wiki tar');
+  await editor.click();
+  await editor.pressSequentially('Reference: [[Wiki tar');
   const menu = page.locator('.cm-tooltip-autocomplete');
   await expect(menu).toContainText('Wiki target');
   await expect(menu).toContainText(target!.path!);

@@ -428,8 +428,12 @@ export function EditorWorkspace({
           height="100%"
           extensions={extensions}
           editable
-          onChange={onContentChange}
+          onChange={value => {
+            if (editorDocumentIdRef.current !== documentId) return;
+            onContentChange(value);
+          }}
           onUpdate={update => {
+            if (editorDocumentIdRef.current !== documentId) return;
             editorStates.set(documentId, update.state);
           }}
           onCreateEditor={view => {
