@@ -2,6 +2,7 @@ import { LanguageDescription, type LanguageSupport } from '@codemirror/language'
 import { classHighlighter, highlightTree } from '@lezer/highlight';
 import { marked, type Tokens } from 'marked';
 import { codeLanguages } from './code-languages';
+import { findTaskMarkers } from './task-markers';
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, character => ({
@@ -113,6 +114,18 @@ export async function renderMarkdown(
   }));
 
   const renderer = new marked.Renderer();
+  const taskMarkers = findTaskMarkers(content);
+  let taskIndex = 0;
+  const renderListItem = renderer.listitem.bind(renderer);
+  renderer.listitem = item => {
+    const html = renderListItem(item);
+    if (!item.task) return html;
+    const index = taskIndex++;
+    if (!taskMarkers[index]) return html;
+    return html.replace(/<input\b[^>]*>/, input => input
+      .replace(/\sdisabled(?:=(?:"[^"]*"|'[^']*'))?/, '')
+      .replace('<input', '<input data-task-index="' + index + '" aria-label="Завдання ' + (index + 1) + '"'));
+  };
   renderer.code = ({ text, lang }) => {
     const language = languageForInfo(lang);
     const support = language ? loaded.get(language.name) : undefined;

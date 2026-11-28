@@ -106,3 +106,41 @@ describe('workspace image references', () => {
     expect(html).not.toContain('gitnote.invalid/workspace-image');
   });
 });
+
+
+describe('Lezer task markers', () => {
+  it('finds unordered, ordered, nested and blockquoted tasks in document order', async () => {
+    const { findTaskMarkers } = await import('./task-markers');
+    const source = '- [ ] first\n1. [x] second\n  * [X] nested\n> - [ ] quoted';
+    const markers = findTaskMarkers(source);
+    expect(markers.map(marker => source[marker.from])).toEqual([' ', 'x', 'X', ' ']);
+    expect(markers.map(marker => marker.checked)).toEqual([false, true, true, false]);
+  });
+
+  it('excludes fenced code, ordinary text, malformed markers and supports CRLF', async () => {
+    const { findTaskMarkers } = await import('./task-markers');
+    const fence = String.fromCharCode(96).repeat(3);
+    const source = fence + 'md\n- [ ] code\n' + fence + '\ntext [ ]\n- [ ]no\n- [ ] real\r\n- [X] checked';
+    const markers = findTaskMarkers(source);
+    expect(markers.map(marker => source[marker.from])).toEqual([' ', 'X']);
+    expect(markers.map(marker => marker.checked)).toEqual([false, true]);
+  });
+
+  it('excludes task-like lines inside blockquoted fenced code', async () => {
+    const { findTaskMarkers } = await import('./task-markers');
+    const fence = String.fromCharCode(96).repeat(3);
+    const source = '> ' + fence + '\n> - [ ] code\n> ' + fence + '\n\n> - [ ] real';
+    expect(findTaskMarkers(source)).toHaveLength(1);
+  });
+});
+
+describe('interactive Markdown task lists', () => {
+  it('renders enabled task checkboxes with stable source-order indexes', async () => {
+    const fence = String.fromCharCode(96).repeat(3);
+    const html = await renderMarkdown('- [ ] first\n1. [x] second\n\n' + fence + 'md\n- [ ] code\n' + fence);
+    expect(html).toContain('data-task-index="0"');
+    expect(html).toContain('data-task-index="1"');
+    expect(html).not.toContain('disabled');
+    expect(html).toContain('checked');
+  });
+});

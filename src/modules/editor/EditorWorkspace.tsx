@@ -29,6 +29,7 @@ import { Backlinks } from './Backlinks';
 import type { BacklinkItem } from './backlinks';
 import { createWorkspaceLinkCompletionSource, type WorkspaceLinkTarget } from './wiki-links';
 import { renderMarkdown } from './markdown-preview';
+import { findTaskMarkers } from './task-markers';
 import './editor.css';
 
 interface Props {
@@ -217,6 +218,23 @@ export function EditorWorkspace({
       for (const objectUrl of objectUrls) URL.revokeObjectURL(objectUrl);
     };
   }, [content, mode, documentId, notePath, resolveAttachment, resolveWorkspaceImage]);
+  useEffect(() => {
+    const preview = previewRef.current;
+    if (!preview) return;
+    const onTaskChange = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLInputElement) || !target.matches('input[data-task-index]')) return;
+      const index = Number(target.dataset.taskIndex);
+      if (!Number.isInteger(index) || index < 0) return;
+      const marker = findTaskMarkers(content)[index];
+      if (!marker) return;
+      const next = content.slice(0, marker.from) + (target.checked ? 'x' : ' ') + content.slice(marker.from + 1);
+      if (next !== content) onContentChange(next);
+    };
+    preview.addEventListener('change', onTaskChange);
+    return () => preview.removeEventListener('change', onTaskChange);
+  }, [content, onContentChange]);
+
   const previewReady = rendered?.content === content;
   const wordCount = content.trim() ? content.trim().split(/\s+/u).length : 0;
   const lineCount = content.length ? content.split('\n').length : 1;

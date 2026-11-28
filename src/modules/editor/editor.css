@@ -69,3 +69,7 @@
 .source-editor .cm-tooltip-autocomplete ul li[aria-selected]{background:var(--selected);color:var(--text)}
 .source-editor .cm-tooltip-autocomplete .cm-completionLabel{color:var(--text)}
 .source-editor .cm-tooltip-autocomplete .cm-completionDetail{color:var(--muted);font-size:11px;margin-left:10px}
+
+/* Task-list checkboxes in rendered Markdown remain interactive and update source. */
+.markdown-preview li.task-list-item{list-style:none}
+.markdown-preview input[type="checkbox"][data-task-index]{margin:0 7px 0 0;vertical-align:middle;accent-color:var(--accent);cursor:pointer}

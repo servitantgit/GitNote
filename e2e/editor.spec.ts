@@ -1432,3 +1432,33 @@ test('suggests workspace files after [[ and inserts a title-based Markdown link'
   await expect(editor).toContainText('[Wiki target](/' + encodedPath + ')');
   await expect(menu).toHaveCount(0);
 });
+
+
+test('task checkboxes in Live and Preview update the Markdown source', async ({ page }) => {
+  await createNoteFromMenu(page);
+  await page.getByLabel('Назва нотатки').fill('Interactive task list');
+  const editor = page.locator('.cm-content');
+  const fence = String.fromCharCode(96).repeat(3);
+  await editor.fill([
+    '- [ ] First task',
+    '- [x] Completed task',
+    '',
+    fence + 'md',
+    '- [ ] Code example, not a task',
+    fence,
+  ].join('\n'));
+  await expect(page.locator('.save-indicator')).toHaveText('Збережено локально');
+
+  const preview = page.locator('.markdown-preview');
+  await page.getByRole('tab', { name: 'Live', exact: true }).click();
+  await expect(preview.locator('input[data-task-index]')).toHaveCount(2);
+  await preview.locator('input[data-task-index="0"]').check();
+  await expect(editor).toContainText('- [x] First task');
+  await preview.locator('input[data-task-index="1"]').uncheck();
+  await expect(editor).toContainText('- [ ] Completed task');
+
+  await page.getByRole('tab', { name: 'Preview', exact: true }).click();
+  await preview.locator('input[data-task-index="0"]').uncheck();
+  await expect(editor).toContainText('- [ ] First task');
+  await expect(preview.locator('input[data-task-index]')).toHaveCount(2);
+});
