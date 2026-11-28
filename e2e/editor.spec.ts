@@ -156,10 +156,13 @@ function makePptxFixture(): Buffer {
 }
 
 async function createNoteFromMenu(page: import('@playwright/test').Page) {
+  const tabs = page.getByRole('tab');
+  const previousTabCount = await tabs.count();
   const trigger = page.locator('.create-menu > button[aria-label="Створити"]');
   await trigger.click();
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
   await page.getByRole('menuitem', { name: 'Створити нотатку' }).click();
+  await expect(tabs).toHaveCount(previousTabCount + 1);
 }
 
 async function importOfficeFile(page: import('@playwright/test').Page, name: string, mimeType: string, buffer: Buffer) {
@@ -1422,7 +1425,7 @@ test('suggests workspace files after [[ and inserts a title-based Markdown link'
   const menu = page.locator('.cm-tooltip-autocomplete');
   await expect(menu).toContainText('Wiki target');
   await expect(menu).toContainText(target!.path!);
-  await editor.press('Enter');
+  await menu.getByRole('option', { name: /Wiki target/ }).click();
   const encodedPath = target!.path!.split('/').map(segment =>
     encodeURIComponent(segment).replace(/[!'()*]/g, character =>
       '%' + character.charCodeAt(0).toString(16).toUpperCase())).join('/');
