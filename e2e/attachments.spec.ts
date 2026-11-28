@@ -144,3 +144,51 @@ test('imports shared-folder images and resolves relative Markdown references wit
   expect(storageCounts.binaries).toBe(1);
   expect(storageCounts.attachments).toBe(0);
 });
+
+
+test('resizes rendered Markdown images and exposes image context actions', async ({ page }) => {
+  await page.getByRole('tab', { name: 'Source' }).click();
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lS8AAAAASUVORK5CYII=', 'base64');
+  await page.getByLabel('Вибрати зображення').setInputFiles({
+    name: 'resizable.png', mimeType: 'image/png', buffer: png,
+  });
+  const source = page.locator('.cm-content');
+  await expect(source).toContainText('![resizable.png](attachment:');
+  await page.getByRole('tab', { name: 'Preview' }).click();
+  const image = page.locator('.markdown-preview .markdown-image-wrap img');
+  await expect(image).toBeVisible();
+  const handle = page.locator('.markdown-image-resize-handle');
+  const handleBox = await handle.boundingBox();
+  expect(handleBox).not.toBeNull();
+  await page.mouse.move(handleBox!.x + handleBox!.width / 2, handleBox!.y + handleBox!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handleBox!.x + handleBox!.width / 2 + 96, handleBox!.y + handleBox!.height / 2);
+  await page.mouse.up();
+  await expect(source).toContainText('[gitnote-width:');
+  await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).style.width)).not.toBe('');
+
+  await image.click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Дії із зображенням' });
+  await expect(menu).toBeVisible();
+  await menu.getByRole('menuitem', { name: 'Скинути розмір' }).click();
+  await expect(source).not.toContainText('[gitnote-width:');
+
+  await image.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Прибрати з нотатки' }).click();
+  await expect(source).not.toContainText('![resizable.png](attachment:');
+  const attachmentCount = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('gitnote-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const count = await new Promise<number>((resolve, reject) => {
+      const request = db.transaction('noteAttachments', 'readonly').objectStore('noteAttachments').count();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return count;
+  });
+  expect(attachmentCount).toBe(1);
+});

@@ -31,6 +31,7 @@ import type { BacklinkItem } from './backlinks';
 import { createWorkspaceLinkCompletionSource, type WorkspaceLinkTarget } from './wiki-links';
 import { renderMarkdown } from './markdown-preview';
 import { findTaskMarkers } from './task-markers';
+import { createImageWidthChange, findMarkdownImageRanges } from './image-interactions';
 import './editor.css';
 
 interface Props {
@@ -135,6 +136,7 @@ export function EditorWorkspace({
   const [minimapOpen, setMinimapOpen] = useState(minimapOpenByDefault);
   const [outlineOpen, setOutlineOpen] = useState(outlineOpenByDefault);
   const [backlinksOpen, setBacklinksOpen] = useState(false);
+  const [imageMenu, setImageMenu] = useState<{ x: number; y: number; index: number } | null>(null);
   const linkSuggestionsRef = useRef(linkSuggestions);
   linkSuggestionsRef.current = linkSuggestions;
   const linkCompletion = useMemo(() => autocompletion({
@@ -242,6 +244,113 @@ export function EditorWorkspace({
       for (const objectUrl of objectUrls) URL.revokeObjectURL(objectUrl);
     };
   }, [content, mode, documentId, notePath, resolveAttachment, resolveWorkspaceImage]);
+  useEffect(() => {
+    const preview = previewRef.current;
+    if (!preview || !previewReady || (mode !== 'preview' && mode !== 'live')) return;
+
+    const onContextMenu = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const wrapper = target.closest<HTMLElement>('.markdown-image-wrap');
+      if (!wrapper) return;
+      const index = Number(wrapper.dataset.gitnoteImageIndex);
+      if (!Number.isInteger(index) || index < 0) return;
+      event.preventDefault();
+      setImageMenu({
+        x: Math.max(8, Math.min(event.clientX, window.innerWidth - 220)),
+        y: Math.max(8, Math.min(event.clientY, window.innerHeight - 190)),
+        index,
+      });
+    };
+
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || !target.matches('.markdown-image-resize-handle')) return;
+      const wrapper = target.closest<HTMLElement>('.markdown-image-wrap');
+      const image = wrapper?.querySelector<HTMLImageElement>('img[data-gitnote-image-index]');
+      const index = Number(wrapper?.dataset.gitnoteImageIndex);
+      if (!wrapper || !image || !Number.isInteger(index) || index < 0) return;
+
+      event.preventDefault();
+      event.stopPropagation();
+      const startX = event.clientX;
+      const startWidth = image.getBoundingClientRect().width;
+      try { target.setPointerCapture(event.pointerId); } catch { /* pointer capture is not available in every test/browser */ }
+      wrapper.classList.add('resizing');
+      let finalWidth = Math.max(20, Math.round(startWidth));
+
+      const onMove = (moveEvent: PointerEvent) => {
+        finalWidth = Math.max(20, Math.min(4096, Math.round(startWidth + moveEvent.clientX - startX)));
+        image.style.width = finalWidth + 'px';
+        image.style.height = 'auto';
+        const badge = wrapper.querySelector<HTMLElement>('.markdown-image-size-badge');
+        if (badge) badge.textContent = finalWidth + 'px';
+      };
+      const finish = () => {
+        target.removeEventListener('pointermove', onMove);
+        target.removeEventListener('pointerup', finish);
+        target.removeEventListener('pointercancel', finish);
+        wrapper.classList.remove('resizing');
+        const view = editorRef.current;
+        if (!view || editorDocumentIdRef.current !== documentId) return;
+        const change = createImageWidthChange(view.state.doc.toString(), index, finalWidth);
+        if (change) {
+          view.dispatch({ changes: change });
+          view.focus();
+        }
+      };
+      target.addEventListener('pointermove', onMove);
+      target.addEventListener('pointerup', finish);
+      target.addEventListener('pointercancel', finish);
+    };
+
+    preview.addEventListener('contextmenu', onContextMenu);
+    preview.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      preview.removeEventListener('contextmenu', onContextMenu);
+      preview.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [documentId, mode, previewReady]);
+
+  useEffect(() => {
+    if (!imageMenu) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('.markdown-image-context-menu')) return;
+      setImageMenu(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setImageMenu(null);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [imageMenu]);
+
+  const imageMenuRange = imageMenu ? findMarkdownImageRanges(content)[imageMenu.index] : undefined;
+  const applyImageMenuChange = (change: { from: number; to: number; insert: string } | null) => {
+    const view = editorRef.current;
+    if (!view || editorDocumentIdRef.current !== documentId || !change) return;
+    view.dispatch({ changes: change });
+    view.focus();
+    setImageMenu(null);
+  };
+  const copyImageMarkdown = () => {
+    if (!imageMenuRange) return;
+    const source = content.slice(imageMenuRange.from, imageMenuRange.to);
+    void navigator.clipboard?.writeText(source).catch(() => undefined);
+    setImageMenu(null);
+  };
+  const openImageFromMenu = () => {
+    if (!imageMenu) return;
+    const image = previewRef.current?.querySelector<HTMLImageElement>('.markdown-image-wrap[data-gitnote-image-index="' + imageMenu.index + '"] img');
+    if (image?.src) window.open(image.currentSrc || image.src, '_blank', 'noopener');
+    setImageMenu(null);
+  };
+
   useEffect(() => {
     const preview = previewRef.current;
     if (!preview) return;
@@ -516,6 +625,15 @@ export function EditorWorkspace({
         hidden={mode !== 'preview' && mode !== 'live'}
         dangerouslySetInnerHTML={{ __html: previewReady ? rendered.html : '' }}
       />
+      {imageMenu && imageMenuRange && (
+        <div className="markdown-image-context-menu" role="menu" aria-label="Дії із зображенням"
+          style={{ left: imageMenu.x, top: imageMenu.y }}>
+          <button type="button" role="menuitem" onClick={copyImageMarkdown}>Копіювати Markdown</button>
+          <button type="button" role="menuitem" onClick={openImageFromMenu}>Відкрити зображення</button>
+          <button type="button" role="menuitem" onClick={() => applyImageMenuChange(createImageWidthChange(content, imageMenu.index, null))}>Скинути розмір</button>
+          <button type="button" role="menuitem" className="danger" onClick={() => applyImageMenuChange({ from: imageMenuRange.from, to: imageMenuRange.to, insert: '' })}>Прибрати з нотатки</button>
+        </div>
+      )}
       {outlineOpen && <Outline content={content} coordinator={coordinator} />}
       {backlinksOpen && <Backlinks items={backlinks} onOpen={onOpenBacklink} />}
       {minimapOpen && (

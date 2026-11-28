@@ -1,6 +1,6 @@
 # GitNotes project reference
 
-Last reviewed: 2026-11-28
+Last reviewed: 2026-11-29
 Authoritative branch: main
 Repository: https://github.com/servitantgit/GitNote
 Deployment: https://gitnotes.pages.dev/
@@ -158,7 +158,7 @@ Desktop/laptop is the primary work environment. Mobile is intended mainly for qu
 - [x] Image insertion from the editor toolbar, clipboard paste and OS drag-and-drop, with note-owned IndexedDB Blobs and Live/Preview rendering.
 - [x] Resolve Markdown image references to ordinary image files in the workspace tree, supporting note-relative and workspace-root-relative paths without moving or copying those files into note attachments.
 - [x] Import common raster image formats as ordinary binary workspace documents and preview them independently.
-- [ ] Image resizing and context menu.
+- [x] Resize rendered Markdown images by dragging a handle in Live/Preview; persist width in a reserved Markdown image-title marker while preserving the original image destination and title. The image context menu supports copying the Markdown, opening the rendered image, resetting its size and removing its reference from the note without deleting the note-owned attachment.
 - [ ] External images and safe handling.
 - [x] Deleting a note and its owned attachments as one IndexedDB transaction. Attachments are exclusively note-owned, so there are no shared-reference cases.
 
@@ -197,7 +197,7 @@ Only after editor and local workspace foundations are ready:
 - A shared format-handler/opening contract remains planned. Hiding only GitNotes-owned marker files also remains planned; arbitrary user dotfiles must remain visible.
 - Legacy Office/OpenDocument, CSV and plain-text conversion imports are intentionally not exposed until converted output names/extensions can be updated atomically in the VFS. PDF is read-only and relies on browser-native PDF support.
 - The VFS rewrites local inline Markdown link and image destinations when notes or referenced workspace files/folders are renamed or moved. The Backlinks panel lists other local Markdown notes that link to the active note through parsed Markdown links. Wiki links, HTML links and external URLs are not treated as workspace backlinks. Global search persists extracted text and bigrams/trigrams in IndexedDB and checks source timestamps before reusing cached entries; Markdown content is also compared directly to avoid stale results if a timestamp is reused. Exact substring matches take priority; only when none exist does search try token prefixes and small spelling differences. Fuzzy matching requires every query word to match and is limited to short edit distances; it does not provide stemming or semantic search. Queries shorter than two characters scan all indexed text. PDF content is not indexed because the native browser PDF viewer does not expose its text layer to the application. In-document match navigation is currently limited to Markdown notes; Office, HTML and PDF results only open their respective document surfaces.
-- Attachments are stored as note-owned Blobs in `noteAttachments`. The manager supports adding, listing, downloading and removing files; deleting a note or a folder containing notes removes the owned attachments transactionally. Workspace image files remain separate binary documents in their chosen VFS folders. Markdown local-image resolution supports relative and root-relative paths, and local inline Markdown image/link destinations are rewritten on workspace relocation. External-image loading policy and image resizing/context-menu behavior remain planned.
+- Attachments are stored as note-owned Blobs in `noteAttachments`. The manager supports adding, listing, downloading and removing files; deleting a note or a folder containing notes removes the owned attachments transactionally. Workspace image files remain separate binary documents in their chosen VFS folders. Markdown local-image resolution supports relative and root-relative paths, and local inline Markdown image/link destinations are rewritten on workspace relocation. External-image loading policy remains planned. Rendered Markdown image resizing and its context menu are implemented; removing an image reference from the note does not delete its note-owned attachment.
 - No remote GitHub repository manager, OAuth, GitHub API integration, commits, pushes or remote conflict UI exists.
 - Do not claim roadmap items are implemented until source, tests and user-visible UI confirm them.
 - CI run `45925386493` on commit `060a43a` passed unit tests and production build but reported 2 failed, 2 flaky and 6 passed Chromium tests. Trace review showed several browser tests began typing immediately after clicking the asynchronous Create Note action, before the new tab became active. Browser tests now wait for the new tab before editing. New note and VFS file creation are also one IndexedDB transaction. CI run `45925981117` on commit `a6f51de` passed all three required jobs (unit tests, Chromium browser tests and production build).

@@ -144,3 +144,15 @@ describe('interactive Markdown task lists', () => {
     expect(html).toContain('checked');
   });
 });
+
+
+describe('Markdown image width metadata', () => {
+  it('renders persisted image width without exposing the metadata as a tooltip', async () => {
+    const html = await renderMarkdown('![diagram](../Images/diagram.png "Diagram title [gitnote-width:320]")');
+    expect(html).toContain('data-gitnote-image-index="0"');
+    expect(html).toContain('style="width:320px;height:auto;max-width:100%"');
+    expect(html).toContain('title="Diagram title"');
+    expect(html).not.toContain('gitnote-width');
+    expect(html).toContain('markdown-image-resize-handle');
+  });
+});

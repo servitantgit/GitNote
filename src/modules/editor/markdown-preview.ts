@@ -3,6 +3,7 @@ import { classHighlighter, highlightTree } from '@lezer/highlight';
 import { marked, type Tokens } from 'marked';
 import { codeLanguages } from './code-languages';
 import { findTaskMarkers } from './task-markers';
+import { parseGitNoteImageTitle } from './image-interactions';
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, character => ({
@@ -114,6 +115,20 @@ export async function renderMarkdown(
   }));
 
   const renderer = new marked.Renderer();
+  const renderImage = renderer.image.bind(renderer);
+  let imageIndex = 0;
+  renderer.image = image => {
+    const index = imageIndex++;
+    const metadata = parseGitNoteImageTitle(image.title);
+    const imageHtml = renderImage({ ...image, title: metadata.title });
+    const widthStyle = metadata.width === null ? '' : ' style="width:' + metadata.width + 'px;height:auto;max-width:100%"';
+    const indexedImage = imageHtml.replace('<img ', '<img data-gitnote-image-index="' + index + '"' + widthStyle + ' ');
+    return '<span class="markdown-image-wrap" data-gitnote-image-index="' + index + '">' +
+      indexedImage +
+      '<span class="markdown-image-resize-handle" aria-hidden="true"></span>' +
+      '<span class="markdown-image-size-badge" aria-hidden="true"></span>' +
+      '</span>';
+  };
   const taskMarkers = findTaskMarkers(content);
   let taskIndex = 0;
   const renderListItem = renderer.listitem.bind(renderer);
