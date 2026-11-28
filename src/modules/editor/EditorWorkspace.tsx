@@ -235,7 +235,7 @@ export function EditorWorkspace({
       placeholders.set(placeholder, objectUrl);
     }, target => resolveWorkspaceImage(notePath, target)).then(html => {
       if (!active) return;
-      let safeHtml = DOMPurify.sanitize(html);
+      let safeHtml = DOMPurify.sanitize(html, { ADD_ATTR: ['referrerpolicy'] });
       for (const [placeholder, objectUrl] of placeholders) safeHtml = safeHtml.replaceAll(placeholder, objectUrl);
       setRendered({ content, html: safeHtml });
     });
