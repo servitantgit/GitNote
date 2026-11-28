@@ -265,7 +265,7 @@ export function EditorWorkspace({
 
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target;
-      if (!(target instanceof HTMLElement) || !target.matches('.markdown-image-resize-handle')) return;
+      if (!(target instanceof HTMLElement) || !target.matches('.markdown-image-resize-handle') || event.button !== 0) return;
       const wrapper = target.closest<HTMLElement>('.markdown-image-wrap');
       const image = wrapper?.querySelector<HTMLImageElement>('img[data-gitnote-image-index]');
       const index = Number(wrapper?.dataset.gitnoteImageIndex);
@@ -333,8 +333,11 @@ export function EditorWorkspace({
   const imageMenuRange = imageMenu ? findMarkdownImageRanges(content)[imageMenu.index] : undefined;
   const applyImageMenuChange = (change: { from: number; to: number; insert: string } | null) => {
     const view = editorRef.current;
-    if (!view || editorDocumentIdRef.current !== documentId || !change) return;
-    view.dispatch({ changes: change });
+    if (!view || editorDocumentIdRef.current !== documentId) {
+      setImageMenu(null);
+      return;
+    }
+    if (change) view.dispatch({ changes: change });
     view.focus();
     setImageMenu(null);
   };

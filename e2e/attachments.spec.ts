@@ -173,7 +173,7 @@ test('resizes rendered Markdown images and exposes image context actions', async
   await menu.getByRole('menuitem', { name: 'Скинути розмір' }).click();
   await expect(source).not.toContainText('[gitnote-width:');
 
-  await image.click({ button: 'right' });
+  await handle.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Прибрати з нотатки' }).click();
   await expect(source).not.toContainText('![resizable.png](attachment:');
   const attachmentCount = await page.evaluate(async () => {
