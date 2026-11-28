@@ -36,7 +36,7 @@ test('folds an ATX heading section through nested headings but stops at the next
   const editor = page.locator('.cm-content');
   await editor.fill(markdown);
 
-  const marker = page.locator('.cm-foldGutter .cm-gutterElement').nth(1);
+  const marker = page.locator('.cm-foldGutter .cm-gutterElement').nth(2);
   await expect(marker).toBeVisible();
   await marker.click();
 
@@ -72,7 +72,7 @@ test('folds Setext heading sections and treats fenced-code headings as code', as
   const editor = page.locator('.cm-content');
   await editor.fill(markdown);
 
-  const marker = page.locator('.cm-foldGutter .cm-gutterElement').nth(1);
+  const marker = page.locator('.cm-foldGutter .cm-gutterElement').nth(2);
   await expect(marker).toBeVisible();
   await marker.click();
 
