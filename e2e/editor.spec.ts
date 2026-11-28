@@ -1374,6 +1374,7 @@ test('searches text in imported HTML without executing its scripts', async ({ pa
 test('shows local note backlinks and opens the referencing note', async ({ page }) => {
   await createNoteFromMenu(page);
   await page.getByLabel('Назва нотатки').fill('Backlink target');
+  await expect(page.locator('.save-indicator')).toHaveText('Збережено локально');
   const targetPath = await page.evaluate(async () => {
     const { database } = await import('/src/infrastructure/storage/database.ts');
     return (await database.notes.toArray()).find(note => note.title === 'Backlink target')?.path ?? null;
