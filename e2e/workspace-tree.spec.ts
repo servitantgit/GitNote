@@ -74,7 +74,7 @@ test('renames, moves by drag and drop, and recursively deletes workspace tree en
   await page.locator('.file-tree-entry').filter({ has: page.getByRole('button', { name: 'renamed.png', exact: true }) }).locator('.file-tree-more').click();
   await page.getByLabel('Перемістити renamed.png до папки').selectOption('Tree B');
   await page.getByRole('button', { name: 'Перемістити', exact: true }).click();
-  await treeB.click();
+  await expect(treeB).toHaveAttribute('aria-expanded', 'true');
   const moved = page.getByRole('button', { name: 'renamed.png', exact: true });
   await expect(moved).toBeVisible();
 
