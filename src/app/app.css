@@ -589,3 +589,30 @@ html[data-theme="black"] .html-document-viewer .de-root {
 @media(max-width:360px){.topbar .repo-indicator{flex:1 1 auto;min-width:0}.topbar .repo-indicator select{max-width:100%;font-size:10px}}
 
 @media(max-width:360px){.topbar .repo-indicator select{display:none}}
+
+@media (max-width: 360px) {
+  .topbar {
+    gap: 4px;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .topbar .icon-button {
+    width: 28px;
+    height: 28px;
+  }
+  .brand-mark {
+    width: 26px;
+    height: 26px;
+  }
+  .brand-name {
+    font-size: 14px;
+  }
+  .repo-indicator {
+    box-sizing: border-box;
+    flex-basis: 28px;
+    padding: 4px;
+  }
+  .top-actions {
+    gap: 1px;
+  }
+}

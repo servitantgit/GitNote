@@ -312,7 +312,7 @@ test('upgrades version 3 while preserving the saved workspace and open tab', asy
 
   await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Workspace note');
-  await expect(page.getByText('Legacy workspace', { exact: true })).toBeVisible();
+  await expect(page.locator('.repo-indicator-name')).toHaveText('Legacy workspace');
   const stored = await readDatabase(page);
   expect(stored.workspace?.snapshot).toEqual(snapshot);
   expect(stored.nodes).toContainEqual(expect.objectContaining({

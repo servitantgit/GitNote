@@ -6,29 +6,40 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   const binaryBytes = Buffer.from([0, 1, 2, 255]);
   await page.addInitScript(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-token'));
   await page.route('https://api.github.com/**', async route => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS',
+        'access-control-allow-headers': 'authorization, x-github-api-version, accept, content-type',
+      }});
+      return;
+    }
+    const fulfillJson = (json: unknown, status = 200) => route.fulfill({
+      status, json, headers: { 'access-control-allow-origin': '*' },
+    });
     const url = new URL(route.request().url());
     if (url.pathname === '/user/repos') {
-      await route.fulfill({ json: [{
+      await fulfillJson([{
         id: 42, name: 'notes', full_name: 'owner/notes', private: true,
         description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' },
-      }] });
+      }]);
     } else if (url.pathname === '/repos/owner/notes/branches') {
-      await route.fulfill({ json: [{ name: 'main', commit: { sha: 'remote-head' } }] });
+      await fulfillJson([{ name: 'main', commit: { sha: 'remote-head' } }]);
     } else if (url.pathname === '/repos/owner/notes/git/ref/heads/main') {
-      await route.fulfill({ json: { object: { sha: 'remote-head' } } });
+      await fulfillJson({ object: { sha: 'remote-head' } });
     } else if (url.pathname === '/repos/owner/notes/git/commits/remote-head') {
-      await route.fulfill({ json: { tree: { sha: 'remote-tree' } } });
+      await fulfillJson({ tree: { sha: 'remote-tree' } });
     } else if (url.pathname === '/repos/owner/notes/git/trees/remote-tree') {
-      await route.fulfill({ json: { tree: [
+      await fulfillJson({ tree: [
         { path: 'README.md', type: 'blob', sha: 'readme-blob', size: markdownBytes.length, mode: '100644' },
         { path: 'assets/data.bin', type: 'blob', sha: 'binary-blob', size: binaryBytes.length, mode: '100644' },
-      ] } });
+      ] });
     } else if (url.pathname === '/repos/owner/notes/git/blobs/readme-blob') {
-      await route.fulfill({ json: { encoding: 'base64', content: markdownBytes.toString('base64'), size: markdownBytes.length } });
+      await fulfillJson({ encoding: 'base64', content: markdownBytes.toString('base64'), size: markdownBytes.length });
     } else if (url.pathname === '/repos/owner/notes/git/blobs/binary-blob') {
-      await route.fulfill({ json: { encoding: 'base64', content: binaryBytes.toString('base64'), size: binaryBytes.length } });
+      await fulfillJson({ encoding: 'base64', content: binaryBytes.toString('base64'), size: binaryBytes.length });
     } else {
-      await route.fulfill({ status: 404, json: { message: `Unexpected endpoint: ${url.pathname}` } });
+      await fulfillJson({ message: `Unexpected endpoint: ${url.pathname}` }, 404);
     }
   });
 

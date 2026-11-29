@@ -3,31 +3,42 @@ import { expect, test } from '@playwright/test';
 test('lists GitHub repositories and imports the selected branch', async ({ page }) => {
   await page.addInitScript(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-token'));
   await page.route('https://api.github.com/**', async route => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS',
+        'access-control-allow-headers': 'authorization, x-github-api-version, accept, content-type',
+      }});
+      return;
+    }
+    const fulfillJson = (json: unknown, status = 200) => route.fulfill({
+      status, json, headers: { 'access-control-allow-origin': '*' },
+    });
     const url = new URL(route.request().url());
     if (url.pathname === '/user/repos') {
-      await route.fulfill({ json: [{
+      await fulfillJson([{
         id: 42, name: 'notes', full_name: 'owner/notes', private: true,
         description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' },
-      }] });
+      }]);
       return;
     }
     if (url.pathname === '/repos/owner/notes/branches') {
-      await route.fulfill({ json: [
+      await fulfillJson([
         { name: 'main', commit: { sha: 'main-sha' } },
         { name: 'develop', commit: { sha: 'develop-sha' } },
-      ] });
+      ]);
       return;
     } else if (url.pathname === '/repos/owner/notes/git/ref/heads/develop') {
-      await route.fulfill({ json: { object: { sha: 'develop-head' } } });
+      await fulfillJson({ object: { sha: 'develop-head' } });
     } else if (url.pathname === '/repos/owner/notes/git/commits/develop-head') {
-      await route.fulfill({ json: { tree: { sha: 'develop-tree' } } });
+      await fulfillJson({ tree: { sha: 'develop-tree' } });
     } else if (url.pathname === '/repos/owner/notes/git/trees/develop-tree') {
-      await route.fulfill({ json: { tree: [{ path: 'README.md', type: 'blob', sha: 'readme-blob', size: 16, mode: '100644' }] } });
+      await fulfillJson({ tree: [{ path: 'README.md', type: 'blob', sha: 'readme-blob', size: 16, mode: '100644' }] });
     } else if (url.pathname === '/repos/owner/notes/git/blobs/readme-blob') {
       const content = Buffer.from('# develop branch').toString('base64');
-      await route.fulfill({ json: { encoding: 'base64', content, size: 16 } });
+      await fulfillJson({ encoding: 'base64', content, size: 16 });
     } else {
-      await route.fulfill({ status: 404, json: { message: 'Unexpected test endpoint' } });
+      await fulfillJson({ message: 'Unexpected test endpoint' }, 404);
     }
   });
 
