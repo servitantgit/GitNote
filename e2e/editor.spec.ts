@@ -363,7 +363,7 @@ test('imports a local document, opens it and restores its Blob after reload', as
 
 
 
-test('synchronizes HTML source and rendered document scrolling independently', async ({ page }) => {
+test('keeps HTML source and sandboxed preview scrolling independent', async ({ page }) => {
   const paragraphs = Array.from({ length: 90 }, (_, index) =>
     '<p>HTML section ' + (index + 1) + ' with enough content to occupy space in the rendered document.</p>',
   ).join('\n');
@@ -373,26 +373,28 @@ test('synchronizes HTML source and rendered document scrolling independently', a
 
   await page.getByTestId('de-code-toggle').click();
   const source = page.locator('.html-document-viewer .de-src-scroll');
-  const preview = page.locator('.html-document-viewer .de-main .de-scroll');
+  const preview = page.frameLocator('[data-testid="sandboxed-html-preview"]');
+  const previewDocument = preview.locator('html');
   await expect(source).toBeVisible();
-  await expect(preview).toBeVisible();
+  await expect(preview.locator('body')).toContainText('HTML section 90');
   await expect.poll(() => source.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
-  await expect.poll(() => preview.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
+  await expect.poll(() => previewDocument.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
 
   await source.evaluate(element => {
-    element.scrollTop = (element.scrollHeight - element.clientHeight) * 0.62;
+    element.scrollTop = Math.min(240, element.scrollHeight - element.clientHeight);
     element.dispatchEvent(new Event('scroll'));
   });
-  await expect.poll(() => preview.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  const sourceScrollTop = await source.evaluate(element => element.scrollTop);
+  expect(sourceScrollTop).toBeGreaterThan(0);
+  await expect.poll(() => previewDocument.evaluate(element => element.ownerDocument.scrollingElement?.scrollTop ?? 0)).toBe(0);
 
-  const sourceBeforeReverse = await source.evaluate(element => element.scrollTop);
-  await preview.evaluate(element => {
-    element.scrollTop = (element.scrollHeight - element.clientHeight) * 0.28;
-    element.dispatchEvent(new Event('scroll'));
+  await previewDocument.evaluate(element => {
+    const scroller = element.ownerDocument.scrollingElement;
+    if (!scroller) throw new Error('Sandboxed HTML document has no scroll container.');
+    scroller.scrollTop = Math.min(180, scroller.scrollHeight - scroller.clientHeight);
   });
-  await expect.poll(async () => Math.abs(
-    (await source.evaluate(element => element.scrollTop)) - sourceBeforeReverse,
-  )).toBeGreaterThan(50);
+  await expect.poll(() => previewDocument.evaluate(element => element.ownerDocument.scrollingElement?.scrollTop ?? 0)).toBeGreaterThan(0);
+  await expect.poll(() => source.evaluate(element => element.scrollTop)).toBe(sourceScrollTop);
 });
 
 test('imports, edits, saves and restores a DOCX through IndexedDB', async ({ page }) => {
