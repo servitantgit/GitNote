@@ -252,8 +252,8 @@ test('creates a folder and places a new note inside the selected folder', async 
   await createFolderDialog.getByLabel('Назва папки').fill('Projects');
   await createFolderDialog.getByRole('button', { name: 'Створити' }).click();
   const tree = page.getByTestId('workspace-file-tree');
-  await expect(tree.getByRole('button', { name: 'Projects' })).toBeVisible();
-  await tree.getByRole('button', { name: 'Projects' }).click();
+  await expect(tree.getByRole('button', { name: 'Projects', exact: true })).toBeVisible();
+  await tree.getByRole('button', { name: 'Projects', exact: true }).click();
   await createNoteFromMenu(page);
 
   await expect.poll(async () => page.evaluate(async () => {
@@ -282,7 +282,7 @@ test('creates blank DOCX, XLSX and PPTX files in the workspace', async ({ page }
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
     await page.getByRole('menuitem', { name: item.label }).click();
     await expect(page.getByRole('tab', { name: item.name })).toBeVisible();
-    await expect(page.getByRole('button', { name: item.name })).toBeVisible();
+    await expect(page.getByRole('button', { name: item.name, exact: true })).toBeVisible();
     await expect(page.getByTestId('office-document-viewer').last()).toBeVisible();
   }
   const stored = await page.evaluate(async () => {
@@ -322,7 +322,7 @@ test('imports a local document, opens it and restores its Blob after reload', as
     mimeType: 'text/markdown',
     buffer: Buffer.from('Imported text remains binary-backed'),
   });
-  await expect(page.getByRole('button', { name: 'Browser import.md' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Browser import.md', exact: true })).toBeVisible();
   await expect(page.getByTestId('office-document-viewer')).toBeVisible();
   await expect.poll(() => page.locator('.binary-document-header').evaluate(element => element.getBoundingClientRect().height)).toBeLessThan(50);
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -357,8 +357,8 @@ test('imports a local document, opens it and restores its Blob after reload', as
   expect(stored.node?.documentId).toBeTruthy();
 
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Browser import.md' })).toBeVisible();
-  await page.getByRole('button', { name: 'Browser import.md' }).click();
+  await expect(page.getByRole('button', { name: 'Browser import.md', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Browser import.md', exact: true }).click();
   await expect(page.getByTestId('office-document-viewer')).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
@@ -451,8 +451,8 @@ test('imports, edits, saves and restores a DOCX through IndexedDB', async ({ pag
   await saveOfficeFile(page);
 
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Roundtrip.docx' })).toBeVisible();
-  await page.getByRole('button', { name: 'Roundtrip.docx' }).click();
+  await expect(page.getByRole('button', { name: 'Roundtrip.docx', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Roundtrip.docx', exact: true }).click();
   await expect(page.locator('.de-pages')).toContainText('Edited Word text');
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
@@ -488,8 +488,8 @@ test('imports, edits, saves and restores an XLSX through IndexedDB', async ({ pa
   await saveOfficeFile(page);
 
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Roundtrip.xlsx' })).toBeVisible();
-  await page.getByRole('button', { name: 'Roundtrip.xlsx' }).click();
+  await expect(page.getByRole('button', { name: 'Roundtrip.xlsx', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Roundtrip.xlsx', exact: true }).click();
   await expect(page.locator('.de-grid')).toBeVisible();
   await expect.poll(() => readSpreadsheetCell(page, 'A1')).toBe('Edited Excel text');
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -516,8 +516,8 @@ test('imports, edits, saves and restores a PPTX through IndexedDB', async ({ pag
   await saveOfficeFile(page);
 
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Roundtrip.pptx' })).toBeVisible();
-  await page.getByRole('button', { name: 'Roundtrip.pptx' }).click();
+  await expect(page.getByRole('button', { name: 'Roundtrip.pptx', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Roundtrip.pptx', exact: true }).click();
   await expect(page.locator('.de-slide-frame [data-sid] .de-txt')).toContainText('Edited PPTX text');
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
