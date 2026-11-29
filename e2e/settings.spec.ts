@@ -96,7 +96,7 @@ test('applies the workspace theme to the Office viewer chrome', async ({ page })
   await dialog.getByLabel('Тема інтерфейсу').selectOption('dark');
   await dialog.getByRole('button', { name: 'Закрити налаштування' }).click();
 
-  await page.getByRole('button', { name: 'Створити' }).click();
+  await page.getByRole('button', { name: 'Створити', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Документ Word (.docx)' }).click();
   const viewer = page.getByTestId('office-document-viewer');
   await expect(viewer).toBeVisible();
