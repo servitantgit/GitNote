@@ -25,7 +25,9 @@
 - `src/core/domain/document-source.ts`: transport-independent document metadata, synchronization state, source contract and attachment metadata/records.
 - `src/core/domain/document-format.ts`: format-neutral filename/MIME classifier. Recognized extensions take precedence over browser MIME metadata; MIME lookup is the fallback. It does not imply a viewer/editor exists for every detected format.
 - `src/core/domain/workspace-file-system.ts`: repository-scoped virtual file tree contract, path validation and path helpers.
-- `src/core/domain`: repository capabilities, globally scoped workspace tabs and Working Tree model.
+- `src/core/domain`: repository capabilities, globally scoped workspace tabs and the initial local Working Tree model.
+- `src/infrastructure/github/github-client.ts`: transport-only GitHub REST/Git Data API adapter. It owns authenticated requests, repository/tree/blob reads and explicit multi-file commit construction; it has no UI or automatic synchronization behavior.
+- `functions/auth/login.js` and `functions/auth/callback.js`: Cloudflare Pages OAuth routes. The client secret stays in Pages environment variables; the callback validates a short-lived HttpOnly state cookie and returns the access token only in a URL fragment. React session handling and repository selection are not yet connected.
 - `e2e`: Playwright browser-level regression tests.
 
 ## Editor behavior
@@ -86,7 +88,7 @@ Note attachments are stored as Blob records in `noteAttachments`, keyed by the p
 
 ## Planned boundaries
 
-- `git-engine`: repository-scoped operation journal, tree construction, commit batching, conflict detection and GitHub transport.
+- `git-engine`: repository-scoped durable operation journal, document-source integration, remote loading, conflict review and explicit UI workflows. The initial GitHub HTTP/Git Data transport and server-side OAuth handlers are implemented; application connection/session/repository flows are not yet wired.
 - `attachments`: note-scoped attachment lifecycle and format-handler registry. The initial local attachment manager and Blob storage are implemented; format-specific inline rendering and insertion into Markdown remain planned.
 - `documents`: format detection and the shared document-opening/capability contract live in `src/core/domain/document-format.ts` and `src/core/domain/document-opening.ts`; format-specific React adapters remain in `src/modules/documents`. The domain descriptor is independent of React, storage and transport.
 - `settings`: owns the Settings dialog and versioned user preferences. `help`: owns the static, in-app Help dialog and concise reference for workspace actions, Markdown modes, keyboard shortcuts and current storage boundaries. Persistent search indexing is implemented in the `searchDocuments` Dexie store; PDF text extraction/OCR remains outside the current search boundary.

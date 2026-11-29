@@ -1,0 +1,294 @@
+export interface GitHubUser {
+  login: string;
+  name: string | null;
+  avatar_url: string;
+}
+
+export interface GitHubRepository {
+  id: number;
+  name: string;
+  full_name: string;
+  private: boolean;
+  description: string | null;
+  default_branch: string;
+  pushed_at: string | null;
+  owner: { login: string };
+}
+
+export interface GitHubTreeEntry {
+  path: string;
+  mode: string;
+  type: 'blob' | 'tree' | 'commit';
+  sha: string;
+  size?: number;
+}
+
+export interface GitHubFile {
+  path: string;
+  sha: string;
+  size: number;
+  mode: string;
+}
+
+export type GitHubTreeChange =
+  | { path: string; action: 'write'; contentBase64: string; mode?: '100644' | '100755' }
+  | { path: string; action: 'reuse'; blobSha: string; mode?: '100644' | '100755' }
+  | { path: string; action: 'delete' };
+
+export interface GitHubCommitResult {
+  sha: string;
+  url: string;
+  files: Array<{ path: string; sha: string | null }>;
+}
+
+export class GitHubApiError extends Error {
+  constructor(message: string, readonly status: number, readonly endpoint: string) {
+    super(message);
+    this.name = 'GitHubApiError';
+  }
+}
+
+export class GitHubConflictError extends Error {
+  constructor(readonly branch: string, readonly expectedSha: string, readonly actualSha: string) {
+    super(`Branch "${branch}" changed on GitHub. Review the remote changes before committing again.`);
+    this.name = 'GitHubConflictError';
+  }
+}
+
+const API_BASE = 'https://api.github.com';
+const API_VERSION = '2022-11-28';
+
+export class GitHubClient {
+  constructor(
+    private readonly token: string,
+    private readonly owner?: string,
+    private readonly repository?: string,
+    private readonly fetcher: typeof fetch = fetch,
+  ) {
+    if (!token.trim()) throw new Error('A GitHub access token is required.');
+    if (owner !== undefined && !owner.trim()) throw new Error('A repository owner cannot be empty.');
+    if (repository !== undefined && !repository.trim()) throw new Error('A repository name cannot be empty.');
+  }
+
+  private repositoryPath(): string {
+    if (!this.owner || !this.repository) throw new Error('A repository must be selected for this operation.');
+    return `/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repository)}`;
+  }
+
+  private async request(path: string, init: RequestInit = {}): Promise<Response> {
+    const response = await this.fetcher(`${API_BASE}${path}`, {
+      ...init,
+      headers: {
+        Accept: 'application/vnd.github+json',
+        ...(typeof init.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
+        Authorization: `Bearer ${this.token}`,
+        'X-GitHub-Api-Version': API_VERSION,
+        ...(init.headers ?? {}),
+      },
+    });
+    if (!response.ok) {
+      let message = `GitHub API request failed (HTTP ${response.status}).`;
+      try {
+        const payload = await response.json() as { message?: string };
+        if (typeof payload.message === 'string' && payload.message) message = payload.message;
+      } catch {
+        // Keep the status-based message for non-JSON responses.
+      }
+      throw new GitHubApiError(message, response.status, path);
+    }
+    return response;
+  }
+
+  async getAuthenticatedUser(): Promise<GitHubUser> {
+    return await (await this.request('/user')).json() as GitHubUser;
+  }
+
+  async listUserRepositories(maxPages = 3): Promise<GitHubRepository[]> {
+    if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > 10) {
+      throw new Error('maxPages must be an integer between 1 and 10.');
+    }
+    const repositories: GitHubRepository[] = [];
+    for (let page = 1; page <= maxPages; page += 1) {
+      const query = new URLSearchParams({
+        per_page: '100',
+        page: String(page),
+        sort: 'updated',
+        affiliation: 'owner,collaborator,organization_member',
+      });
+      const batch = await (await this.request(`/user/repos?${query}`)).json() as GitHubRepository[];
+      if (!Array.isArray(batch)) throw new Error('GitHub returned an invalid repository list.');
+      repositories.push(...batch);
+      if (batch.length < 100) break;
+    }
+    return repositories;
+  }
+
+  async getRepository(): Promise<GitHubRepository> {
+    return await (await this.request(this.repositoryPath())).json() as GitHubRepository;
+  }
+
+  async getBranchHead(branch: string): Promise<string> {
+    const ref = `/git/ref/heads/${encodeBranch(branch)}`;
+    const payload = await (await this.request(`${this.repositoryPath()}${ref}`)).json() as { object?: { sha?: string } };
+    if (!payload.object?.sha) throw new Error('GitHub returned a branch reference without a commit SHA.');
+    return payload.object.sha;
+  }
+
+  async getTree(branch: string): Promise<GitHubFile[]> {
+    const head = await this.getBranchHead(branch);
+    const commit = await (await this.request(`${this.repositoryPath()}/git/commits/${encodeURIComponent(head)}`))
+      .json() as { tree?: { sha?: string } };
+    if (!commit.tree?.sha) throw new Error('GitHub returned a commit without a tree SHA.');
+    const query = new URLSearchParams({ recursive: '1', cache: crypto.randomUUID() });
+    const tree = await (await this.request(
+      `${this.repositoryPath()}/git/trees/${encodeURIComponent(commit.tree.sha)}?${query}`,
+    )).json() as { truncated?: boolean; tree?: GitHubTreeEntry[] };
+    if (tree.truncated) throw new Error('The GitHub repository tree is too large to load completely.');
+    if (!Array.isArray(tree.tree)) throw new Error('GitHub returned an invalid repository tree.');
+    return tree.tree
+      .filter((entry): entry is GitHubTreeEntry & { type: 'blob' } => entry.type === 'blob')
+      .map(entry => ({ path: entry.path, sha: entry.sha, size: entry.size ?? 0, mode: entry.mode }));
+  }
+
+  async getBlobBase64(sha: string): Promise<{ contentBase64: string; size: number }> {
+    const blob = await (await this.request(
+      `${this.repositoryPath()}/git/blobs/${encodeURIComponent(sha)}`,
+    )).json() as { content?: string; encoding?: string; size?: number };
+    if (blob.encoding !== 'base64' || typeof blob.content !== 'string') {
+      throw new Error('GitHub returned a blob that is not base64 encoded.');
+    }
+    return { contentBase64: blob.content.replace(/\s/g, ''), size: blob.size ?? 0 };
+  }
+
+  async createBlob(contentBase64: string): Promise<string> {
+    const result = await (await this.request(`${this.repositoryPath()}/git/blobs`, {
+      method: 'POST',
+      body: JSON.stringify({ content: contentBase64, encoding: 'base64' }),
+    })).json() as { sha?: string };
+    if (!result.sha) throw new Error('GitHub did not return the new blob SHA.');
+    return result.sha;
+  }
+
+  async createTree(baseTreeSha: string, changes: Array<{ path: string; mode: '100644' | '100755'; sha: string | null }>): Promise<string> {
+    const result = await (await this.request(`${this.repositoryPath()}/git/trees`, {
+      method: 'POST',
+      body: JSON.stringify({
+        base_tree: baseTreeSha,
+        tree: changes.map(change => ({ ...change, type: 'blob' })),
+      }),
+    })).json() as { sha?: string };
+    if (!result.sha) throw new Error('GitHub did not return the new tree SHA.');
+    return result.sha;
+  }
+
+  async createCommit(message: string, treeSha: string, parentSha: string): Promise<{ sha: string; url: string }> {
+    const result = await (await this.request(`${this.repositoryPath()}/git/commits`, {
+      method: 'POST',
+      body: JSON.stringify({ message, tree: treeSha, parents: [parentSha] }),
+    })).json() as { sha?: string; html_url?: string };
+    if (!result.sha) throw new Error('GitHub did not return the new commit SHA.');
+    return { sha: result.sha, url: result.html_url ?? '' };
+  }
+
+  async updateBranch(branch: string, sha: string): Promise<void> {
+    await this.request(`${this.repositoryPath()}/git/refs/heads/${encodeBranch(branch)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ sha, force: false }),
+    });
+  }
+
+  /** Creates one commit for a complete batch. It never force-pushes or auto-syncs. */
+  async commitChanges(
+    branch: string,
+    message: string,
+    changes: GitHubTreeChange[],
+    expectedHead?: string,
+  ): Promise<GitHubCommitResult> {
+    validateCommitBatch(branch, message, changes);
+    const parentSha = await this.getBranchHead(branch);
+    if (expectedHead && parentSha !== expectedHead) throw new GitHubConflictError(branch, expectedHead, parentSha);
+
+    const parentCommit = await (await this.request(
+      `${this.repositoryPath()}/git/commits/${encodeURIComponent(parentSha)}`,
+    )).json() as { tree?: { sha?: string } };
+    if (!parentCommit.tree?.sha) throw new Error('GitHub returned a commit without a tree SHA.');
+
+    const entries: Array<{ path: string; mode: '100644' | '100755'; sha: string | null }> = [];
+    for (const change of changes) {
+      if (change.action === 'write') {
+        entries.push({ path: change.path, mode: change.mode ?? '100644', sha: await this.createBlob(change.contentBase64) });
+      } else if (change.action === 'reuse') {
+        entries.push({ path: change.path, mode: change.mode ?? '100644', sha: change.blobSha });
+      } else {
+        entries.push({ path: change.path, mode: '100644', sha: null });
+      }
+    }
+
+    const treeSha = await this.createTree(parentCommit.tree.sha, entries);
+    const commit = await this.createCommit(message, treeSha, parentSha);
+    const latestHead = await this.getBranchHead(branch);
+    if (latestHead !== parentSha) throw new GitHubConflictError(branch, parentSha, latestHead);
+    await this.updateBranch(branch, commit.sha);
+    return { ...commit, files: entries.map(entry => ({ path: entry.path, sha: entry.sha })) };
+  }
+}
+
+function encodeBranch(branch: string): string {
+  return branch.split('/').map(segment => encodeURIComponent(segment)).join('/');
+}
+
+function validateCommitBatch(branch: string, message: string, changes: GitHubTreeChange[]): void {
+  if (!branch.trim() || branch.startsWith('/') || branch.endsWith('/') || branch.split('/').some(part => !part || part === '.' || part === '..')) {
+    throw new Error('A valid branch name is required.');
+  }
+  if (!message.trim()) throw new Error('A commit message is required.');
+  if (!Array.isArray(changes) || changes.length === 0) throw new Error('At least one file change is required.');
+  const paths = new Set<string>();
+  for (const change of changes) {
+    if (!change || typeof change.path !== 'string' || !change.path.trim()
+      || change.path.startsWith('/') || change.path.endsWith('/')
+      || change.path.includes('\\') || change.path.includes(String.fromCharCode(0))
+      || change.path.split('/').some(part => !part || part === '.' || part === '..')) {
+      throw new Error('Every changed file must have a safe repository-relative path.');
+    }
+    if (paths.has(change.path)) throw new Error(`The commit batch contains duplicate path "${change.path}".`);
+    paths.add(change.path);
+    if (change.action === 'write' && typeof change.contentBase64 !== 'string') {
+      throw new Error(`Missing file content for "${change.path}".`);
+    }
+    if (change.action === 'reuse' && (typeof change.blobSha !== 'string' || !change.blobSha.trim())) {
+      throw new Error(`Missing blob SHA for "${change.path}".`);
+    }
+    if (!['write', 'reuse', 'delete'].includes(change.action)) {
+      throw new Error(`Unsupported change action for "${change.path}".`);
+    }
+  }
+}
+
+/** UTF-8 text to base64 without corrupting Cyrillic, emoji or large documents. */
+export function utf8ToBase64(value: string): string {
+  const bytes = new TextEncoder().encode(value);
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+/** Base64 to bytes; use this for binary files rather than decoding as text. */
+export function base64ToBytes(value: string): Uint8Array {
+  const binary = atob(value.replace(/\s/g, ''));
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
+
+/** Blob to base64, preserving the original binary bytes. */
+export async function blobToBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}

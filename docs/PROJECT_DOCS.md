@@ -187,8 +187,8 @@ Only after editor and local workspace foundations are ready:
 - [ ] Separate OAuth App and server-side authorization flow.
 - [ ] GitHub API adapter implementing document source/remote repository contracts.
 - [ ] Repository-scoped Working Tree and explicit change review.
-- [ ] Batch/atomic commits for multi-file operations.
-- [ ] Branch SHA conflict detection and conflict resolution.
+- [x] Git Data API batch commit construction with one commit for multi-file writes, moves and deletes; branch updates are non-force and recheck the branch head before publication.
+- [ ] Durable Working Tree integration, user-facing stale-branch conflict review and conflict resolution.
 - [ ] History and explicit push/sync actions.
 - [ ] Queue/rate-limit remote mutations and never overwrite remote changes automatically.
 
