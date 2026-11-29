@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EditorState } from '@codemirror/state';
 import type { DocumentScrollPosition } from '../modules/editor/navigation/scroll-position';
-import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, Trash2, Check, AlertCircle, LoaderCircle, X, LockKeyhole, FilePlus2, Plus } from 'lucide-react';
+import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, Trash2, Check, AlertCircle, LoaderCircle, X, LockKeyhole, FilePlus2, Plus, Github } from 'lucide-react';
 import { WorkspaceCreateMenu } from '../modules/workspace/WorkspaceCreateMenu';
 import { createOfficeDocumentBlob, type OfficeDocumentKind } from '../modules/documents/create-office-document';
 import { EditorWorkspace } from '../modules/editor/EditorWorkspace';
@@ -27,6 +27,7 @@ import { compressImage } from '../modules/attachments/image-compress';
 import { downloadDocument } from '../modules/documents/document-download';
 import { printMarkdownDocument } from '../modules/documents/markdown-print';
 import { WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType, type WorkspaceSnapshot } from '../core/domain/workspace';
+import { GitHubConnectionDialog, type GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
 import './app.css';
 
 const SearchDialog = lazy(() => import('../modules/search/SearchDialog').then(module => ({ default: module.SearchDialog })));
@@ -89,6 +90,7 @@ export function App() {
   const [mode, setMode] = useState<EditorMode>(DEFAULT_PREFERENCES.defaultMode);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [githubConnectionOpen, setGithubConnectionOpen] = useState(false);
   const [workspaceDialog, setWorkspaceDialog] = useState<WorkspaceActionDialogRequest | null>(null);
   const [attachmentsNoteId, setAttachmentsNoteId] = useState<string | null>(null);
   const [notes, setNotes] = useState<DocumentRecord[]>([]);
@@ -705,6 +707,21 @@ export function App() {
     scrollPositionsRef.current.set(documentId, position);
   }, [notes]);
 
+  const connectGitHubRepository = (selection: GitHubRepositorySelection) => {
+    const manager = managerRef.current;
+    if (!manager) return;
+    const repository = selection.repository;
+    manager.registerRepository({
+      id: repository.full_name,
+      owner: repository.owner.login,
+      name: repository.name,
+      defaultBranch: repository.default_branch,
+      selectedBranch: selection.branch,
+    });
+    persistWorkspace(manager);
+    setGithubConnectionOpen(false);
+  };
+
   const saveLabel = saveState === 'saving' ? 'Збереження…'
     : saveState === 'error' ? 'Помилка збереження'
       : saveState === 'loading' ? 'Завантаження…' : 'Збережено локально';
@@ -725,6 +742,7 @@ export function App() {
         <div className="brand-mark">G</div><strong className="brand-name">GitNotes</strong>
         <div className="repo-indicator"><GitBranch size={15} /><span>{activeRepository?.name ?? 'Репозиторій не активний'}</span></div>
         <div className="top-actions">
+          <button className="icon-button" aria-label="Репозиторії GitHub" title="Підключити репозиторій GitHub" onClick={() => setGithubConnectionOpen(true)} disabled={saveState === 'loading'}><Github size={18} /></button>
           <button className="icon-button" aria-label="Пошук у робочому просторі" title="Пошук по всіх локальних нотатках і документах" onClick={() => setSearchOpen(true)} disabled={saveState === 'loading'}><Search size={18} /></button>
           <button className="icon-button" aria-label="Довідка" title="Довідка" onClick={() => setHelpOpen(true)}><CircleHelp size={18} /></button>
           <button className="icon-button" aria-label="Налаштування" title="Налаштування" onClick={() => setSettingsOpen(true)}><Settings size={18} /></button>
@@ -838,6 +856,7 @@ export function App() {
           </div>
         </section>
       </div>
+      {githubConnectionOpen && <GitHubConnectionDialog connectedRepositories={(workspace?.repositories ?? []).filter(repository => repository.id !== LOCAL_REPOSITORY_ID)} onConnect={connectGitHubRepository} onClose={() => setGithubConnectionOpen(false)} />}
       {workspaceDialog && <WorkspaceActionDialog key={workspaceDialog.id} request={workspaceDialog} onResolve={resolveWorkspaceDialog} />}
       {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
       {settingsOpen && <SettingsDialog preferences={preferences} onChange={updatePreferences} onClose={() => setSettingsOpen(false)} />}

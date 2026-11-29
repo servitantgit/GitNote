@@ -25,7 +25,7 @@ Desktop/laptop is the primary work environment. Mobile is intended mainly for qu
 - DocumentSource separates editor/document operations from storage and remote transport.
 - WorkspaceFileSystem defines repository-scoped file and folder operations.
 - Local-first behavior: typing, autosave and file operations do not create GitHub commits.
-- The local workspace foundation is complete. GitHub OAuth handlers, a GitHub REST/Git Data transport adapter and the public sign-in/landing entry point are now present; repository selection, remote loading and explicit Git workflows remain staged work.
+- The local workspace foundation is complete. GitHub OAuth handlers, a GitHub REST/Git Data transport adapter, public sign-in entry point and authenticated repository/branch registration dialog are implemented. Remote file loading and explicit Git workflows remain staged work.
 - Keep exactly three editor modes: Source, Live (side-by-side editable Source and rendered Preview with bidirectional synchronized scrolling), and Preview. There is no separate inline-formatting Live mode.
 - Per-tab CodeMirror state is retained so text, selection and undo history do not cross-contaminate documents.
 - Tabs remain globally open. Inactive-repository tabs remain locally editable; remote operations are disabled until that repository is explicitly active.
@@ -98,10 +98,10 @@ Desktop/laptop is the primary work environment. Mobile is intended mainly for qu
 ### Workspace model
 
 - WorkspaceManager separates registered repositories, globally open tabs, active-tab selection and active repository.
-- Local workspace repository is registered by the app.
+- Local workspace repository is registered by the app. Authenticated GitHub repositories can also be registered with a selected branch; registration is persisted in the workspace snapshot.
 - Workspace snapshots are persisted in Dexie.
-- The UI currently works with the local workspace only; Markdown notes and binary documents now share one format-neutral tab strip. Multi-repository UI and remote loading are not implemented.
-- Remote capability checks exist in the domain model, but there is no GitHub transport to execute remote operations.
+- The document tree and editor still operate on the local workspace only; remote repository files are not loaded yet. Markdown notes and binary documents share one format-neutral tab strip.
+- Remote capability checks and the GitHub REST/Git Data transport exist, but repository registration is not yet connected to remote document loading or Git operations.
 
 ## Current automated quality gates
 
@@ -184,9 +184,9 @@ The goal is format-appropriate experiences within one workspace, not a single Ma
 
 Only after editor and local workspace foundations are ready:
 
-- [ ] GitHub repository registration and repository picker.
+- [x] GitHub repository picker using the authenticated account's accessible repositories, with branch selection and persisted repository registration.
 - [x] Server-side OAuth start/callback handlers and public GitHub sign-in entry point; a separate OAuth App and Cloudflare Pages secrets still need deployment configuration.
-- [ ] GitHub API adapter implementing document source/remote repository contracts.
+- [x] GitHub REST/Git Data transport adapter for account/repository metadata, branch listing, recursive trees, blobs and guarded multi-file commits. It is not yet integrated with DocumentSource or remote workspace loading.
 - [ ] Repository-scoped Working Tree and explicit change review.
 - [x] Git Data API batch commit construction with one commit for multi-file writes, moves and deletes; branch updates are non-force and recheck the branch head before publication.
 - [ ] Durable Working Tree integration, user-facing stale-branch conflict review and conflict resolution.
@@ -213,7 +213,7 @@ Current import/export behavior is deliberately conservative:
 - Legacy Office/OpenDocument, CSV and plain-text conversion imports are intentionally not exposed until converted output names/extensions can be updated atomically in the VFS. PDF is read-only and relies on browser-native PDF support. Audio, video and archive formats are detected but do not yet have dedicated viewers or import support.
 - The VFS rewrites local inline Markdown link and image destinations when notes or referenced workspace files/folders are renamed or moved. The Backlinks panel lists other local Markdown notes that link to the active note through parsed Markdown links. Wiki links, HTML links and external URLs are not treated as workspace backlinks. Global search persists extracted text and bigrams/trigrams in IndexedDB and checks source timestamps before reusing cached entries; Markdown content is also compared directly to avoid stale results if a timestamp is reused. Exact substring matches take priority; only when none exist does search try token prefixes and small spelling differences. Fuzzy matching requires every query word to match and is limited to short edit distances; it does not provide stemming or semantic search. Queries shorter than two characters scan all indexed text. PDF content is not indexed because the native browser PDF viewer does not expose its text layer to the application. In-document match navigation is currently limited to Markdown notes; Office, HTML and PDF results only open their respective document surfaces.
 - Attachments are stored as note-owned Blobs in `noteAttachments`. The manager supports adding, listing, downloading and removing files; deleting a note or a folder containing notes removes the owned attachments transactionally. Workspace image files remain separate binary documents in their chosen VFS folders. Markdown local-image resolution supports relative and root-relative paths, and local inline Markdown image/link destinations are rewritten on workspace relocation. External Markdown images load from HTTP(S) URLs with `referrerpolicy="no-referrer"`; protocol-relative URLs are upgraded to HTTPS. Other URL schemes, malformed hosts and credential-bearing URLs are blocked in Preview. This reduces referrer leakage but does not hide the viewer's IP address from the image host. Rendered Markdown image resizing and its context menu are implemented; removing an image reference from the note does not delete its note-owned attachment.
-- GitHub OAuth handlers, the landing-page entry point and the transport-only GitHub REST/Git Data adapter are implemented. The app does not yet expose repository selection, remote document loading, durable Working Tree review, commit/push or conflict UI. The OAuth token is stored in sessionStorage for the current tab; token refresh/revocation and PKCE are not implemented.
+- GitHub OAuth handlers, the landing-page entry point, repository/branch picker and GitHub REST/Git Data transport are implemented. Repository registration is persisted, but the selected remote repository is not yet loaded into the file tree; the local workspace remains the only editable workspace. Durable Working Tree review, commit/push UI and conflict resolution are not implemented. The OAuth token is stored in sessionStorage for the current tab; token refresh/revocation and PKCE are not implemented.
 - Do not claim roadmap items are implemented until source, tests and user-visible UI confirm them.
 - CI run `45925386493` on commit `060a43a` passed unit tests and production build but reported 2 failed, 2 flaky and 6 passed Chromium tests. Trace review showed several browser tests began typing immediately after clicking the asynchronous Create Note action, before the new tab became active. Browser tests now wait for the new tab before editing. New note and VFS file creation are also one IndexedDB transaction. CI run `45925981117` on commit `a6f51de` passed all three required jobs (unit tests, Chromium browser tests and production build).
 - CI run `45926418333` on commit `ab3f8cd`: unit tests and production build passed; all four new IndexedDB migration browser tests failed before reaching the app because their fixture used `about:blank`, where Chromium denies IndexedDB access for the opaque origin. The fixture was moved to an inert same-origin document in commit `70d38e1`.

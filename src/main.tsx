@@ -3,15 +3,14 @@ import ReactDOM from 'react-dom/client';
 import { App } from './app/App';
 import { LandingPage } from './modules/landing/LandingPage';
 import './shared/styles/global.css';
-
-const GITHUB_TOKEN_KEY = 'gitnotes.github.access-token';
+import { GITHUB_TOKEN_STORAGE_KEY } from './infrastructure/github/github-session';
 
 function consumeGitHubOAuthCallback(): boolean {
   const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
   const token = params.get('gh_token');
   if (token) {
     try {
-      window.sessionStorage.setItem(GITHUB_TOKEN_KEY, token);
+      window.sessionStorage.setItem(GITHUB_TOKEN_STORAGE_KEY, token);
     } catch {
       // Keep the landing page usable if browser storage is unavailable.
     }
@@ -19,7 +18,7 @@ function consumeGitHubOAuthCallback(): boolean {
     return true;
   }
   try {
-    return Boolean(window.sessionStorage.getItem(GITHUB_TOKEN_KEY));
+    return Boolean(window.sessionStorage.getItem(GITHUB_TOKEN_STORAGE_KEY));
   } catch {
     return false;
   }

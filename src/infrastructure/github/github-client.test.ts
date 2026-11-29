@@ -173,4 +173,20 @@ describe('GitHub byte helpers', () => {
     const blob = { arrayBuffer: async () => bytes.slice().buffer } as Blob;
     expect(await blobToBase64(blob)).toBe('AAEC/w==');
   });
+  it('lists repository branches with bounded pagination', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(response(Array.from({ length: 100 }, (_, index) => ({ name: `branch-${index}`, commit: { sha: `sha-${index}` } }))))
+      .mockResolvedValueOnce(response([{ name: 'develop', commit: { sha: 'develop-sha' } }]));
+    const client = new GitHubClient('token', 'owner', 'notes', fetcher);
+    const branches = await client.listRepositoryBranches();
+    expect(branches).toHaveLength(101);
+    expect(branches.at(-1)).toEqual({ name: 'develop', commit: { sha: 'develop-sha' } });
+    expect(String(fetcher.mock.calls[0][0])).toContain('/repos/owner/notes/branches?per_page=100&page=1');
+  });
+
+  it('rejects malformed branch data', async () => {
+    const client = new GitHubClient('token', 'owner', 'notes', vi.fn().mockResolvedValue(response([{ name: 'main' }])));
+    await expect(client.listRepositoryBranches()).rejects.toThrow('invalid branch list');
+  });
+
 });

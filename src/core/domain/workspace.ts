@@ -5,6 +5,8 @@ export interface WorkspaceRepository {
   owner: string;
   name: string;
   defaultBranch: string;
+  /** User-selected branch; defaults to the repository's default branch. */
+  selectedBranch?: string;
   lastKnownHead?: string;
 }
 

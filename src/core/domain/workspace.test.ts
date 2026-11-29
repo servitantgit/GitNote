@@ -64,6 +64,16 @@ describe('WorkspaceManager', () => {
     expect(workspace.getSnapshot().activeTabId).toBe(tabA.id);
   });
 
+  it('updates a registered repository branch without changing active repository or open tabs', () => {
+    const workspace = new WorkspaceManager();
+    workspace.registerRepository(repoA);
+    workspace.openTab(tabA);
+    workspace.registerRepository({ ...repoA, selectedBranch: 'release/2026' });
+    expect(workspace.getSnapshot().repositories).toContainEqual({ ...repoA, selectedBranch: 'release/2026' });
+    expect(workspace.getSnapshot().activeRepositoryId).toBe(repoA.id);
+    expect(workspace.getSnapshot().tabs).toEqual([tabA]);
+  });
+
   it('allows the last tab to close without selecting another tab', () => {
     const workspace = new WorkspaceManager();
     workspace.registerRepository(repoA);

@@ -68,13 +68,14 @@ Every feature change must include regression coverage appropriate to its behavio
 
 `WorkspaceManager` keeps repository registrations, globally open document tabs, active-tab selection and active remote-repository focus as separate state.
 
-- Open tabs and repository context are persisted in the `workspaces` IndexedDB table.
+- Open tabs and repository context are persisted in the `workspaces` IndexedDB table. Registered GitHub repositories retain their user-selected branch separately from the repository default branch.
 - Selecting a tab does not silently activate its repository.
 - Tabs belonging to inactive repositories remain open and locally editable.
 - Remote read/sync/commit/push operations are permitted only for the explicitly active repository.
 - Every tab carries its repository ID and branch; callers must use that context for document operations.
 - Removing a repository does not silently activate another repository.
 - Closing a tab does not delete its document. Closing the final tab leaves `activeTabId` null and persists an empty tab list; startup preserves that intentional empty state. A fresh workspace with no prior snapshot opens its initial welcome note, but a saved workspace with no open tabs remains tabless. Deleting a note removes it from local note storage and closes its corresponding tab.
+- `src/modules/github/GitHubConnectionDialog.tsx` uses the tab-scoped OAuth token and `GitHubClient` to list accessible repositories and their branches. It registers the selected repository/branch in `WorkspaceManager` and persists the snapshot. Registration does not yet activate the remote repository or load its files; the local workspace remains the only editable file tree until the remote-loading adapter is implemented.
 - The sidebar uses `src/modules/workspace/WorkspaceFileTree.tsx` to render one recursive tree from repository VFS nodes. Rename, create-folder and destructive workspace actions are confirmed through the shared `WorkspaceActionDialog`; browser-native prompt/confirm dialogs are not used for these workspace operations. `WorkspaceFileIcon` maps file extensions to the same colored Lucide icons used by `WorkspaceCreateMenu`. Notes and binary files are siblings in the same hierarchy; format determines the open handler, not folder grouping. The selected folder is the target for new folders, Markdown notes, blank Office documents and supported-file imports. Existing `Notes/` and `Documents/` directories are retained as ordinary legacy folders. Per-item actions support rename, move, and recursive deletion; drag-and-drop moves entries onto folders or the workspace root. Relocation rewrites local Markdown link and image destinations transactionally.
 - Notes and binary documents use one format-neutral tab strip. Office, HTML, PDF and image viewer modules are loaded with React lazy imports only when a matching document is opened; after first load, each open binary tab retains its mounted format viewer to preserve in-memory state. Markdown retains per-document CodeMirror EditorState in the editor module. GitHub repository registration and loading notes from remote repositories remain future work.
 
@@ -90,7 +91,7 @@ Note attachments are stored as Blob records in `noteAttachments`, keyed by the p
 
 ## Planned boundaries
 
-- `git-engine`: repository-scoped durable operation journal, document-source integration, remote loading, conflict review and explicit UI workflows. The initial GitHub HTTP/Git Data transport, server-side OAuth handlers, landing-page sign-in entry and tab-scoped token capture are implemented; repository selection and authenticated remote workflows are not yet wired.
+- `git-engine`: repository-scoped durable operation journal, document-source integration, remote loading, conflict review and explicit UI workflows. The GitHub HTTP/Git Data transport, server-side OAuth handlers, landing-page sign-in entry, tab-scoped token capture and repository/branch registration UI are implemented. Remote file loading and authenticated document workflows remain planned.
 - `attachments`: note-scoped attachment lifecycle and format-handler registry. The initial local attachment manager and Blob storage are implemented; format-specific inline rendering and insertion into Markdown remain planned.
 - `documents`: format detection and the shared document-opening/capability contract live in `src/core/domain/document-format.ts` and `src/core/domain/document-opening.ts`; format-specific React adapters remain in `src/modules/documents`. The domain descriptor is independent of React, storage and transport.
 - `settings`: owns the Settings dialog and versioned user preferences. `help`: owns the static, in-app Help dialog and concise reference for workspace actions, Markdown modes, keyboard shortcuts and current storage boundaries. Persistent search indexing is implemented in the `searchDocuments` Dexie store; PDF text extraction/OCR remains outside the current search boundary.

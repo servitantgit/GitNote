@@ -4,6 +4,11 @@ export interface GitHubUser {
   avatar_url: string;
 }
 
+export interface GitHubBranch {
+  name: string;
+  commit: { sha: string };
+}
+
 export interface GitHubRepository {
   id: number;
   name: string;
@@ -121,6 +126,19 @@ export class GitHubClient {
       if (batch.length < 100) break;
     }
     return repositories;
+  }
+
+  async listRepositoryBranches(maxPages = 3): Promise<GitHubBranch[]> {
+    if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > 10) throw new Error('maxPages must be an integer between 1 and 10.');
+    const branches: GitHubBranch[] = [];
+    for (let page = 1; page <= maxPages; page += 1) {
+      const query = new URLSearchParams({ per_page: '100', page: String(page) });
+      const batch = await (await this.request(`${this.repositoryPath()}/branches?${query}`)).json() as GitHubBranch[];
+      if (!Array.isArray(batch) || batch.some(branch => typeof branch.name !== 'string' || typeof branch.commit?.sha !== 'string')) throw new Error('GitHub returned an invalid branch list.');
+      branches.push(...batch);
+      if (batch.length < 100) break;
+    }
+    return branches;
   }
 
   async getRepository(): Promise<GitHubRepository> {
