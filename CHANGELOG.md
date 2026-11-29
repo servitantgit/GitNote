@@ -3,6 +3,7 @@
 All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
+- Fix compact-density mobile layout so the navigation drawer starts directly below the 58px top bar.
 - Improve Markdown Preview reading mode with a centered 78ch text measure while keeping tables and fenced code full-width; leave Source and Live layouts unchanged, with Chromium regression coverage.
 - Keep keyboard focus inside Settings, Help and workspace action dialogs, and restore focus to the invoking control when they close.
 - Replace browser-native prompts and confirmations for workspace folder creation, rename, delete and unsaved binary-tab closing with a shared, theme-aware in-app action dialog; cover confirmation cancellation and acceptance in Chromium.

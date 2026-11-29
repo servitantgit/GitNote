@@ -71,3 +71,27 @@ test('Preview uses a readable text measure without changing Live layout', async 
   await expect(preview).not.toHaveClass(/reading-mode/);
   await expect(page.locator('.source-editor')).toBeVisible();
 });
+
+
+test('compact density keeps the mobile navigation aligned below the top bar', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Налаштування' }).click();
+  const settings = page.getByRole('dialog', { name: 'Налаштування' });
+  await settings.getByLabel('Щільність інтерфейсу').selectOption('compact');
+  await settings.getByRole('button', { name: 'Закрити налаштування' }).click();
+
+  const alignment = await page.evaluate(() => {
+    const topbar = document.querySelector('.topbar')!;
+    const sidebar = document.querySelector('.sidebar')!;
+    return {
+      topbarHeight: topbar.getBoundingClientRect().height,
+      sidebarTop: sidebar.getBoundingClientRect().top,
+      topbarBottom: topbar.getBoundingClientRect().bottom,
+    };
+  });
+  expect(alignment.topbarHeight).toBe(58);
+  expect(alignment.sidebarTop).toBe(alignment.topbarBottom);
+});

@@ -346,3 +346,12 @@ html[data-theme="black"] .html-document-viewer .de-root {
   --de-src-gutter: var(--panel);
   --de-shadow: var(--panel-shadow);
 }
+
+
+@media (max-width: 700px) {
+  /* Keep the mobile drawer aligned with the compact top bar. */
+  .app-shell.density-compact .topbar {
+    height: 58px;
+    padding: 0 12px;
+  }
+}
