@@ -3,6 +3,7 @@
 All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
+- Add a mobile navigation backdrop that keeps the open drawer modal to the document surface and closes it on outside tap; verify drawer layering and dismissal in Chromium.
 - Improve the no-active-document workspace state with clear guidance and a direct Create Note action, covered by a Chromium workflow and screenshot attachment.
 - Make local-storage error alerts match light, dark and OLED themes, with Chromium color and screenshot coverage.
 - Fix compact-density mobile layout so the navigation drawer starts directly below the 58px top bar.

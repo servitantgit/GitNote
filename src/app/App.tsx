@@ -727,6 +727,7 @@ export function App() {
       </header>
       {storageError && <div className="storage-error" role="alert">{storageError}</div>}
       <div className="workspace">
+        {sidebarOpen && <button type="button" className="sidebar-backdrop" aria-label="Закрити навігацію" onClick={toggleSidebar} />}
         {sidebarOpen && <aside className="sidebar">
           <div className="sidebar-heading workspace-tree-heading">
             <span>РОБОЧИЙ ПРОСТІР</span>

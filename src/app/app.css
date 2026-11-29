@@ -349,6 +349,18 @@ html[data-theme="black"] .html-document-viewer .de-root {
 
 
 @media (max-width: 700px) {
+  .sidebar-backdrop {
+    position: fixed;
+    inset: 58px 0 0;
+    z-index: 2;
+    display: block;
+    width: 100%;
+    border: 0;
+    background: rgba(15, 23, 42, .28);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .sidebar { z-index: 3; }
   /* Keep the mobile drawer aligned with the compact top bar. */
   .app-shell.density-compact .topbar {
     height: 58px;
@@ -407,3 +419,5 @@ html[data-theme="black"] .html-document-viewer .de-root {
 .empty-workspace-create:hover:not(:disabled) { filter: brightness(1.08); }
 .empty-workspace-create:active:not(:disabled) { transform: translateY(1px); }
 .empty-workspace-create:disabled { opacity: .5; cursor: not-allowed; }
+
+.sidebar-backdrop { display: none; }

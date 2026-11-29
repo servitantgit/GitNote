@@ -17,7 +17,16 @@ test('mobile workspace keeps navigation controls available without horizontal pa
   await page.goto('/');
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
 
-  await expect(page.getByRole('button', { name: 'Перемкнути навігацію' })).toBeVisible();
+  const navigationToggle = page.getByRole('button', { name: 'Перемкнути навігацію' });
+  await expect(navigationToggle).toBeVisible();
+  await expect(page.locator('.sidebar')).toBeVisible();
+  const navigationBackdrop = page.getByRole('button', { name: 'Закрити навігацію' });
+  await expect(navigationBackdrop).toBeVisible();
+  await navigationBackdrop.click({ position: { x: 350, y: 400 } });
+  await expect(page.locator('.sidebar')).toHaveCount(0);
+  await expect(navigationBackdrop).toHaveCount(0);
+  await navigationToggle.click();
+  await expect(page.locator('.sidebar')).toBeVisible();
   await expect(page.locator('.document-area')).toBeVisible();
   const dimensions = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,
