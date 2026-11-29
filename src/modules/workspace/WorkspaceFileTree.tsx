@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, ReactNode } from 'react';
 import { Check, ChevronDown, ChevronRight, Folder, FolderInput, FolderOpen, MoreHorizontal, Pencil, Trash2, X } from 'lucide-react';
 import { WorkspaceFileIcon } from './WorkspaceFileIcon';
@@ -25,10 +25,27 @@ export function WorkspaceFileTree({
   onDelete,
   disabled = false,
 }: Props) {
+  const treeRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(['Notes', 'Documents']));
   const [openMenuPath, setOpenMenuPath] = useState<string | null>(null);
   const [moveTargetPath, setMoveTargetPath] = useState('');
   const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!openMenuPath) return;
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (event.target instanceof Node && !treeRef.current?.contains(event.target)) setOpenMenuPath(null);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenMenuPath(null);
+    };
+    document.addEventListener('pointerdown', closeOnOutsidePointer);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsidePointer);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [openMenuPath]);
 
   const childrenByParent = useMemo(() => {
     const groups = new Map<string, WorkspaceFileNode[]>();
@@ -182,7 +199,7 @@ export function WorkspaceFileTree({
       );
     });
 
-  return <div className="workspace-file-tree" role="tree" aria-label="Файли та папки" data-testid="workspace-file-tree">
+  return <div ref={treeRef} className="workspace-file-tree" role="tree" aria-label="Файли та папки" data-testid="workspace-file-tree">
     <div className={`file-tree-entry root-entry${dropTargetPath === '' ? ' drop-target' : ''}`}>
       <button
         type="button"

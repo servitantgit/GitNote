@@ -4,6 +4,7 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 - Replace browser-native prompts and confirmations for workspace folder creation, rename, delete and unsaved binary-tab closing with a shared, theme-aware in-app action dialog; cover confirmation cancellation and acceptance in Chromium.
+- Make file-tree action menus dismiss consistently on outside click and Escape, matching the workspace Create menu; cover both dismissal paths in Chromium.
 - Update remaining workspace E2E workflows to interact with the in-app folder and note-deletion dialogs, including attachment cleanup and shared-folder image resolution.
 - Add a separate, responsive Help dialog with workspace guidance, Markdown modes, verified keyboard shortcuts and clear local-only storage information.
 - Document the existing on-demand loading of format-specific viewers and clarify current per-format import, download/export and print capabilities.

@@ -32,6 +32,16 @@ test('renames, moves by drag and drop, and recursively deletes workspace tree en
   await expect(sampleEntry.locator('.file-tree-more')).toHaveCSS('opacity', '1');
 
   await sampleEntry.locator('.file-tree-more').click();
+  const sampleMenu = page.getByRole('menu', { name: 'Дії для sample.png' });
+  await expect(sampleMenu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sampleMenu).toHaveCount(0);
+
+  await sampleEntry.locator('.file-tree-more').click();
+  await page.locator('.document-tabs').click();
+  await expect(sampleMenu).toHaveCount(0);
+
+  await sampleEntry.locator('.file-tree-more').click();
   await page.getByRole('menuitem', { name: 'Перейменувати' }).click();
   const renameDialog = page.getByRole('dialog', { name: 'Перейменувати елемент' });
   await renameDialog.getByLabel('Нова назва').fill('renamed.png');
