@@ -15,7 +15,7 @@ describe('GitHub Pages OAuth handlers', () => {
       env: { GITHUB_CLIENT_ID: 'client-id' },
     });
 
-    const location = new URL(response.headers.get('Location')!);
+    const location = new URL(response.headers.get('Location'));
     expect(response.status).toBe(302);
     expect(location.origin + location.pathname).toBe('https://github.com/login/oauth/authorize');
     expect(location.searchParams.get('client_id')).toBe('client-id');
@@ -68,9 +68,9 @@ describe('GitHub Pages OAuth handlers', () => {
     expect(response.headers.get('Set-Cookie')).toContain('Max-Age=0');
     expect(response.headers.get('Cache-Control')).toBe('no-store');
     expect(fetcher).toHaveBeenCalledTimes(1);
-    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    const [url, init] = fetcher.mock.calls[0];
     expect(url).toBe('https://github.com/login/oauth/access_token');
-    expect(JSON.parse(init.body as string)).toMatchObject({
+    expect(JSON.parse(init.body)).toMatchObject({
       client_id: 'client-id',
       client_secret: 'client-secret',
       code: 'one-time',

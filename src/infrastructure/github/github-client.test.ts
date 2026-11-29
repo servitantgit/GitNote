@@ -86,7 +86,7 @@ describe('GitHubClient', () => {
       { path: 'Docs/report.pdf', action: 'write', contentBase64: 'AAEC/w==' },
     ], 'head-1')).rejects.toBeInstanceOf(GitHubConflictError);
 
-    expect(fetcher.mock.calls.filter(call => String(call[0]).endsWith('/git/refs/heads/main'))).toHaveLength(2);
+    expect(fetcher.mock.calls.filter(call => String(call[0]).endsWith('/git/ref/heads/main'))).toHaveLength(2);
     expect(fetcher.mock.calls.some(call => String(call[0]).endsWith('/git/refs/heads/main') && (call[1] as RequestInit)?.method === 'PATCH')).toBe(false);
   });
 
@@ -169,7 +169,8 @@ describe('GitHub byte helpers', () => {
   });
 
   it('encodes binary Blobs without text conversion', async () => {
-    const blob = new Blob([new Uint8Array([0, 1, 2, 255])]);
+    const bytes = new Uint8Array([0, 1, 2, 255]);
+    const blob = { arrayBuffer: async () => bytes.slice().buffer } as Blob;
     expect(await blobToBase64(blob)).toBe('AAEC/w==');
   });
 });
