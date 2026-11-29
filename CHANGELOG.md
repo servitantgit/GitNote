@@ -3,6 +3,7 @@
 All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
+- Document the existing on-demand loading of format-specific viewers and clarify current per-format import, download/export and print capabilities.
 - Apply the selected GitNotes appearance to HTML viewer chrome and source scrollbars, with regression coverage for dark mode.
 - Refine the Settings dialog and workspace action menus, and map Office viewer chrome to the active GitNotes theme while preserving document page colors.
 - Preserve existing theme color values during the workspace visual refresh, retain compact binary-document action headers, and keep CodeMirror's line geometry unchanged for outline navigation.
