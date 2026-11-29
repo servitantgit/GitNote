@@ -95,3 +95,38 @@ test('compact density keeps the mobile navigation aligned below the top bar', as
   expect(alignment.topbarHeight).toBe(58);
   expect(alignment.sidebarTop).toBe(alignment.topbarBottom);
 });
+
+
+test('storage error alert follows light, dark and OLED theme colors', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+
+  const themes = [
+    { name: 'light', background: 'rgb(255, 245, 245)', text: 'rgb(156, 41, 41)', border: 'rgb(229, 183, 183)' },
+    { name: 'dark', background: 'rgb(58, 32, 36)', text: 'rgb(255, 215, 215)', border: 'rgb(106, 52, 60)' },
+    { name: 'black', background: 'rgb(40, 22, 25)', text: 'rgb(255, 191, 197)', border: 'rgb(91, 48, 56)' },
+  ];
+
+  for (const theme of themes) {
+    await page.evaluate(name => {
+      document.documentElement.dataset.theme = name;
+      const shell = document.querySelector('.app-shell');
+      const alert = document.createElement('div');
+      alert.className = 'storage-error';
+      alert.setAttribute('role', 'alert');
+      alert.textContent = 'Не вдалося зберегти зміни.';
+      shell!.insertBefore(alert, shell!.querySelector('.workspace'));
+    }, theme.name);
+
+    const alert = page.getByRole('alert');
+    await expect(alert).toHaveCSS('background-color', theme.background);
+    await expect(alert).toHaveCSS('color', theme.text);
+    await expect(alert).toHaveCSS('border-top-color', theme.border);
+    await testInfo.attach(`storage-error-${theme.name}`, {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    });
+    await alert.evaluate(element => element.remove());
+  }
+});

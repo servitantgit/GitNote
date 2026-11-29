@@ -14,6 +14,9 @@
   --selected: #edf1f6;
   --accent: #315f9b;
   --accent-soft: #edf1f6;
+  --danger: #9c2929;
+  --danger-bg: #fff5f5;
+  --danger-border: #e5b7b7;
   --panel-shadow: 0 8px 28px rgba(27, 45, 74, .055);
 }
 :root[data-theme="dark"] {
@@ -28,6 +31,9 @@
   --selected: #303f52;
   --accent: #79a9e8;
   --accent-soft: #26384f;
+  --danger: #ffd7d7;
+  --danger-bg: #3a2024;
+  --danger-border: #6a343c;
   --panel-shadow: 0 8px 28px rgba(0, 0, 0, .18);
   background: var(--surface);
   color: var(--text);
@@ -44,6 +50,9 @@
   --selected: #1c2530;
   --accent: #8ab4f8;
   --accent-soft: #172435;
+  --danger: #ffbfc5;
+  --danger-bg: #281619;
+  --danger-border: #5b3038;
   --panel-shadow: none;
   background: var(--surface);
   color: var(--text);
