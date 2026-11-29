@@ -59,7 +59,7 @@ describe('WorkspaceManager', () => {
       activeRepositoryId: repoB.id,
       activeTabId: tabB.id,
     });
-    expect(workspace.getSnapshot().tabs).toEqual([{ ...tabA, documentType: 'note', documentId: 'note-a' }]);
+    expect(workspace.getSnapshot().tabs).toEqual([tabA]);
     expect(workspace.getSnapshot().activeRepositoryId).toBeNull();
     expect(workspace.getSnapshot().activeTabId).toBe(tabA.id);
   });
@@ -71,7 +71,7 @@ describe('WorkspaceManager', () => {
     workspace.registerRepository({ ...repoA, selectedBranch: 'release/2026' });
     expect(workspace.getSnapshot().repositories).toContainEqual({ ...repoA, selectedBranch: 'release/2026' });
     expect(workspace.getSnapshot().activeRepositoryId).toBe(repoA.id);
-    expect(workspace.getSnapshot().tabs).toEqual([tabA]);
+    expect(workspace.getSnapshot().tabs).toEqual([{ ...tabA, documentType: 'note', documentId: 'note-a' }]);
   });
 
   it('allows the last tab to close without selecting another tab', () => {
