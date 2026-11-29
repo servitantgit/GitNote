@@ -25,7 +25,12 @@ export function useModalDialog<T extends HTMLElement>() {
 
     const autofocus = dialog.querySelector<HTMLElement>('[autofocus]');
     const focusable = getFocusable();
-    (autofocus && focusable.includes(autofocus) ? autofocus : focusable[0] ?? dialog).focus();
+    const activeElement = document.activeElement;
+    const alreadyFocusedInside = activeElement instanceof HTMLElement && dialog.contains(activeElement);
+    const initialFocus = alreadyFocusedInside
+      ? activeElement
+      : autofocus && focusable.includes(autofocus) ? autofocus : focusable[0] ?? dialog;
+    initialFocus.focus();
 
     const keepFocusInside = (event: KeyboardEvent) => {
       if (event.key !== 'Tab') return;
