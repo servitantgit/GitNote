@@ -15,6 +15,18 @@ function response(payload: unknown, status = 200): Response {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('GitHubClient', () => {
+  it('invokes the native fetch implementation with its global receiver', async () => {
+    const fetcher = vi.fn(function (this: unknown) {
+      expect(this).toBe(globalThis);
+      return Promise.resolve(response({ login: 'owner', name: 'Owner', avatar_url: '' }));
+    });
+    vi.stubGlobal('fetch', fetcher);
+    const client = new GitHubClient('token');
+
+    await expect(client.getAuthenticatedUser()).resolves.toMatchObject({ login: 'owner' });
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
   it('lists repositories with bounded pagination and GitHub-supported headers', async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(response(Array.from({ length: 100 }, (_, id) => ({ id }))))

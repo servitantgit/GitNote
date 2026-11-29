@@ -64,12 +64,15 @@ const API_BASE = 'https://api.github.com';
 const API_VERSION = '2022-11-28';
 
 export class GitHubClient {
+  private readonly fetcher: typeof fetch;
+
   constructor(
     private readonly token: string,
     private readonly owner?: string,
     private readonly repository?: string,
-    private readonly fetcher: typeof fetch = fetch,
+    fetcher: typeof fetch = fetch,
   ) {
+    this.fetcher = fetcher.bind(globalThis);
     if (!token.trim()) throw new Error('A GitHub access token is required.');
     if (owner !== undefined && !owner.trim()) throw new Error('A repository owner cannot be empty.');
     if (repository !== undefined && !repository.trim()) throw new Error('A repository name cannot be empty.');
