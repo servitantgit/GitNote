@@ -342,6 +342,15 @@ html[data-theme="black"] .html-document-viewer .de-root {
   --de-accent-hover: var(--accent);
   --de-accent-ink: var(--surface);
   --de-accent-soft: var(--accent-soft);
+  --de-on: var(--selected);
+  --de-on-ink: var(--accent);
+  --de-on-ink-strong: var(--text);
+  --de-ink: var(--text);
+  --de-ink-strong: var(--text);
+  --de-ink-soft: var(--muted);
+  --de-tab-hover: var(--hover);
+  --de-tab-on: var(--panel);
+  --de-tab-ink: var(--accent);
   --de-head: var(--surface);
   --de-head-ink: var(--muted);
   --de-head-border: var(--border);

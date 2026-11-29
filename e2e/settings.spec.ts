@@ -106,21 +106,34 @@ test('persists editor layout toggles and does not restore tabs when disabled', a
 });
 
 
-test('applies the workspace theme to the Office viewer chrome', async ({ page }) => {
-  await page.getByRole('button', { name: 'Налаштування' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Налаштування' });
-  await dialog.getByLabel('Тема інтерфейсу').selectOption('dark');
-  await dialog.getByRole('button', { name: 'Закрити налаштування' }).click();
+test('keeps Office toolbar buttons readable in dark and Black themes', async ({ page }) => {
+  const setTheme = async (theme: 'dark' | 'black') => {
+    await page.getByRole('button', { name: 'Налаштування' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Налаштування' });
+    await dialog.getByLabel('Тема інтерфейсу').selectOption(theme);
+    await dialog.getByRole('button', { name: 'Закрити налаштування' }).click();
+  };
 
-  await page.getByRole('button', { name: 'Створити', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Документ Word (.docx)' }).click();
-  const viewer = page.getByTestId('office-document-viewer');
-  await expect(viewer).toBeVisible();
-  await expect(viewer.locator('.de-bar')).toHaveCSS('background-color', 'rgb(32, 38, 48)');
+  const formats = [
+    'Документ Word (.docx)',
+    'Таблицю Excel (.xlsx)',
+    'Презентацію PowerPoint (.pptx)',
+  ];
 
-  await page.getByRole('button', { name: 'Налаштування' }).click();
-  const reopened = page.getByRole('dialog', { name: 'Налаштування' });
-  await reopened.getByLabel('Тема інтерфейсу').selectOption('black');
-  await reopened.getByRole('button', { name: 'Закрити налаштування' }).click();
-  await expect(viewer.locator('.de-bar')).toHaveCSS('background-color', 'rgb(9, 11, 14)');
+  for (const format of formats) {
+    await setTheme('dark');
+    await page.getByRole('button', { name: 'Створити', exact: true }).click();
+    await page.getByRole('menuitem', { name: format, exact: true }).click();
+
+    const viewer = page.locator('.office-document-viewer:visible');
+    await expect(viewer).toBeVisible();
+    await expect(viewer.locator('.de-bar')).toHaveCSS('background-color', 'rgb(32, 38, 48)');
+    await expect(viewer.locator('.de-ebar')).toHaveCSS('color', 'rgb(231, 235, 241)');
+    await expect(viewer.locator('.de-tb').first()).toHaveCSS('color', 'rgb(231, 235, 241)');
+
+    await setTheme('black');
+    await expect(viewer.locator('.de-bar')).toHaveCSS('background-color', 'rgb(9, 11, 14)');
+    await expect(viewer.locator('.de-ebar')).toHaveCSS('color', 'rgb(241, 243, 245)');
+    await expect(viewer.locator('.de-tb').first()).toHaveCSS('color', 'rgb(241, 243, 245)');
+  }
 });
