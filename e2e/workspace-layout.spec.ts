@@ -169,7 +169,7 @@ test('narrow mobile top bar stays compact and document tabs scroll independently
 
   const sidebar = page.locator('.sidebar');
   for (let index = 0; index < 4; index += 1) {
-    await sidebar.getByRole('button', { name: 'Створити' }).click();
+    await sidebar.getByRole('button', { name: 'Створити', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Створити нотатку' }).click();
     await expect(page.getByLabel('Назва нотатки')).toHaveValue('Без назви');
   }
