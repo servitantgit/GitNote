@@ -37,10 +37,34 @@ test('Preview uses a readable text measure without changing Live layout', async 
   await expect(preview).toBeVisible();
   await expect(preview).toHaveClass(/reading-mode/);
 
-  const readingHeading = preview.locator(':scope > h1');
-  await expect(readingHeading).toHaveCSS('max-width', '78ch');
-  await expect(readingHeading).toHaveCSS('margin-left', 'auto');
-  await expect(readingHeading).toHaveCSS('margin-right', 'auto');
+  const readingLayout = await preview.evaluate(element => {
+    const paragraph = document.createElement('p');
+    paragraph.textContent = Array.from({ length: 100 }, () => 'Readable text block').join(' ');
+    const table = document.createElement('table');
+    table.innerHTML = '<tbody><tr><td>Full-width table</td></tr></tbody>';
+    const code = document.createElement('pre');
+    code.textContent = 'const fullWidthCodeBlock = true;';
+    element.replaceChildren(paragraph, table, code);
+
+    const previewRect = element.getBoundingClientRect();
+    const previewStyle = getComputedStyle(element);
+    const contentLeft = previewRect.left + element.clientLeft + parseFloat(previewStyle.paddingLeft);
+    const contentWidth = element.clientWidth - parseFloat(previewStyle.paddingLeft) - parseFloat(previewStyle.paddingRight);
+    const paragraphRect = paragraph.getBoundingClientRect();
+
+    return {
+      paragraphWidth: paragraphRect.width,
+      contentWidth,
+      paragraphCenterOffset: Math.abs((paragraphRect.left + paragraphRect.width / 2) - (contentLeft + contentWidth / 2)),
+      tableMaxWidth: getComputedStyle(table).maxWidth,
+      codeMaxWidth: getComputedStyle(code).maxWidth,
+    };
+  });
+
+  expect(readingLayout.paragraphWidth).toBeLessThan(readingLayout.contentWidth);
+  expect(readingLayout.paragraphCenterOffset).toBeLessThan(1);
+  expect(readingLayout.tableMaxWidth).toBe('none');
+  expect(readingLayout.codeMaxWidth).toBe('none');
 
   await page.getByRole('tab', { name: 'Live' }).click();
   await expect(preview).toBeVisible();
