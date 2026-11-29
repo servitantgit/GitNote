@@ -467,3 +467,23 @@ html[data-theme="black"] .html-document-viewer .de-root {
     display: none;
   }
 }
+
+
+/* Give the note title its own row on phones; keep actions reachable below it. */
+@media (max-width: 700px) {
+  .document-header:not(.binary-document-header) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .document-header:not(.binary-document-header) .document-title-wrap {
+    width: 100%;
+  }
+  .document-header:not(.binary-document-header) .document-title-input {
+    width: 100%;
+  }
+  .document-header:not(.binary-document-header) .document-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}

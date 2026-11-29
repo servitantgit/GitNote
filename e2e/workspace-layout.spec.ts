@@ -210,3 +210,33 @@ test('narrow mobile top bar stays compact and document tabs scroll independently
     contentType: 'image/png',
   });
 });
+
+
+test('mobile note header gives the title a full-width row above document actions', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto('/');
+  const title = page.getByLabel('Назва нотатки');
+  await expect(title).toBeVisible();
+
+  const header = page.locator('.document-header').filter({ has: title });
+  const layout = await header.evaluate(element => {
+    const titleInput = element.querySelector('.document-title-input')!;
+    const actions = element.querySelector('.document-actions')!;
+    const headerRect = element.getBoundingClientRect();
+    const titleRect = titleInput.getBoundingClientRect();
+    const actionsRect = actions.getBoundingClientRect();
+    return {
+      headerWidth: headerRect.width,
+      titleWidth: titleRect.width,
+      actionsTop: actionsRect.top,
+      titleBottom: titleRect.bottom,
+      actionsRight: actionsRect.right,
+      headerRight: headerRect.right,
+    };
+  });
+
+  expect(layout.titleWidth).toBeGreaterThanOrEqual(layout.headerWidth - 36);
+  expect(layout.actionsTop).toBeGreaterThanOrEqual(layout.titleBottom);
+  expect(layout.actionsRight).toBeLessThanOrEqual(layout.headerRight + 1);
+  await testInfo.attach('mobile-note-header', { body: await page.screenshot(), contentType: 'image/png' });
+});
