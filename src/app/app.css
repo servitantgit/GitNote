@@ -348,6 +348,8 @@ html[data-theme="black"] .html-document-viewer .de-root {
 }
 
 
+.sidebar-backdrop { display: none; }
+
 @media (max-width: 700px) {
   .sidebar-backdrop {
     position: fixed;
@@ -419,5 +421,3 @@ html[data-theme="black"] .html-document-viewer .de-root {
 .empty-workspace-create:hover:not(:disabled) { filter: brightness(1.08); }
 .empty-workspace-create:active:not(:disabled) { transform: translateY(1px); }
 .empty-workspace-create:disabled { opacity: .5; cursor: not-allowed; }
-
-.sidebar-backdrop { display: none; }
