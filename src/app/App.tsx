@@ -12,6 +12,7 @@ import { settingsStore, workspaceStore } from '../infrastructure/storage/databas
 import { DEFAULT_PREFERENCES, type AppPreferences } from '../modules/settings/preferences';
 import { SettingsDialog } from '../modules/settings/SettingsDialog';
 import { HelpDialog } from '../modules/help/HelpDialog';
+import { WorkspaceActionDialog, type WorkspaceActionDialogRequest, type WorkspaceActionDialogResult } from '../modules/workspace/WorkspaceActionDialog';
 import type { BinaryDocumentRecord, DocumentRecord } from '../core/domain/document-source';
 import { binaryDocumentSource, documentSource } from '../infrastructure/storage/local-document-source';
 import { workspaceFileSystem } from '../infrastructure/storage/local-workspace-file-system';
@@ -88,6 +89,7 @@ export function App() {
   const [mode, setMode] = useState<EditorMode>(DEFAULT_PREFERENCES.defaultMode);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [workspaceDialog, setWorkspaceDialog] = useState<WorkspaceActionDialogRequest | null>(null);
   const [attachmentsNoteId, setAttachmentsNoteId] = useState<string | null>(null);
   const [notes, setNotes] = useState<DocumentRecord[]>([]);
   const [fileNodes, setFileNodes] = useState<WorkspaceFileNode[]>([]);
@@ -110,6 +112,8 @@ export function App() {
   const activeNoteIdRef = useRef<string | null>(null);
   const editorStatesRef = useRef(new Map<string, EditorState>());
   const scrollPositionsRef = useRef(new Map<string, DocumentScrollPosition>());
+  const workspaceDialogResolverRef = useRef<((result: WorkspaceActionDialogResult) => void) | null>(null);
+  const workspaceDialogSequenceRef = useRef(0);
 
   const updatePreferences = useCallback((next: AppPreferences) => {
     const value = next.rememberSidebarState && !preferences.rememberSidebarState ? { ...next, sidebarOpen } : next;
@@ -175,6 +179,23 @@ export function App() {
 
   const refreshFileNodes = useCallback(async () => {
     setFileNodes(await listWorkspaceTree());
+  }, []);
+
+  const requestWorkspacePrompt = useCallback((options: Omit<Extract<WorkspaceActionDialogRequest, { type: 'prompt' }>, 'id' | 'type'>) => new Promise<string | null>(resolve => {
+    workspaceDialogResolverRef.current = result => resolve(typeof result === 'string' ? result : null);
+    setWorkspaceDialog({ ...options, id: ++workspaceDialogSequenceRef.current, type: 'prompt' });
+  }), []);
+
+  const requestWorkspaceConfirmation = useCallback((options: Omit<Extract<WorkspaceActionDialogRequest, { type: 'confirm' }>, 'id' | 'type'>) => new Promise<boolean>(resolve => {
+    workspaceDialogResolverRef.current = result => resolve(result === true);
+    setWorkspaceDialog({ ...options, id: ++workspaceDialogSequenceRef.current, type: 'confirm' });
+  }), []);
+
+  const resolveWorkspaceDialog = useCallback((result: WorkspaceActionDialogResult) => {
+    const resolve = workspaceDialogResolverRef.current;
+    workspaceDialogResolverRef.current = null;
+    setWorkspaceDialog(null);
+    resolve?.(result);
   }, []);
 
   const openNote = useCallback((note: DocumentRecord) => {
@@ -362,7 +383,7 @@ export function App() {
   }, [persistWorkspace, refreshFileNodes, saveState, selectedFolderPath]);
 
   const createFolder = useCallback(async () => {
-    const name = window.prompt('Назва нової папки');
+    const name = await requestWorkspacePrompt({ title: 'Створити папку', label: 'Назва папки', initialValue: '', confirmLabel: 'Створити' });
     if (!name) return;
     try {
       await workspaceFileSystem.createFolder(LOCAL_REPOSITORY_ID, selectedFolderPath, name);
@@ -371,7 +392,7 @@ export function App() {
     } catch (error) {
       setStorageError(error instanceof Error ? error.message : 'Не вдалося створити папку.');
     }
-  }, [refreshFileNodes, selectedFolderPath]);
+  }, [refreshFileNodes, requestWorkspacePrompt, selectedFolderPath]);
 
   const flushPendingNoteSaves = useCallback(async () => {
     if (saveState === 'saving') throw new Error('Дочекайтеся завершення поточного збереження.');
@@ -417,7 +438,7 @@ export function App() {
   }, [binaryDocumentRecords, persistWorkspace, refreshFileNodes]);
 
   const renameTreeNode = useCallback(async (node: WorkspaceFileNode) => {
-    const entered = window.prompt(`Нова назва для «${node.name}»`, node.name);
+    const entered = await requestWorkspacePrompt({ title: 'Перейменувати елемент', label: 'Нова назва', initialValue: node.name, confirmLabel: 'Зберегти' });
     if (entered === null) return;
     try {
       let name = validateWorkspaceName(entered);
@@ -439,7 +460,7 @@ export function App() {
     } catch (error) {
       setStorageError(error instanceof Error ? error.message : 'Не вдалося перейменувати елемент.');
     }
-  }, [fileNodes, flushPendingNoteSaves, refreshAfterRelocation]);
+  }, [fileNodes, flushPendingNoteSaves, refreshAfterRelocation, requestWorkspacePrompt]);
 
   const moveTreeNode = useCallback(async (node: WorkspaceFileNode, targetParentPath: string) => {
     try {
@@ -472,7 +493,14 @@ export function App() {
       removedNodes.length - removedNotes.length ? `Інших елементів: ${removedNodes.length - removedNotes.length}` : '',
       hasUnsavedChanges ? 'Незбережені зміни буде втрачено.' : '',
     ].filter(Boolean).join('\n');
-    if (!window.confirm(`Видалити ${kindLabel} «${node.name}»?\n${details}\n\nДію неможливо скасувати.`)) return;
+    const confirmed = await requestWorkspaceConfirmation({
+      title: node.kind === 'folder' ? 'Видалити папку та весь її вміст?' : 'Видалити файл?',
+      message: `«${node.name}»`,
+      details: [details, 'Дію неможливо скасувати.'].filter(Boolean).join('\n\n'),
+      confirmLabel: 'Видалити',
+      danger: true,
+    });
+    if (!confirmed) return;
 
     try {
       if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
@@ -503,7 +531,7 @@ export function App() {
     } catch (error) {
       setStorageError(error instanceof Error ? error.message : 'Не вдалося видалити елемент.');
     }
-  }, [attachmentsNoteId, binaryDocumentRecords, binaryUiState, fileNodes, notes, persistWorkspace, refreshFileNodes, saveState]);
+  }, [attachmentsNoteId, binaryDocumentRecords, binaryUiState, fileNodes, notes, persistWorkspace, refreshFileNodes, requestWorkspaceConfirmation, saveState]);
 
   const openBinaryDocument = useCallback(async (id: string) => {
     const manager = managerRef.current;
@@ -572,7 +600,8 @@ export function App() {
 
   const deleteActiveBinaryDocument = useCallback(async () => {
     if (!activeBinaryDocument) return;
-    if (!window.confirm(`Видалити документ «${activeBinaryDocument.title}» з локального сховища?`)) return;
+    const confirmed = await requestWorkspaceConfirmation({ title: 'Видалити документ?', message: `«${activeBinaryDocument.title}» буде видалено з локального сховища.`, confirmLabel: 'Видалити', danger: true });
+    if (!confirmed) return;
     try {
       if (activeBinaryDocument.path) await workspaceFileSystem.remove(activeBinaryDocument.repositoryId, activeBinaryDocument.path);
       else await binaryDocumentSource.remove(activeBinaryDocument.id);
@@ -586,25 +615,25 @@ export function App() {
     } catch (error) {
       setStorageError(error instanceof Error ? error.message : 'Не вдалося видалити документ.');
     }
-  }, [activeBinaryDocument, persistWorkspace, refreshFileNodes]);
+  }, [activeBinaryDocument, persistWorkspace, refreshFileNodes, requestWorkspaceConfirmation]);
 
-  const closeTab = useCallback((tabId: string) => {
+  const closeTab = useCallback(async (tabId: string) => {
     const manager = managerRef.current;
     if (!manager) return;
     const tab = manager.getSnapshot().tabs.find(item => item.id === tabId);
     if (tab && workspaceTabDocumentType(tab) === 'binary') {
       const documentId = workspaceTabDocumentId(tab);
-      if (binaryUiState[documentId]?.dirty && !window.confirm('Документ має незбережені зміни. Закрити вкладку та відкинути їх?')) return;
+      if (binaryUiState[documentId]?.dirty && !await requestWorkspaceConfirmation({ title: 'Відкинути незбережені зміни?', message: 'Документ має незбережені зміни. Якщо закрити вкладку, ці зміни буде втрачено.', confirmLabel: 'Закрити без збереження', danger: true })) return;
       setBinaryDocumentRecords(current => { const next = { ...current }; delete next[documentId]; return next; });
       setBinaryUiState(current => { const next = { ...current }; delete next[documentId]; return next; });
     }
     manager.closeTab(tabId);
     persistWorkspace(manager);
-  }, [binaryUiState, persistWorkspace]);
+  }, [binaryUiState, persistWorkspace, requestWorkspaceConfirmation]);
 
   const deleteActiveNote = useCallback(async () => {
     if (!activeNote) return;
-    const confirmed = window.confirm(`Видалити нотатку «${activeNote.title}» з локального сховища?`);
+    const confirmed = await requestWorkspaceConfirmation({ title: 'Видалити нотатку?', message: `«${activeNote.title}» буде видалено з локального сховища.`, confirmLabel: 'Видалити', danger: true });
     if (!confirmed) return;
     try {
       if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
@@ -633,7 +662,7 @@ export function App() {
     } catch (error) {
       setStorageError(error instanceof Error ? error.message : 'Не вдалося видалити нотатку.');
     }
-  }, [activeNote, notes, persistWorkspace, refreshFileNodes]);
+  }, [activeNote, notes, persistWorkspace, refreshFileNodes, requestWorkspaceConfirmation]);
 
   const addImageToNote = useCallback(async (noteId: string, file: File): Promise<string> => {
     try {
@@ -794,6 +823,7 @@ export function App() {
           </div>
         </section>
       </div>
+      {workspaceDialog && <WorkspaceActionDialog key={workspaceDialog.id} request={workspaceDialog} onResolve={resolveWorkspaceDialog} />}
       {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
       {settingsOpen && <SettingsDialog preferences={preferences} onChange={updatePreferences} onClose={() => setSettingsOpen(false)} />}
       {activeNote && attachmentsNoteId === activeNote.id && <NoteAttachmentsDialog key={activeNote.id} noteId={activeNote.id} noteTitle={activeNote.title} onClose={() => setAttachmentsNoteId(null)} />}

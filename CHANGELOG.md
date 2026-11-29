@@ -3,6 +3,7 @@
 All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
+- Replace browser-native prompts and confirmations for workspace folder creation, rename, delete and unsaved binary-tab closing with a shared, theme-aware in-app action dialog; cover confirmation cancellation and acceptance in Chromium.
 - Add a separate, responsive Help dialog with workspace guidance, Markdown modes, verified keyboard shortcuts and clear local-only storage information.
 - Document the existing on-demand loading of format-specific viewers and clarify current per-format import, download/export and print capabilities.
 - Apply the selected GitNotes appearance to HTML viewer chrome and source scrollbars, with regression coverage for dark mode.

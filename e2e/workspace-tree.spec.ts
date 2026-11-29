@@ -4,15 +4,19 @@ test('renames, moves by drag and drop, and recursively deletes workspace tree en
   await page.goto('/');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
 
-  page.once('dialog', dialog => dialog.accept('Tree A'));
   await page.getByLabel('Створити папку').click();
+  const createFolderDialog = page.getByRole('dialog', { name: 'Створити папку' });
+  await createFolderDialog.getByLabel('Назва папки').fill('Tree A');
+  await createFolderDialog.getByRole('button', { name: 'Створити' }).click();
   const treeA = page.getByRole('button', { name: 'Tree A', exact: true });
   await expect(treeA).toBeVisible();
   const treeAEntry = page.locator('.file-tree-entry').filter({ has: treeA });
   await expect(treeAEntry.locator('.file-tree-more')).toHaveCSS('opacity', '1');
 
-  page.once('dialog', dialog => dialog.accept('Tree B'));
   await page.getByLabel('Створити папку').click();
+  const createSecondFolderDialog = page.getByRole('dialog', { name: 'Створити папку' });
+  await createSecondFolderDialog.getByLabel('Назва папки').fill('Tree B');
+  await createSecondFolderDialog.getByRole('button', { name: 'Створити' }).click();
   const treeB = page.getByRole('button', { name: 'Tree B', exact: true });
   await expect(treeB).toBeVisible();
 
@@ -28,8 +32,10 @@ test('renames, moves by drag and drop, and recursively deletes workspace tree en
   await expect(sampleEntry.locator('.file-tree-more')).toHaveCSS('opacity', '1');
 
   await sampleEntry.locator('.file-tree-more').click();
-  page.once('dialog', dialog => dialog.accept('renamed.png'));
   await page.getByRole('menuitem', { name: 'Перейменувати' }).click();
+  const renameDialog = page.getByRole('dialog', { name: 'Перейменувати елемент' });
+  await renameDialog.getByLabel('Нова назва').fill('renamed.png');
+  await renameDialog.getByRole('button', { name: 'Зберегти' }).click();
   const renamed = page.getByRole('button', { name: 'renamed.png', exact: true });
   await expect(renamed).toBeVisible();
 
@@ -58,8 +64,16 @@ test('renames, moves by drag and drop, and recursively deletes workspace tree en
   })).toBe(true);
 
   await treeA.locator('..').locator('.file-tree-more').click();
-  page.once('dialog', dialog => dialog.accept());
   await page.getByRole('menuitem', { name: 'Видалити' }).click();
+  const deleteDialog = page.getByRole('dialog', { name: 'Видалити папку та весь її вміст?' });
+  await expect(deleteDialog).toBeVisible();
+  await deleteDialog.getByRole('button', { name: 'Скасувати' }).click();
+  await expect(treeA).toBeVisible();
+
+  await treeA.locator('..').locator('.file-tree-more').click();
+  await page.getByRole('menuitem', { name: 'Видалити' }).click();
+  const confirmDeleteDialog = page.getByRole('dialog', { name: 'Видалити папку та весь її вміст?' });
+  await confirmDeleteDialog.getByRole('button', { name: 'Видалити' }).click();
   await expect(treeA).toHaveCount(0);
 
   const remaining = await page.evaluate(async () => {
