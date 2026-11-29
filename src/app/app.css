@@ -292,7 +292,8 @@
 .file-tree-menu-close { color: var(--muted) !important; }
 
 /* Keep Office chrome visually integrated with GitNotes; document paper/cell colors stay native. */
-.office-document-viewer .de-root {
+.office-document-viewer .de-root,
+.html-document-viewer .de-root {
   --de-bg: var(--surface);
   --de-chrome: var(--panel);
   --de-border: var(--border);
@@ -317,7 +318,9 @@
   --de-shadow: var(--panel-shadow);
 }
 html[data-theme="dark"] .office-document-viewer .de-root,
-html[data-theme="black"] .office-document-viewer .de-root {
+html[data-theme="black"] .office-document-viewer .de-root,
+html[data-theme="dark"] .html-document-viewer .de-root,
+html[data-theme="black"] .html-document-viewer .de-root {
   color-scheme: dark;
   --de-bg: var(--surface);
   --de-chrome: var(--panel);

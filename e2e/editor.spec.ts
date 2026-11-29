@@ -363,6 +363,23 @@ test('imports a local document, opens it and restores its Blob after reload', as
 
 
 
+test('uses the active dark theme for HTML viewer chrome and source scrollbar', async ({ page }, testInfo) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await importOfficeFile(
+    page,
+    'Dark-theme.html',
+    'text/html',
+    Buffer.from('<!doctype html><html><head><title>Dark theme</title></head><body><h1>Dark HTML preview</h1></body></html>'),
+  );
+
+  const root = page.locator('.html-document-viewer .de-root');
+  await expect(root).toHaveClass(/de-dark/);
+  await expect(root).toHaveCSS('color-scheme', 'dark');
+  await expect(page.locator('.html-document-viewer .de-bar')).toHaveCSS('background-color', 'rgb(32, 38, 48)');
+  await expect(page.locator('.html-document-viewer .de-title')).toHaveCSS('color', 'rgb(231, 235, 241)');
+  await testInfo.attach('html-dark-theme', { body: await page.screenshot(), contentType: 'image/png' });
+});
+
 test('keeps HTML source and sandboxed preview scrolling independent', async ({ page }) => {
   const paragraphs = Array.from({ length: 90 }, (_, index) =>
     '<p>HTML section ' + (index + 1) + ' with enough content to occupy space in the rendered document.</p>',

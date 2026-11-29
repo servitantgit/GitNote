@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { createViewerController, DocViewer, useViewerState } from '../../../vendor/office-engine';
+import { createViewerController, DocViewer, useViewerState, type ThemeMode } from '../../../vendor/office-engine';
 import type { BinaryDocumentRecord } from '../../../core/domain/document-source';
 import { downloadDocument } from '../document-download';
 
 interface Props {
   document: BinaryDocumentRecord;
   editable?: boolean;
+  theme: ThemeMode;
   onSave: (content: Blob) => Promise<void>;
   onDirtyChange: (dirty: boolean) => void;
   onError: (error: Error) => void;
@@ -13,7 +14,7 @@ interface Props {
   downloadRequest: number;
 }
 
-export function HtmlDocumentViewer({ document, editable = true, onSave, onDirtyChange, onError, printRequest, downloadRequest }: Props) {
+export function HtmlDocumentViewer({ document, editable = true, theme, onSave, onDirtyChange, onError, printRequest, downloadRequest }: Props) {
   const controller = useMemo(() => createViewerController(), []);
   const viewerState = useViewerState(controller);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -45,6 +46,7 @@ export function HtmlDocumentViewer({ document, editable = true, onSave, onDirtyC
         src={document.content}
         name={document.title}
         editable={editable}
+        theme={theme}
         htmlPreview
         allowSave
         allowDownload
