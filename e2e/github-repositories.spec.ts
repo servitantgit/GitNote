@@ -43,14 +43,14 @@ test('lists GitHub repositories and imports the selected branch', async ({ page 
   });
 
   await page.goto('/app');
-  await page.getByRole('button', { name: 'Репозиторії GitHub' }).click();
+  await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Репозиторії GitHub' })).toBeVisible();
   await expect(page.getByLabel('Репозиторій', { exact: true })).toContainText('owner/notes');
   await expect(page.getByLabel('Гілка')).toHaveValue('main');
   await page.getByLabel('Гілка').selectOption('develop');
   await page.getByRole('button', { name: 'Підключити й завантажити' }).click();
 
-  await page.getByRole('button', { name: 'Репозиторії GitHub' }).click();
+  await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
   const connected = page.getByRole('region', { name: 'Додані репозиторії' });
   await expect(connected).toContainText('owner/notes');
   await expect(connected).toContainText('develop');

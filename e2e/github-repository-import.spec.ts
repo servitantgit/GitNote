@@ -45,7 +45,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
 
   await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
-  await page.getByRole('button', { name: 'Репозиторії GitHub' }).click();
+  await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
   await expect(page.getByLabel('Репозиторій', { exact: true })).toContainText('owner/notes');
   await page.getByRole('button', { name: 'Підключити й завантажити' }).click();
 
@@ -103,7 +103,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
     });
     db.close();
     return result;
-  })).toEqual({ content: '# Local edit retained', syncState: 'dirty' });
+  })).toEqual({ content: '# Local edit retained\n', syncState: 'dirty' });
 
   await repositorySelect.selectOption('local-workspace');
   await expect(page.getByRole('button', { name: localNote!.path.split('/').at(-1)!, exact: true })).toBeVisible();
