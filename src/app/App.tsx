@@ -780,7 +780,7 @@ export function App() {
       <header className="topbar">
         <button className="icon-button mobile-toggle" aria-label="Перемкнути навігацію" onClick={toggleSidebar}><PanelLeftClose size={18} /></button>
         <div className="brand-mark">G</div><strong className="brand-name">GitNotes</strong>
-        <label className="repo-indicator"><GitBranch size={15} /><select aria-label="Активний репозиторій" value={activeRepositoryId} onChange={event => {
+        <label className="repo-indicator"><GitBranch size={15} /><span className="repo-indicator-name">{activeRepository.name}</span><select aria-label="Активний репозиторій" value={activeRepositoryId} onChange={event => {
           const repositoryId = event.target.value;
           void (async () => {
             try {
