@@ -199,11 +199,19 @@ test('narrow mobile top bar stays compact and document tabs scroll independently
   expect(layout.controlsInsideTopbar).toBe(true);
   expect(layout.tabsScrollWidth).toBeGreaterThan(layout.tabsClientWidth);
 
-  const scrollOffset = await page.locator('.document-tabs').evaluate(element => {
-    element.scrollLeft = element.scrollWidth;
-    return element.scrollLeft;
+  const activeTabVisibility = await page.locator('.document-tabs').evaluate(element => {
+    const activeTab = element.querySelector<HTMLElement>('.document-tab.active');
+    if (!activeTab) return null;
+    const tabsRect = element.getBoundingClientRect();
+    const activeRect = activeTab.getBoundingClientRect();
+    return {
+      scrollOffset: element.scrollLeft,
+      fullyVisible: activeRect.left >= tabsRect.left - 1 && activeRect.right <= tabsRect.right + 1,
+    };
   });
-  expect(scrollOffset).toBeGreaterThan(0);
+  expect(activeTabVisibility).not.toBeNull();
+  expect(activeTabVisibility!.scrollOffset).toBeGreaterThan(0);
+  expect(activeTabVisibility!.fullyVisible).toBe(true);
 
   await testInfo.attach('mobile-narrow-workspace', {
     body: await page.screenshot(),

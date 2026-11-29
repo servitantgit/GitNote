@@ -98,6 +98,7 @@ export function App() {
   const [binaryUiState, setBinaryUiState] = useState<Record<string, { dirty: boolean; saveState: SaveState; printRequest: number; downloadRequest: number }>>({});
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
+  const activeTabButtonRef = useRef<HTMLButtonElement | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchNavigation, setSearchNavigation] = useState<{ id: number; documentId: string; ranges: SearchMatchRange[] } | null>(null);
@@ -147,6 +148,9 @@ export function App() {
     () => workspace?.tabs.find(tab => tab.id === workspace.activeTabId) ?? null,
     [workspace],
   );
+  useEffect(() => {
+    activeTabButtonRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [workspace?.activeTabId]);
   const activeNote = useMemo(
     () => activeTab && workspaceTabDocumentType(activeTab) === 'note'
       ? notes.find(note => note.id === workspaceTabDocumentId(activeTab)) ?? null
@@ -766,7 +770,7 @@ export function App() {
               const binary = !isNote ? binaryDocumentRecords[documentId] : null;
               const title = note?.title || binary?.title || tab.title || 'Без назви'; const inactive = tab.repositoryId !== activeRepositoryId;
               return <div className={`document-tab${tab.id === workspace.activeTabId ? ' active' : ''}${inactive ? ' inactive' : ''}`} key={tab.id}>
-                <button role="tab" aria-selected={tab.id === workspace.activeTabId} onClick={() => { managerRef.current?.selectTab(tab.id); if (managerRef.current) persistWorkspace(managerRef.current); }} title={inactive ? 'Репозиторій не активний. Локальне редагування доступне.' : title}>{inactive && <LockKeyhole size={12} />}<span>{title}</span>{binaryUiState[documentId]?.dirty && <span aria-label="Є незбережені зміни">•</span>}</button>
+                <button ref={tab.id === workspace.activeTabId ? activeTabButtonRef : undefined} role="tab" aria-selected={tab.id === workspace.activeTabId} onClick={() => { managerRef.current?.selectTab(tab.id); if (managerRef.current) persistWorkspace(managerRef.current); }} title={inactive ? 'Репозиторій не активний. Локальне редагування доступне.' : title}>{inactive && <LockKeyhole size={12} />}<span>{title}</span>{binaryUiState[documentId]?.dirty && <span aria-label="Є незбережені зміни">•</span>}</button>
                 <button className="tab-close" aria-label="Закрити вкладку" title={`Закрити ${title}`} onClick={() => closeTab(tab.id)}><X size={13} /></button>
               </div>;
             })}
