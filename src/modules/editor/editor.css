@@ -124,7 +124,6 @@
 }
 .format-toolbar button:hover { color: var(--accent); }
 .editor-main { background: var(--panel); }
-.source-editor .cm-content { padding-top: 14px; padding-bottom: 14px; }
 .markdown-preview {
   padding: clamp(22px, 3.5vw, 48px);
   line-height: 1.75;

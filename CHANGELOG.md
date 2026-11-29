@@ -3,6 +3,7 @@
 All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
+- Preserve existing theme color values during the workspace visual refresh, retain compact binary-document action headers, and keep CodeMirror's line geometry unchanged for outline navigation.
 - Refresh the workspace shell with a calmer FileWorld-inspired visual direction: clearer top bar, lighter file navigation, cleaner document tabs and a more focused Markdown work surface. Preserve existing file/editor workflows and light, dark and OLED themes.
 - Add lazily loaded CSS syntax highlighting for Markdown fenced code blocks in Source, Live and rendered Preview, using the existing CodeMirror 6 / Lezer pipeline; no IDE features are included.
 - Add global search across local Markdown notes and saved DOCX, XLSX, PPTX, HTML and SVG documents, with extracted text and a multi-entry bigram/trigram index persisted in IndexedDB. Exact matches take priority; prefix and typo-tolerant token matching is used only when no exact result exists. Selecting a Markdown result jumps to the first source match and highlights the available occurrences or matched fuzzy tokens. Reuse cached Office extraction after reload and refresh stale Markdown entries. PDF indexing remains unsupported.

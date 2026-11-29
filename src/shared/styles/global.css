@@ -1,32 +1,32 @@
 :root {
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #202633;
-  background: #f5f7fa;
+  color: #20242b;
+  background: #f7f8fa;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  --surface: #f5f7fa;
+  --surface: #f7f8fa;
   --panel: #ffffff;
   --sidebar-surface: #fbfcfe;
-  --text: #202633;
-  --muted: #788394;
-  --border: #e7ebf1;
-  --hover: #f2f5f9;
-  --selected: #edf4ff;
-  --accent: #3478d4;
-  --accent-soft: #edf4ff;
+  --text: #20242b;
+  --muted: #747d89;
+  --border: #e5e8ed;
+  --hover: #f1f3f6;
+  --selected: #edf1f6;
+  --accent: #315f9b;
+  --accent-soft: #edf1f6;
   --panel-shadow: 0 8px 28px rgba(27, 45, 74, .055);
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --surface: #171c24;
-  --panel: #202733;
+  --surface: #171b22;
+  --panel: #202630;
   --sidebar-surface: #1c232d;
-  --text: #e8edf4;
-  --muted: #9aa6b5;
+  --text: #e7ebf1;
+  --muted: #9aa5b4;
   --border: #343e4c;
   --hover: #2a3441;
   --selected: #303f52;
-  --accent: #83b3f1;
+  --accent: #79a9e8;
   --accent-soft: #26384f;
   --panel-shadow: 0 8px 28px rgba(0, 0, 0, .18);
   background: var(--surface);
@@ -36,7 +36,7 @@
   color-scheme: dark;
   --surface: #000000;
   --panel: #090b0e;
-  --sidebar-surface: #050608;
+  --sidebar-surface: #090b0e;
   --text: #f1f3f5;
   --muted: #9aa0a8;
   --border: #252a31;
