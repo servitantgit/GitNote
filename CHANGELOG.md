@@ -3,6 +3,7 @@
 All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
+- Refine the Settings dialog and workspace action menus, and map Office viewer chrome to the active GitNotes theme while preserving document page colors.
 - Preserve existing theme color values during the workspace visual refresh, retain compact binary-document action headers, and keep CodeMirror's line geometry unchanged for outline navigation.
 - Refresh the workspace shell with a calmer FileWorld-inspired visual direction: clearer top bar, lighter file navigation, cleaner document tabs and a more focused Markdown work surface. Preserve existing file/editor workflows and light, dark and OLED themes.
 - Add lazily loaded CSS syntax highlighting for Markdown fenced code blocks in Source, Live and rendered Preview, using the existing CodeMirror 6 / Lezer pipeline; no IDE features are included.

@@ -241,3 +241,105 @@
   .app-shell.density-compact .sidebar { padding-top: 15px; padding-bottom: 12px; }
   .app-shell.density-compact .file-tree-row { min-height: 30px; padding-top: 4px; padding-bottom: 4px; }
 }
+
+
+/* Shared menus: consistent spacing, focus states and readable destructive actions. */
+.create-menu-popover {
+  min-width: 246px;
+  padding: 6px;
+  border-radius: 11px;
+  box-shadow: 0 16px 38px rgba(20, 32, 52, .16);
+}
+.create-menu-popover button {
+  min-height: 36px;
+  gap: 11px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  font-size: 12.5px;
+}
+.create-menu-popover button:focus-visible,
+.file-tree-menu button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.create-menu-popover button:disabled { opacity: .45; cursor: not-allowed; }
+.file-tree-menu {
+  width: 224px;
+  padding: 6px;
+  border-radius: 10px;
+  box-shadow: 0 16px 38px rgba(20, 32, 52, .18);
+}
+.file-tree-menu > button,
+.file-tree-move > button {
+  min-height: 34px;
+  gap: 9px;
+  padding: 8px 9px;
+  border-radius: 7px;
+  font-size: 12.5px;
+}
+.file-tree-menu .danger { color: #c04444; }
+.file-tree-move {
+  gap: 7px;
+  padding: 9px 8px;
+}
+.file-tree-move select {
+  min-height: 34px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+.file-tree-move > button { background: var(--accent-soft); color: var(--accent); }
+.file-tree-menu-close { color: var(--muted) !important; }
+
+/* Keep Office chrome visually integrated with GitNotes; document paper/cell colors stay native. */
+.office-document-viewer .de-root {
+  --de-bg: var(--surface);
+  --de-chrome: var(--panel);
+  --de-border: var(--border);
+  --de-text: var(--text);
+  --de-muted: var(--muted);
+  --de-accent: var(--accent);
+  --de-accent-hover: var(--accent);
+  --de-accent-soft: var(--accent-soft);
+  --de-head: var(--surface);
+  --de-head-ink: var(--muted);
+  --de-head-border: var(--border);
+  --de-pop: var(--panel);
+  --de-sep: var(--border);
+  --de-input-bg: var(--panel);
+  --de-hover: var(--hover);
+  --de-hover-solid: var(--hover);
+  --de-hover-soft: var(--accent-soft);
+  --de-ebar: var(--panel);
+  --de-tb-sep: var(--border);
+  --de-src-bg: var(--panel);
+  --de-src-gutter: var(--surface);
+  --de-shadow: var(--panel-shadow);
+}
+html[data-theme="dark"] .office-document-viewer .de-root,
+html[data-theme="black"] .office-document-viewer .de-root {
+  color-scheme: dark;
+  --de-bg: var(--surface);
+  --de-chrome: var(--panel);
+  --de-border: var(--border);
+  --de-text: var(--text);
+  --de-muted: var(--muted);
+  --de-accent: var(--accent);
+  --de-accent-hover: var(--accent);
+  --de-accent-ink: var(--surface);
+  --de-accent-soft: var(--accent-soft);
+  --de-head: var(--surface);
+  --de-head-ink: var(--muted);
+  --de-head-border: var(--border);
+  --de-pop: var(--panel);
+  --de-sep: var(--border);
+  --de-input-bg: var(--surface);
+  --de-hover: var(--hover);
+  --de-hover-solid: var(--hover);
+  --de-hover-soft: var(--accent-soft);
+  --de-ebar: var(--panel);
+  --de-tb-sep: var(--border);
+  --de-src-bg: var(--surface);
+  --de-src-gutter: var(--panel);
+  --de-shadow: var(--panel-shadow);
+}

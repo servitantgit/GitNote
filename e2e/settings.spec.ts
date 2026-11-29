@@ -88,3 +88,23 @@ test('persists editor layout toggles and does not restore tabs when disabled', a
   await page.getByRole('button', { name: 'Налаштування' }).click();
   await expect(page.getByRole('dialog', { name: 'Налаштування' }).getByLabel('Показувати номери рядків')).not.toBeChecked();
 });
+
+
+test('applies the workspace theme to the Office viewer chrome', async ({ page }) => {
+  await page.getByRole('button', { name: 'Налаштування' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Налаштування' });
+  await dialog.getByLabel('Тема інтерфейсу').selectOption('dark');
+  await dialog.getByRole('button', { name: 'Закрити налаштування' }).click();
+
+  await page.getByRole('button', { name: 'Створити' }).click();
+  await page.getByRole('menuitem', { name: 'Документ Word (.docx)' }).click();
+  const viewer = page.getByTestId('office-document-viewer');
+  await expect(viewer).toBeVisible();
+  await expect(viewer.locator('.de-bar')).toHaveCSS('background-color', 'rgb(32, 38, 48)');
+
+  await page.getByRole('button', { name: 'Налаштування' }).click();
+  const reopened = page.getByRole('dialog', { name: 'Налаштування' });
+  await reopened.getByLabel('Тема інтерфейсу').selectOption('black');
+  await reopened.getByRole('button', { name: 'Закрити налаштування' }).click();
+  await expect(viewer.locator('.de-bar')).toHaveCSS('background-color', 'rgb(9, 11, 14)');
+});
