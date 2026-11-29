@@ -38,8 +38,9 @@ test('deleting a note removes its owned attachments', async ({ page }) => {
   await dialog.getByLabel('Файли для вкладення').setInputFiles({ name: 'owned.bin', mimeType: 'application/octet-stream', buffer: Buffer.from([1, 2, 3, 4]) });
   await expect(dialog.getByTestId('attachment-item')).toHaveCount(1);
   await dialog.getByRole('button', { name: 'Закрити', exact: true }).click();
-  page.once('dialog', dialogEvent => dialogEvent.accept());
   await page.getByRole('button', { name: 'Видалити нотатку' }).click();
+  const deleteDialog = page.getByRole('dialog', { name: 'Видалити нотатку?' });
+  await deleteDialog.getByRole('button', { name: 'Видалити' }).click();
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
   const count = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -102,8 +103,10 @@ test('pastes and drops image files into the active Markdown note', async ({ page
 
 
 test('imports shared-folder images and resolves relative Markdown references without copying them to note attachments', async ({ page }) => {
-  page.once('dialog', dialog => dialog.accept('Images'));
   await page.getByRole('button', { name: 'Створити папку' }).click();
+  const createFolderDialog = page.getByRole('dialog', { name: 'Створити папку' });
+  await createFolderDialog.getByLabel('Назва папки').fill('Images');
+  await createFolderDialog.getByRole('button', { name: 'Створити' }).click();
   const imagesFolder = page.locator('.file-tree-row.folder-row').filter({ hasText: 'Images' });
   await expect(imagesFolder).toBeVisible();
   await imagesFolder.click();

@@ -247,8 +247,10 @@ test('closes the last tab without deleting the note and keeps the workspace tabl
 });
 
 test('creates a folder and places a new note inside the selected folder', async ({ page }) => {
-  page.once('dialog', dialog => dialog.accept('Projects'));
   await page.getByRole('button', { name: 'Створити папку' }).click();
+  const createFolderDialog = page.getByRole('dialog', { name: 'Створити папку' });
+  await createFolderDialog.getByLabel('Назва папки').fill('Projects');
+  await createFolderDialog.getByRole('button', { name: 'Створити' }).click();
   const tree = page.getByTestId('workspace-file-tree');
   await expect(tree.getByRole('button', { name: 'Projects' })).toBeVisible();
   await tree.getByRole('button', { name: 'Projects' }).click();
@@ -651,8 +653,9 @@ test('deletes a note after confirmation', async ({ page }) => {
   await page.getByLabel('Назва нотатки').fill('Note to delete');
   await expect(page.getByRole('tab', { name: 'Note to delete' })).toBeVisible();
 
-  page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Видалити нотатку' }).click();
+  const deleteDialog = page.getByRole('dialog', { name: 'Видалити нотатку?' });
+  await deleteDialog.getByRole('button', { name: 'Видалити' }).click();
 
   await expect(page.getByRole('tab', { name: 'Note to delete' })).toHaveCount(0);
 });
