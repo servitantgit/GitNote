@@ -49,6 +49,9 @@ test('renames, moves by drag and drop, and recursively deletes workspace tree en
   await page.getByRole('tab', { name: 'Моя перша нотатка', exact: true }).click();
   await sampleTab.click();
   await expect(sample).toBeVisible();
+  const activeFileBackground = await sample.evaluate(element => getComputedStyle(element).backgroundColor);
+  const selectedFolderBackground = await treeA.evaluate(element => getComputedStyle(element).backgroundColor);
+  expect(activeFileBackground).not.toBe(selectedFolderBackground);
   await expect(sample).toHaveAttribute('aria-current', 'page');
   const sampleEntry = page.locator('.file-tree-entry').filter({ has: sample });
   await expect(sampleEntry.locator('.file-tree-more')).toHaveCSS('opacity', '1');

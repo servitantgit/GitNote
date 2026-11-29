@@ -141,6 +141,14 @@
   font-weight: 650;
 }
 .file-tree-row.selected svg { color: var(--accent); }
+.file-tree-row.folder-row.selected,
+.file-tree-row.root-row.selected {
+  background: color-mix(in srgb, var(--accent-soft) 38%, transparent);
+  box-shadow: inset 2px 0 var(--accent);
+  color: var(--text);
+}
+.file-tree-row.folder-row.selected svg,
+.file-tree-row.root-row.selected svg { color: var(--accent); }
 .file-tree-more {
   width: 28px;
   height: 29px;
