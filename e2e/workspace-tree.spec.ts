@@ -142,7 +142,7 @@ test('mobile file selection closes the navigation drawer for notes and binary do
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
 
   const sidebar = page.locator('.sidebar');
-  const welcomeNote = sidebar.getByRole('button', { name: 'Моя перша нотатка', exact: true });
+  const welcomeNote = sidebar.locator('.workspace-file-tree .file-tree-row.file-row').first();
   await expect(welcomeNote).toBeVisible();
   await welcomeNote.click();
   await expect(sidebar).toHaveCount(0);
@@ -168,7 +168,9 @@ test('desktop file selection keeps the navigation sidebar open', async ({ page }
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
 
   const sidebar = page.locator('.sidebar');
-  await sidebar.getByRole('button', { name: 'Моя перша нотатка', exact: true }).click();
+  const welcomeNote = sidebar.locator('.workspace-file-tree .file-tree-row.file-row').first();
+  await expect(welcomeNote).toBeVisible();
+  await welcomeNote.click();
   await expect(sidebar).toBeVisible();
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
 });
