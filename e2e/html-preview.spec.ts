@@ -16,6 +16,7 @@ test('renders HTML scripts in an opaque sandbox without access to GitNote', asyn
     <p id="preview-content">Sandbox preview loaded</p>
     <script>
       document.body.dataset.scriptRan = 'yes';
+      window.print = () => { document.body.dataset.printRequested = 'yes'; };
       try {
         parent.document.body.dataset.gitnoteAccess = 'exposed';
         document.body.dataset.parentAccess = 'allowed';
@@ -41,6 +42,8 @@ test('renders HTML scripts in an opaque sandbox without access to GitNote', asyn
   await expect(preview.locator('#preview-content')).toHaveText('Sandbox preview loaded');
   await expect(preview.locator('body')).toHaveAttribute('data-script-ran', 'yes');
   await expect(preview.locator('body')).toHaveAttribute('data-parent-access', 'blocked');
+  await iframe.evaluate(element => element.contentWindow?.postMessage('gitnote:print', '*'));
+  await expect(preview.locator('body')).toHaveAttribute('data-print-requested', 'yes');
   await expect(page.locator('body')).not.toHaveAttribute('data-gitnote-access', 'exposed');
 });
 
