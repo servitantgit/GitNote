@@ -240,3 +240,17 @@ test('mobile note header gives the title a full-width row above document actions
   expect(layout.actionsRight).toBeLessThanOrEqual(layout.headerRight + 1);
   await testInfo.attach('mobile-note-header', { body: await page.screenshot(), contentType: 'image/png' });
 });
+
+
+test('mobile attachment icon keeps an explicit accessible name and opens its manager', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto('/');
+  const title = page.getByLabel('Назва нотатки');
+  await expect(title).toBeVisible();
+
+  const attachments = page.getByRole('button', { name: 'Вкладені файли', exact: true });
+  await expect(attachments).toBeVisible();
+  await expect(attachments).toHaveAttribute('aria-label', 'Вкладені файли');
+  await attachments.click();
+  await expect(page.getByRole('dialog', { name: 'Вкладені файли' })).toBeVisible();
+});
