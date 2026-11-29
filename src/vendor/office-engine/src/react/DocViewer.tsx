@@ -32,6 +32,7 @@ import { COMMENT_KEYS, CommentsPanel } from './comments/CommentsPanel'
 import { formatBytes, StringsProvider, useStrings, type Locale, type StringsOverride } from './strings'
 import type { FontSource } from '../core/fonts'
 import { FontsContext, useHostFonts } from './common/fonts'
+import { createHtmlPreviewDocument } from './source/html-preview'
 
 export interface DocViewerProps {
   /**
@@ -157,6 +158,8 @@ export interface DocViewerProps {
    * out again when it arrives.
    */
   fonts?: readonly FontSource[]
+  /** Render HTML sources in an opaque-origin sandboxed iframe instead of the Office document conversion. */
+  htmlPreview?: boolean
 }
 
 const EXT: Record<string, string> = { docx: '.docx', xlsx: '.xlsx', pptx: '.pptx' }
@@ -258,6 +261,7 @@ function Viewer(props: DocViewerProps) {
   // ---- source (Markdown, HTML, SVG, diagrams): edited side by side with the document built from it ----
   // (a source file's code is the view itself)
   const hasSource = !!srcFormat && HAS_SOURCE.has(srcFormat) && !isCode
+  const sandboxedHtmlPreview = props.htmlPreview === true && srcFormat === 'html'
   const [codeOpen, setCodeOpen] = useState(false)
   const codeShown = codeOpen && hasSource
   // Markdown / HTML / SVG files are saved in their own format; Markdown and HTML are built again from an edited document
@@ -281,7 +285,7 @@ function Viewer(props: DocViewerProps) {
   }, [src, opened])
   // the source shown: the file's text, or (Markdown / HTML edited as a document) the text built from the document
   useEffect(() => {
-    if (!client || (!codeShown && !isCode)) return
+    if (!client || (!codeShown && !isCode && !sandboxedHtmlPreview)) return
     const stale = rebuilds && lastEdit.current === 'doc'
     if (code !== null && !stale) return
     let live = true
@@ -308,7 +312,7 @@ function Viewer(props: DocViewerProps) {
     return () => {
       live = false
     }
-  }, [client, codeShown, isCode, code, rebuilds, saveFormat])
+  }, [client, codeShown, isCode, code, rebuilds, saveFormat, sandboxedHtmlPreview])
   const [bodyRef, bodySize] = useSize<HTMLDivElement>()
   const mainRef = useRef<HTMLDivElement>(null)
   const stacked = bodySize.w > 0 && bodySize.w < 720
@@ -685,6 +689,21 @@ function Viewer(props: DocViewerProps) {
       <div className="de-center">{t.bar.noDocument}</div>
     )
   } else if (isPicture) body = <PictureView key={clientKey(client)} client={client} />
+  else if (sandboxedHtmlPreview)
+    body = code === null ? (
+      <div className="de-center"><div className="de-spinner" /></div>
+    ) : (
+      <iframe
+        key={clientKey(client)}
+        className="de-html-preview"
+        title={`${title || 'HTML'} preview`}
+        sandbox="allow-scripts allow-forms"
+        referrerPolicy="no-referrer"
+        srcDoc={createHtmlPreviewDocument(code)}
+        style={{ display: 'block', width: '100%', height: '100%', minWidth: 0, minHeight: 0, border: 0, background: '#fff' }}
+        data-testid="sandboxed-html-preview"
+      />
+    )
   else if (isCode)
     body =
       code === null || shownCode === null ? (

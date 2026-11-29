@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { createViewerController, DocViewer, useViewerState } from '../../../vendor/office-engine';
 import type { BinaryDocumentRecord } from '../../../core/domain/document-source';
-import { connectHtmlScrollSurfaces } from './html-scroll-sync';
 import { downloadDocument } from '../document-download';
 
 interface Props {
@@ -15,7 +14,6 @@ interface Props {
 }
 
 export function HtmlDocumentViewer({ document, editable = true, onSave, onDirtyChange, onError, printRequest, downloadRequest }: Props) {
-  const rootRef = useRef<HTMLDivElement | null>(null);
   const controller = useMemo(() => createViewerController(), []);
   const viewerState = useViewerState(controller);
   const savedBlob = useRef<Blob | null>(null);
@@ -33,39 +31,8 @@ export function HtmlDocumentViewer({ document, editable = true, onSave, onDirtyC
     }).catch(error => onErrorRef.current(error instanceof Error ? error : new Error(String(error))));
   }, [controller, downloadRequest, document.title, viewerState.loading, viewerState.kind]);
 
-  useEffect(() => {
-    const root = rootRef.current;
-    if (!root) return;
-
-    let detach: (() => void) | null = null;
-    let source: HTMLElement | null = null;
-    let preview: HTMLElement | null = null;
-
-    const connect = () => {
-      const nextSource = root.querySelector<HTMLElement>('.de-src-scroll');
-      const nextPreview = root.querySelector<HTMLElement>('.de-main .de-scroll');
-      if (nextSource === source && nextPreview === preview) return;
-
-      detach?.();
-      detach = null;
-      source = nextSource;
-      preview = nextPreview;
-      if (source && preview) detach = connectHtmlScrollSurfaces(source, preview);
-    };
-
-    connect();
-    const observer = new MutationObserver(connect);
-    observer.observe(root, { childList: true, subtree: true });
-
-    return () => {
-      observer.disconnect();
-      detach?.();
-    };
-  }, [document.id]);
-
   return (
     <div
-      ref={rootRef}
       className="html-document-viewer"
       data-testid="html-document-viewer"
       style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', overflow: 'hidden' }}
@@ -74,6 +41,7 @@ export function HtmlDocumentViewer({ document, editable = true, onSave, onDirtyC
         src={document.content}
         name={document.title}
         editable={editable}
+        htmlPreview
         allowSave
         allowDownload
         fileMenu={false}
