@@ -18,10 +18,19 @@ describe('rendered Markdown code highlighting', () => {
       '  }',
       '}',
       fence,
+      '',
+      fence + 'css',
+      '.card {',
+      '  color: red;',
+      '  display: grid;',
+      '}',
+      fence,
     ].join('\n'));
 
     expect(html).toContain('<code class="language-python">');
     expect(html).toContain('<code class="language-java">');
+    expect(html).toContain('<code class="language-css">');
+    expect(html).toContain('class="tok-propertyName"');
     expect(html).toContain('class="tok-keyword"');
     expect(html).toContain('class="tok-string"');
     expect(html).toContain('def');
