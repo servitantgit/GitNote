@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import {
+  canImportDocument,
+  getImportableDocumentExtensions,
+  resolveDocumentOpenTarget,
+} from './document-opening';
+
+describe('resolveDocumentOpenTarget', () => {
+  it.each([
+    ['notes.md', 'text/markdown', 'markdown', 'office', true, true, true],
+    ['report.docx', '', 'docx', 'office', true, true, true],
+    ['sheet.xlsx', '', 'xlsx', 'office', true, true, true],
+    ['slides.pptx', '', 'pptx', 'office', true, true, true],
+    ['page.html', 'text/html', 'html', 'html', true, true, true],
+    ['scan.pdf', 'application/pdf', 'pdf', 'pdf', true, false, true],
+    ['photo.png', 'image/png', 'image', 'image', true, false, false],
+    ['movie.mp4', 'video/mp4', 'video', 'unsupported', false, false, false],
+    ['bundle.zip', 'application/zip', 'archive', 'unsupported', false, false, false],
+    ['unknown.bin', 'application/octet-stream', 'unknown', 'unsupported', false, false, false],
+  ] as const)(
+    '%s resolves to the expected viewer and operation capabilities',
+    (fileName, mediaType, format, viewer, view, edit, print) => {
+      const target = resolveDocumentOpenTarget(fileName, mediaType);
+      expect(target.format.id).toBe(format);
+      expect(target.handler.viewer).toBe(viewer);
+      expect(target.handler.capabilities).toMatchObject({
+        view,
+        edit,
+        print,
+        export: true,
+      });
+    },
+  );
+
+  it('uses the detected format fallback when the filename has no known extension', () => {
+    expect(resolveDocumentOpenTarget('download', 'application/pdf').handler.viewer).toBe('pdf');
+  });
+});
+
+describe('document import capabilities', () => {
+  it('allows only explicitly supported import extensions', () => {
+    expect(canImportDocument('report.docx')).toBe(true);
+    expect(canImportDocument('note.md')).toBe(true);
+    expect(canImportDocument('page.html')).toBe(true);
+    expect(canImportDocument('page.htm')).toBe(false);
+    expect(canImportDocument('sheet.csv')).toBe(false);
+    expect(canImportDocument('movie.mp4')).toBe(false);
+    expect(canImportDocument('archive.zip')).toBe(false);
+  });
+
+  it('keeps the file-picker extension list aligned with import handlers', () => {
+    expect(getImportableDocumentExtensions()).toEqual([
+      'avif', 'bmp', 'docx', 'gif', 'html', 'ico', 'jpeg', 'jpg', 'md',
+      'pdf', 'png', 'pptx', 'svg', 'webp', 'xlsx',
+    ]);
+  });
+});

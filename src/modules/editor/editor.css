@@ -1,0 +1,147 @@
+.editor-frame{margin:0 clamp(16px,5vw,68px) 28px;border:1px solid var(--border);border-radius:10px;background:var(--panel);min-height:0;flex:1;display:flex;flex-direction:column;overflow:hidden}.editor-toolbar{height:46px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 14px;border-bottom:1px solid var(--border)}.mode-switch{display:flex;gap:3px}.mode-switch button{border:0;background:transparent;color:var(--muted);font-size:12px;padding:7px 10px;border-radius:6px;cursor:pointer}.mode-switch button.active{background:var(--selected);color:var(--text);font-weight:600}.mode-switch button:focus-visible,.format-toolbar button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.editor-language{font-size:9px;letter-spacing:.1em;color:var(--muted)}.format-toolbar{min-height:39px;flex:none;display:flex;align-items:center;gap:2px;padding:3px 9px;border-bottom:1px solid var(--border);overflow-x:auto;scrollbar-width:thin}.format-toolbar button{width:30px;height:29px;flex:none;display:grid;place-items:center;border:0;border-radius:5px;background:transparent;color:var(--muted);cursor:pointer}.format-toolbar button:hover{background:var(--hover);color:var(--text)}.toolbar-separator{height:19px;width:1px;flex:none;background:var(--border);margin:0 5px}.source-editor{flex:1;min-height:180px;overflow:auto}.source-editor-hidden{display:none}.gitnotes-codemirror,.source-editor .cm-editor{height:100%;font-size:var(--editor-font-size,13px)}.source-editor .cm-scroller{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;line-height:1.7}.source-editor .cm-gutters{background:var(--panel);border:0;color:#9aa1ac}.source-editor .cm-activeLine{background:rgba(116,125,137,.08)}.markdown-preview{flex:1;min-height:0;overflow:auto;padding:28px clamp(22px,5vw,64px);line-height:1.7;font-size:14px;color:var(--text)}.markdown-preview[hidden]{display:none}.markdown-preview h1,.markdown-preview h2,.markdown-preview h3{line-height:1.3;letter-spacing:-.02em}.markdown-preview img{max-width:100%;height:auto}.markdown-preview a{color:var(--accent);text-decoration:underline;text-underline-offset:2px}.markdown-preview table{border-collapse:collapse;display:block;max-width:100%;overflow:auto}.markdown-preview th,.markdown-preview td{border:1px solid var(--border);padding:6px 9px;text-align:left}.markdown-preview code{background:var(--hover);padding:2px 5px;border-radius:4px}.markdown-preview pre{background:var(--hover);padding:14px;border-radius:8px;overflow:auto}.markdown-preview pre code{padding:0;background:transparent}.markdown-preview blockquote{border-left:3px solid var(--border);margin-left:0;padding-left:14px;color:var(--muted)}.editor-status{height:30px;flex:none;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;padding:0 13px;color:var(--muted);font-size:10px}.gn-heading{display:inline-block;font-weight:700;line-height:1.35;letter-spacing:-.025em}.gn-heading-1{font-size:1.85em}.gn-heading-2{font-size:1.55em}.gn-heading-3{font-size:1.3em}.gn-heading-4{font-size:1.15em}.gn-heading-5{font-size:1.05em}.gn-heading-6{font-size:1em}.gn-strong{font-weight:750}.gn-emphasis{font-style:italic}.gn-strike{text-decoration:line-through;color:var(--muted)}.gn-inline-code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;background:rgba(116,125,137,.12);border-radius:4px;padding:1px 4px}.gn-link{color:var(--accent);text-decoration:underline;text-underline-offset:2px}.gn-blockquote{color:var(--muted);font-style:italic}.gn-list-line{color:var(--text)}@media(max-width:700px){.editor-frame{margin:0 10px 10px}.editor-toolbar{padding:0 7px}.mode-switch button{padding:7px 8px;font-size:11px}.format-toolbar{padding-left:5px;padding-right:5px}.format-toolbar button{width:28px}.markdown-preview{padding:20px}.source-editor .cm-editor{font-size:min(var(--editor-font-size,13px),12px)}.editor-status{font-size:9px;gap:8px}.editor-status span:last-child{white-space:nowrap}}
+.source-editor .gn-code-block{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;background:rgba(116,125,137,.12);border-radius:3px;white-space:pre;}
+
+.source-editor .cm-selectionBackground{background:rgba(49,95,155,.22)!important;}
+.source-editor .cm-focused .cm-selectionBackground,.source-editor .cm-editor.cm-focused>.cm-scroller>.cm-selectionLayer .cm-selectionBackground{background:rgba(49,95,155,.38)!important;}
+.source-editor .cm-content ::selection{background:rgba(49,95,155,.24);}
+
+.editor-toolbar-actions{display:flex;align-items:center;gap:12px}.minimap-toggle,.backlinks-toggle,.search-toggle{width:30px;height:29px;display:grid;place-items:center;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);cursor:pointer}.minimap-toggle:hover,.backlinks-toggle:hover,.search-toggle:hover{background:var(--hover);color:var(--text)}.minimap-toggle.active,.backlinks-toggle.active{background:var(--selected);color:var(--accent);border-color:var(--border)}.editor-main{min-width:0;min-height:0;flex:1;display:flex;overflow:hidden}.editor-main>.source-editor,.editor-main>.markdown-preview{min-width:0;flex:1}.editor-minimap{width:96px;flex:0 0 96px;min-height:0;height:100%;overflow:hidden;border-left:1px solid var(--border);background:var(--panel);position:relative;cursor:crosshair;touch-action:none;user-select:none}.editor-minimap canvas{display:block;width:96px;height:100%;vertical-align:top}
+@media(max-width:700px){.minimap-toggle,.editor-minimap{display:none}}
+
+/* Live keeps editable Source and rendered Preview in equal grid tracks. */
+.editor-main.live-mode{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;}
+.editor-main.live-mode>.source-editor,.editor-main.live-mode>.markdown-preview{box-sizing:border-box;flex:none;width:auto;min-width:0;min-height:0;}
+.editor-main.live-mode>.source-editor{display:flex;border-right:1px solid var(--border);}
+.editor-main.live-mode>.markdown-preview{border-left:0;}
+@media(max-width:700px){.editor-main.live-mode{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr)}.editor-main.live-mode>.source-editor,.editor-main.live-mode>.markdown-preview{width:auto;min-height:0;border-right:0;border-left:0}.editor-main.live-mode>.source-editor{border-bottom:1px solid var(--border)}}
+
+/* Outline is a separate navigation surface; scrolling remains owned by the coordinator. */
+.outline-toggle{width:30px;height:29px;display:grid;place-items:center;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);cursor:pointer}
+.outline-toggle:hover{background:var(--hover);color:var(--text)}
+.outline-toggle.active{background:var(--selected);color:var(--accent);border-color:var(--border)}
+.editor-outline{width:220px;min-width:0;flex:0 0 220px;min-height:0;overflow:auto;border-left:1px solid var(--border);background:var(--panel);padding:10px 8px;box-sizing:border-box}
+.editor-outline-heading{display:flex;align-items:center;gap:7px;padding:3px 7px 10px;color:var(--muted);font-size:11px;font-weight:650;letter-spacing:.04em;text-transform:uppercase}
+.editor-outline ol{list-style:none;margin:0;padding:0}
+.editor-outline li{margin:1px 0}
+.editor-outline button{display:block;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;border:0;border-radius:5px;background:transparent;color:var(--muted);font:inherit;font-size:12px;padding:5px 7px;cursor:pointer}
+.editor-outline button.level-1{padding-left:7px}
+.editor-outline button.level-2{padding-left:19px}
+.editor-outline button.level-3{padding-left:31px}
+.editor-outline button.level-4{padding-left:43px}
+.editor-outline button.level-5{padding-left:55px}
+.editor-outline button.level-6{padding-left:67px}
+.editor-outline button:hover{background:var(--hover);color:var(--text)}
+.editor-outline button.active{background:var(--selected);color:var(--accent);font-weight:600}
+.editor-outline-empty{margin:4px 7px;color:var(--muted);font-size:12px}
+@media(min-width:701px){.editor-main.live-mode{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto auto auto}}
+.editor-backlinks{width:220px;min-width:0;flex:0 0 220px;min-height:0;overflow:auto;border-left:1px solid var(--border);background:var(--panel);padding:10px 8px;box-sizing:border-box}
+.editor-backlinks-heading{display:flex;align-items:center;gap:7px;padding:3px 7px 10px;color:var(--muted);font-size:11px;font-weight:650;letter-spacing:.04em;text-transform:uppercase}
+.editor-backlinks ul{list-style:none;margin:0;padding:0}
+.editor-backlinks li{margin:1px 0}
+.editor-backlinks button{display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;overflow:hidden;text-align:left;border:0;border-radius:5px;background:transparent;color:var(--text);font:inherit;padding:6px 7px;cursor:pointer}
+.editor-backlinks button:hover{background:var(--hover)}
+.editor-backlinks button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.editor-backlinks button small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:10px}
+.editor-backlinks-empty{margin:4px 7px;color:var(--muted);font-size:12px}
+@media(max-width:700px){.outline-toggle,.editor-outline,.backlinks-toggle,.editor-backlinks{display:none}}
+
+
+/* Shared Lezer token classes for rendered Markdown code fences. */
+.markdown-preview pre code .tok-keyword,.markdown-preview pre code .tok-atom,.markdown-preview pre code .tok-bool,.markdown-preview pre code .tok-null{color:#c678dd;font-weight:600}
+.markdown-preview pre code .tok-string,.markdown-preview pre code .tok-special{color:#98c379}
+.markdown-preview pre code .tok-number,.markdown-preview pre code .tok-literal{color:#d19a66}
+.markdown-preview pre code .tok-comment{color:#7f8794;font-style:italic}
+.markdown-preview pre code .tok-typeName,.markdown-preview pre code .tok-className,.markdown-preview pre code .tok-namespace{color:#e5c07b}
+.markdown-preview pre code .tok-variableName,.markdown-preview pre code .tok-propertyName,.markdown-preview pre code .tok-definition{color:#61afef}
+.markdown-preview pre code .tok-operator,.markdown-preview pre code .tok-punctuation{color:var(--text)}
+.markdown-preview pre code .tok-invalid{color:#e06c75;text-decoration:underline wavy}
+
+.source-editor .cm-search-match{background:color-mix(in srgb,var(--accent) 22%,transparent);border-radius:2px}
+.source-editor .cm-search-match-current{background:color-mix(in srgb,var(--accent) 42%,transparent);outline:1px solid color-mix(in srgb,var(--accent) 72%,transparent);border-radius:2px}
+
+/* Keep CodeMirror and both Live panes aligned with the selected application theme. */
+.source-editor .cm-editor,.source-editor .cm-scroller{background:var(--panel);color:var(--text)}
+.markdown-preview{background:var(--panel)}
+
+/* Keep the CodeMirror completion menu readable in all application themes. */
+.source-editor .cm-tooltip-autocomplete{background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:7px;box-shadow:0 6px 22px rgba(0,0,0,.18);overflow:hidden}
+.source-editor .cm-tooltip-autocomplete ul li{padding:4px 8px}
+.source-editor .cm-tooltip-autocomplete ul li[aria-selected]{background:var(--selected);color:var(--text)}
+.source-editor .cm-tooltip-autocomplete .cm-completionLabel{color:var(--text)}
+.source-editor .cm-tooltip-autocomplete .cm-completionDetail{color:var(--muted);font-size:11px;margin-left:10px}
+
+/* Task-list checkboxes in rendered Markdown remain interactive and update source. */
+.markdown-preview li.task-list-item{list-style:none}
+.markdown-preview input[type="checkbox"][data-task-index]{margin:0 7px 0 0;vertical-align:middle;accent-color:var(--accent);cursor:pointer}
+
+
+/* Markdown image controls are attached to the rendered image, not its stored Blob. */
+.markdown-image-wrap{position:relative;display:inline-block;max-width:100%;vertical-align:middle}
+.markdown-image-wrap>img{display:block;max-width:100%;height:auto}
+.markdown-image-resize-handle{position:absolute;right:2px;bottom:2px;width:13px;height:13px;border:1px solid var(--accent);border-radius:3px;background:var(--panel);box-shadow:0 1px 4px rgba(0,0,0,.25);cursor:nwse-resize;opacity:0;touch-action:none;z-index:1}
+.markdown-image-wrap:hover .markdown-image-resize-handle,.markdown-image-wrap.resizing .markdown-image-resize-handle{opacity:1}
+.markdown-image-size-badge{display:none;position:absolute;right:18px;bottom:2px;padding:2px 5px;border-radius:4px;background:var(--panel);color:var(--text);font-size:10px;line-height:1.4;box-shadow:0 1px 4px rgba(0,0,0,.2);pointer-events:none}
+.markdown-image-wrap.resizing .markdown-image-size-badge{display:block}
+.markdown-image-context-menu{position:fixed;z-index:10000;min-width:190px;padding:5px;border:1px solid var(--border);border-radius:8px;background:var(--panel);box-shadow:0 8px 24px rgba(0,0,0,.22);display:flex;flex-direction:column;gap:2px}
+.markdown-image-context-menu button{border:0;border-radius:5px;background:transparent;color:var(--text);font:inherit;font-size:12px;text-align:left;padding:8px 10px;cursor:pointer}
+.markdown-image-context-menu button:hover{background:var(--hover)}
+.markdown-image-context-menu button.danger{color:var(--danger,var(--text))}
+.markdown-image-context-menu button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+
+.markdown-image-blocked{display:inline-block;padding:6px 9px;border:1px dashed var(--border);border-radius:5px;color:var(--muted);font-size:12px}
+
+
+/* Match the shared workspace surface without changing editor behavior or scroll ownership. */
+.editor-frame {
+  margin: 0 clamp(16px, 3.5vw, 48px) 24px;
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: var(--panel-shadow);
+}
+.editor-toolbar {
+  height: 49px;
+  padding: 0 15px;
+}
+.mode-switch { gap: 4px; }
+.mode-switch button {
+  padding: 7px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.mode-switch button.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.format-toolbar {
+  min-height: 43px;
+  gap: 4px;
+  padding: 5px 13px;
+}
+.format-toolbar button {
+  width: 31px;
+  height: 31px;
+  border-radius: 7px;
+}
+.format-toolbar button:hover { color: var(--accent); }
+.editor-main { background: var(--panel); }
+.markdown-preview {
+  padding: clamp(22px, 3.5vw, 48px);
+  line-height: 1.75;
+  font-size: 14px;
+}
+.editor-status {
+  height: 34px;
+  padding: 0 15px;
+  font-size: 10.5px;
+}
+@media (max-width: 700px) {
+  .editor-frame {
+    margin: 0 10px 10px;
+    border-radius: 11px;
+  }
+  .editor-toolbar { height: 45px; padding: 0 8px; }
+  .mode-switch button { padding: 7px 9px; }
+  .format-toolbar { min-height: 40px; padding: 4px 6px; gap: 2px; }
+  .format-toolbar button { width: 29px; height: 29px; }
+  .markdown-preview { padding: 20px 17px; }
+}

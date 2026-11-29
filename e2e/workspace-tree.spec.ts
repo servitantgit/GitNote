@@ -1,0 +1,110 @@
+import { expect, test } from '@playwright/test';
+
+test('renames, moves by drag and drop, and recursively deletes workspace tree entries', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+
+  await page.getByLabel('Створити папку').click();
+  const createFolderDialog = page.getByRole('dialog', { name: 'Створити папку' });
+  await createFolderDialog.getByLabel('Назва папки').fill('Tree A');
+  await createFolderDialog.getByRole('button', { name: 'Створити' }).click();
+  const treeA = page.getByRole('button', { name: 'Tree A', exact: true });
+  await expect(treeA).toBeVisible();
+  const treeAEntry = page.locator('.file-tree-entry').filter({ has: treeA });
+  await expect(treeAEntry.locator('.file-tree-more')).toHaveCSS('opacity', '1');
+
+  await page.getByLabel('Створити папку').click();
+  const createSecondFolderDialog = page.getByRole('dialog', { name: 'Створити папку' });
+  await createSecondFolderDialog.getByLabel('Назва папки').fill('Tree B');
+  await createSecondFolderDialog.getByRole('button', { name: 'Створити' }).click();
+  const treeB = page.getByRole('button', { name: 'Tree B', exact: true });
+  await expect(treeB).toBeVisible();
+
+  await treeA.click();
+  await page.getByLabel('Файл для імпорту').setInputFiles({
+    name: 'sample.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf5sAAAAASUVORK5CYII=', 'base64'),
+  });
+  const sample = page.getByRole('button', { name: 'sample.png', exact: true });
+  await expect(sample).toBeVisible();
+  const sampleEntry = page.locator('.file-tree-entry').filter({ has: sample });
+  await expect(sampleEntry.locator('.file-tree-more')).toHaveCSS('opacity', '1');
+
+  await sampleEntry.locator('.file-tree-more').click();
+  const sampleMenu = page.getByRole('menu', { name: 'Дії для sample.png' });
+  await expect(sampleMenu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sampleMenu).toHaveCount(0);
+
+  await sampleEntry.locator('.file-tree-more').click();
+  await page.locator('.document-tabs').click();
+  await expect(sampleMenu).toHaveCount(0);
+
+  await sampleEntry.locator('.file-tree-more').click();
+  await page.getByRole('menuitem', { name: 'Перейменувати' }).click();
+  const renameDialog = page.getByRole('dialog', { name: 'Перейменувати елемент' });
+  await renameDialog.getByLabel('Нова назва').fill('renamed.png');
+  await renameDialog.getByRole('button', { name: 'Зберегти' }).click();
+  const renamed = page.getByRole('button', { name: 'renamed.png', exact: true });
+  await expect(renamed).toBeVisible();
+
+  await page.locator('.file-tree-entry').filter({ has: page.getByRole('button', { name: 'renamed.png', exact: true }) }).locator('.file-tree-more').click();
+  await page.getByLabel('Перемістити renamed.png до папки').selectOption('Tree B');
+  await page.getByRole('button', { name: 'Перемістити', exact: true }).click();
+  await treeB.click();
+  const moved = page.getByRole('button', { name: 'renamed.png', exact: true });
+  await expect(moved).toBeVisible();
+
+  await moved.dragTo(treeA);
+  await expect.poll(async () => page.evaluate(async () => {
+    const request = indexedDB.open('gitnote-local');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const nodes = await new Promise<Array<{ path: string }>>((resolve, reject) => {
+      const transaction = db.transaction('fileNodes', 'readonly');
+      const get = transaction.objectStore('fileNodes').getAll();
+      get.onsuccess = () => resolve(get.result);
+      get.onerror = () => reject(get.error);
+    });
+    db.close();
+    return nodes.some(node => node.path === 'Tree A/renamed.png');
+  })).toBe(true);
+
+  await treeA.locator('..').locator('.file-tree-more').click();
+  await page.getByRole('menuitem', { name: 'Видалити' }).click();
+  const deleteDialog = page.getByRole('dialog', { name: 'Видалити папку та весь її вміст?' });
+  await expect(deleteDialog).toBeVisible();
+  await deleteDialog.getByRole('button', { name: 'Скасувати' }).click();
+  await expect(treeA).toBeVisible();
+
+  await treeA.locator('..').locator('.file-tree-more').click();
+  await page.getByRole('menuitem', { name: 'Видалити' }).click();
+  const confirmDeleteDialog = page.getByRole('dialog', { name: 'Видалити папку та весь її вміст?' });
+  await confirmDeleteDialog.getByRole('button', { name: 'Видалити' }).click();
+  await expect(treeA).toHaveCount(0);
+
+  const remaining = await page.evaluate(async () => {
+    const request = indexedDB.open('gitnote-local');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const transaction = db.transaction(['fileNodes', 'binaryDocuments'], 'readonly');
+    const nodesRequest = transaction.objectStore('fileNodes').getAll();
+    const binariesRequest = transaction.objectStore('binaryDocuments').getAll();
+    const result = await new Promise<{ paths: string[]; binaryCount: number }>((resolve, reject) => {
+      transaction.oncomplete = () => resolve({
+        paths: nodesRequest.result.map((node: { path: string }) => node.path),
+        binaryCount: binariesRequest.result.length,
+      });
+      transaction.onerror = () => reject(transaction.error);
+    });
+    db.close();
+    return result;
+  });
+  expect(remaining.paths.some(path => path === 'Tree A' || path.startsWith('Tree A/'))).toBe(false);
+  expect(remaining.binaryCount).toBe(0);
+});
