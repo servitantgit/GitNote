@@ -1,5 +1,40 @@
 import { expect, test } from '@playwright/test';
 
+test('workspace chrome has a clear visual hierarchy on desktop', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+
+  const chrome = await page.evaluate(() => {
+    const activeTab = document.querySelector<HTMLElement>('.document-tab.active')!;
+    const tabs = document.querySelector<HTMLElement>('.document-tabs')!;
+    const noteHeader = document.querySelector<HTMLElement>('.document-header:not(.binary-document-header)')!;
+    const repository = document.querySelector<HTMLElement>('.repo-indicator')!;
+    const accentProbe = document.createElement('span');
+    accentProbe.style.color = 'var(--accent)';
+    document.body.appendChild(accentProbe);
+    const accentColor = getComputedStyle(accentProbe).color;
+    accentProbe.remove();
+    return {
+      tabAccentWidth: getComputedStyle(activeTab).borderTopWidth,
+      tabAccentColor: getComputedStyle(activeTab).borderTopColor,
+      accentColor,
+      tabStripBackground: getComputedStyle(tabs).backgroundColor,
+      noteHeaderBackground: getComputedStyle(noteHeader).backgroundColor,
+      repositoryBackground: getComputedStyle(repository).backgroundColor,
+    };
+  });
+
+  expect(chrome.tabAccentWidth).toBe('2px');
+  expect(chrome.tabAccentColor).toBe(chrome.accentColor);
+  expect(chrome.tabStripBackground).not.toBe(chrome.noteHeaderBackground);
+  expect(chrome.repositoryBackground).not.toBe(chrome.tabStripBackground);
+  await testInfo.attach('workspace-chrome-desktop', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  });
+});
+
 test('desktop workspace presents a clear file navigation and document surface', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');

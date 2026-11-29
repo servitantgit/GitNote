@@ -507,3 +507,75 @@ html[data-theme="black"] .html-document-viewer .de-root {
     justify-content: flex-end;
   }
 }
+
+
+/* Clearer workspace hierarchy: navigation rail, document tabs and note identity. */
+.topbar .repo-indicator {
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--border));
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.topbar .repo-indicator svg { color: var(--accent); }
+
+.sidebar-heading.workspace-tree-heading {
+  margin-bottom: 8px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.sidebar-tree-actions .icon-button {
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+}
+.sidebar-tree-actions .icon-button:hover {
+  background: var(--accent-soft);
+}
+
+.document-tabs {
+  min-height: 48px;
+  gap: 5px;
+  padding-top: 8px;
+  background: var(--sidebar-surface);
+}
+.document-tab {
+  min-height: 39px;
+  border-top: 2px solid transparent;
+  border-radius: 8px 8px 0 0;
+  background: color-mix(in srgb, var(--surface) 58%, transparent);
+}
+.document-tab.active {
+  border-top-color: var(--accent);
+  border-bottom-color: var(--panel);
+  background: var(--panel);
+  box-shadow: 0 -1px 0 color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.document-tab.active > button:first-child { font-weight: 650; }
+.document-tab:not(.active):hover {
+  background: color-mix(in srgb, var(--panel) 68%, transparent);
+}
+
+.document-header:not(.binary-document-header) {
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.document-header:not(.binary-document-header) .breadcrumb {
+  color: var(--muted);
+}
+.document-header:not(.binary-document-header) .document-title-input {
+  border-radius: 8px;
+}
+.document-header:not(.binary-document-header) .document-title-input:focus {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+@media (max-width: 700px) {
+  .sidebar-heading.workspace-tree-heading { margin-bottom: 6px; }
+  .document-tabs {
+    min-height: 44px;
+    padding-top: 6px;
+  }
+  .document-tab { min-height: 36px; }
+  .document-header:not(.binary-document-header) {
+    padding-top: 15px;
+    padding-bottom: 13px;
+  }
+}

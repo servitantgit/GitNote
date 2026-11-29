@@ -3,6 +3,7 @@
 All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
+- Clarify workspace hierarchy with a tinted repository indicator, a separate document-tab strip, an accent marker for the active tab and a distinct note header; preserve compact mobile layout and cover the desktop appearance with a screenshot-backed Chromium test.
 - Keep the active document tab visible when switching or opening documents in an overflowing tab strip; cover the narrow mobile layout in Chromium.
 - Fix Office toolbar button contrast in dark and Black themes by mapping foreground and active-control tokens to workspace colors; cover Word, Excel and PowerPoint in Chromium.
 - Close the mobile navigation drawer after opening a file, while keeping it open for folder navigation and preserving the desktop sidebar; cover note, binary-file and desktop behavior in Chromium.
