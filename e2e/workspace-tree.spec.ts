@@ -6,7 +6,13 @@ test('renames, moves by drag and drop, and recursively deletes workspace tree en
 
   await page.getByLabel('Створити папку').click();
   const createFolderDialog = page.getByRole('dialog', { name: 'Створити папку' });
-  await createFolderDialog.getByLabel('Назва папки').fill('Tree A');
+  const folderNameInput = createFolderDialog.getByLabel('Назва папки');
+  await expect(folderNameInput).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(createFolderDialog.getByRole('button', { name: 'Створити' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(folderNameInput).toBeFocused();
+  await folderNameInput.fill('Tree A');
   await createFolderDialog.getByRole('button', { name: 'Створити' }).click();
   const treeA = page.getByRole('button', { name: 'Tree A', exact: true });
   await expect(treeA).toBeVisible();

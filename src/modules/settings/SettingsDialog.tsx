@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type MouseEvent } from 'react';
 import { Settings, X } from 'lucide-react';
+import { useModalDialog } from '../../shared/ui/use-modal-dialog';
 import type { AppPreferences } from './preferences';
 import './settings.css';
 
@@ -10,6 +11,8 @@ interface Props {
 }
 
 export function SettingsDialog({ preferences, onChange, onClose }: Props) {
+  const dialogRef = useModalDialog<HTMLElement>();
+
   function update<K extends keyof AppPreferences>(key: K, value: AppPreferences[K]) {
     onChange({ ...preferences, [key]: value });
   }
@@ -28,7 +31,7 @@ export function SettingsDialog({ preferences, onChange, onClose }: Props) {
 
   return (
     <div className="settings-backdrop" onMouseDown={closeOnBackdrop} onKeyDown={handleKeyDown}>
-      <section className="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <section ref={dialogRef} className="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabIndex={-1}>
         <header className="settings-header">
           <div><Settings size={18} /><h2 id="settings-title">Налаштування</h2></div>
           <button type="button" className="icon-button" aria-label="Закрити налаштування" onClick={onClose}><X size={18} /></button>

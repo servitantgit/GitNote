@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type MouseEvent, type KeyboardEvent } from 'react';
 import { AlertTriangle, FilePlus2, Pencil, Trash2, X } from 'lucide-react';
+import { useModalDialog } from '../../shared/ui/use-modal-dialog';
 import './workspace-action-dialog.css';
 
 type PromptRequest = {
@@ -31,6 +32,7 @@ interface Props {
 }
 
 export function WorkspaceActionDialog({ request, onResolve }: Props) {
+  const dialogRef = useModalDialog<HTMLElement>();
   const [value, setValue] = useState(request.type === 'prompt' ? request.initialValue : '');
   const closeOnBackdrop = (event: MouseEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget) onResolve(request.type === 'prompt' ? null : false);
@@ -48,7 +50,7 @@ export function WorkspaceActionDialog({ request, onResolve }: Props) {
 
   return (
     <div className="workspace-action-backdrop" onMouseDown={closeOnBackdrop} onKeyDown={handleKeyDown}>
-      <section className="workspace-action-dialog" role="dialog" aria-modal="true" aria-labelledby="workspace-action-title">
+      <section ref={dialogRef} className="workspace-action-dialog" role="dialog" aria-modal="true" aria-labelledby="workspace-action-title" tabIndex={-1}>
         <header className="workspace-action-header">
           <div className={request.type === 'confirm' && request.danger ? 'danger' : ''}>
             <Icon size={18} />

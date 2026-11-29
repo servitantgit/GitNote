@@ -9,6 +9,22 @@ test.beforeEach(async ({ page }) => {
   }).toBe('ready');
 });
 
+test('traps keyboard focus inside Settings and restores focus to its opener', async ({ page }) => {
+  const trigger = page.getByRole('button', { name: 'Налаштування' });
+  await trigger.click();
+  const dialog = page.getByRole('dialog', { name: 'Налаштування' });
+  const close = dialog.getByRole('button', { name: 'Закрити налаштування' });
+
+  await expect(close).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(dialog.getByLabel('Запам’ятовувати стан бічної панелі')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(close).toBeFocused();
+
+  await close.click();
+  await expect(trigger).toBeFocused();
+});
+
 test('persists appearance and editor preferences across reload', async ({ page }) => {
   await page.getByRole('button', { name: 'Налаштування' }).click();
   const dialog = page.getByRole('dialog', { name: 'Налаштування' });

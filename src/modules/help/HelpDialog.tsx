@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type MouseEvent } from 'react';
 import { BookOpen, Keyboard, X } from 'lucide-react';
+import { useModalDialog } from '../../shared/ui/use-modal-dialog';
 import './help.css';
 
 interface Props {
@@ -7,6 +8,7 @@ interface Props {
 }
 
 export function HelpDialog({ onClose }: Props) {
+  const dialogRef = useModalDialog<HTMLElement>();
   const closeOnBackdrop = (event: MouseEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget) onClose();
   };
@@ -17,7 +19,7 @@ export function HelpDialog({ onClose }: Props) {
 
   return (
     <div className="help-backdrop" onMouseDown={closeOnBackdrop} onKeyDown={handleKeyDown}>
-      <section className="help-dialog" role="dialog" aria-modal="true" aria-labelledby="help-title">
+      <section ref={dialogRef} className="help-dialog" role="dialog" aria-modal="true" aria-labelledby="help-title" tabIndex={-1}>
         <header className="help-header">
           <div><BookOpen size={18} /><h2 id="help-title">Довідка GitNotes</h2></div>
           <button type="button" className="icon-button" aria-label="Закрити довідку" onClick={onClose} autoFocus><X size={18} /></button>

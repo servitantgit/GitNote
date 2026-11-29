@@ -19,9 +19,13 @@ test('opens the in-app help from the top bar and closes it with Escape', async (
   await expect(dialog.getByRole('heading', { name: 'Режими Markdown' })).toBeVisible();
   await expect(dialog.getByText('Пошук і заміна в поточній нотатці.')).toBeVisible();
   await expect(dialog.getByText('Підключення GitHub і віддалена синхронізація ще не доступні.')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Закрити довідку' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByRole('button', { name: 'Закрити довідку' })).toBeFocused();
 
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
+  await expect(helpButton).toBeFocused();
 });
 
 test('keeps the help dialog within a narrow mobile viewport', async ({ page }) => {
