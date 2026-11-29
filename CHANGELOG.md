@@ -3,6 +3,7 @@
 All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
+- Give file-tree action buttons item-specific accessible names so assistive technology can distinguish actions for different files and folders; cover folder and file labels in Chromium.
 - Give the icon-only mobile attachment-manager control an explicit accessible name and cover opening the manager at 320px in Chromium.
 - Keep the mobile Markdown note title on a full-width row above its document actions, with a 320px Chromium layout regression check.
 - Add a mobile navigation backdrop that keeps the open drawer modal to the document surface and closes it on outside tap; verify drawer layering and dismissal in Chromium.

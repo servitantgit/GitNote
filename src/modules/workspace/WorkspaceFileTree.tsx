@@ -97,7 +97,7 @@ export function WorkspaceFileTree({
         <button
           type="button"
           className="file-tree-more"
-          aria-label="Меню дій"
+          aria-label={`Дії: ${node.name}`}
           title={`Дії: ${node.name}`}
           aria-haspopup="menu"
           aria-expanded={menuOpen}

@@ -21,6 +21,7 @@ test('renames, moves by drag and drop, and recursively deletes workspace tree en
   const treeA = page.getByRole('button', { name: 'Tree A', exact: true });
   await expect(treeA).toBeVisible();
   const treeAEntry = page.locator('.file-tree-entry').filter({ has: treeA });
+  await expect(treeAEntry.locator('.file-tree-more')).toHaveAttribute('aria-label', 'Дії: Tree A');
   await expect(treeAEntry.locator('.file-tree-more')).toHaveCSS('opacity', '1');
 
   await page.getByLabel('Створити папку').click();
