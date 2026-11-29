@@ -160,3 +160,53 @@ test('empty workspace offers a direct path to create a note', async ({ page }, t
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Без назви');
   await expect(page.getByRole('tab', { name: /Без назви/ })).toHaveAttribute('aria-selected', 'true');
 });
+
+
+test('narrow mobile top bar stays compact and document tabs scroll independently', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto('/');
+  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+
+  const sidebar = page.locator('.sidebar');
+  for (let index = 0; index < 4; index += 1) {
+    await sidebar.getByRole('button', { name: 'Створити' }).click();
+    await page.getByRole('menuitem', { name: 'Створити нотатку' }).click();
+    await expect(page.getByLabel('Назва нотатки')).toHaveValue('Без назви');
+  }
+
+  const layout = await page.evaluate(() => {
+    const topbar = document.querySelector('.topbar')!;
+    const tabs = document.querySelector('.document-tabs')!;
+    const viewportWidth = document.documentElement.clientWidth;
+    const topbarRect = topbar.getBoundingClientRect();
+    const controls = Array.from(topbar.querySelectorAll('.mobile-toggle, .brand-mark, .brand-name, .repo-indicator, .top-actions'));
+    return {
+      viewportWidth,
+      pageWidth: document.documentElement.scrollWidth,
+      topbarWidth: topbar.scrollWidth,
+      topbarClientWidth: topbar.clientWidth,
+      controlsInsideTopbar: controls.every(control => {
+        const rect = control.getBoundingClientRect();
+        return rect.left >= topbarRect.left && rect.right <= topbarRect.right + 1;
+      }),
+      tabsClientWidth: tabs.clientWidth,
+      tabsScrollWidth: tabs.scrollWidth,
+    };
+  });
+
+  expect(layout.pageWidth).toBeLessThanOrEqual(layout.viewportWidth);
+  expect(layout.topbarWidth).toBeLessThanOrEqual(layout.topbarClientWidth);
+  expect(layout.controlsInsideTopbar).toBe(true);
+  expect(layout.tabsScrollWidth).toBeGreaterThan(layout.tabsClientWidth);
+
+  const scrollOffset = await page.locator('.document-tabs').evaluate(element => {
+    element.scrollLeft = element.scrollWidth;
+    return element.scrollLeft;
+  });
+  expect(scrollOffset).toBeGreaterThan(0);
+
+  await testInfo.attach('mobile-narrow-workspace', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  });
+});

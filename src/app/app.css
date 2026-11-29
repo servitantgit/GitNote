@@ -421,3 +421,49 @@ html[data-theme="black"] .html-document-viewer .de-root {
 .empty-workspace-create:hover:not(:disabled) { filter: brightness(1.08); }
 .empty-workspace-create:active:not(:disabled) { transform: translateY(1px); }
 .empty-workspace-create:disabled { opacity: .5; cursor: not-allowed; }
+
+
+/* Keep the compact top bar usable on narrow phones and let tabs scroll inside their own strip. */
+@media (max-width: 700px) {
+  .mobile-toggle,
+  .brand-mark,
+  .brand-name,
+  .top-actions {
+    flex-shrink: 0;
+  }
+  .top-actions {
+    flex: none;
+  }
+  .repo-indicator {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-left: 5px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .repo-indicator span {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .document-tabs {
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+  .document-tab {
+    flex: 0 0 auto;
+  }
+}
+@media (max-width: 360px) {
+  .repo-indicator {
+    flex: 0 0 20px;
+    justify-content: center;
+    gap: 0;
+    margin-left: 0;
+  }
+  .repo-indicator span {
+    display: none;
+  }
+}
