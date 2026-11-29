@@ -63,7 +63,7 @@ test('Preview uses a readable text measure without changing Live layout', async 
 
   expect(readingLayout.paragraphWidth).toBeLessThan(readingLayout.contentWidth);
   expect(readingLayout.paragraphCenterOffset).toBeLessThan(1);
-  expect(readingLayout.tableMaxWidth).toBe('none');
+  expect(readingLayout.tableMaxWidth).toBe('100%');
   expect(readingLayout.codeMaxWidth).toBe('none');
 
   await page.getByRole('tab', { name: 'Live' }).click();
