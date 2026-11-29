@@ -1,0 +1,136 @@
+import { ArrowRight, BookOpen, FileText, GitBranch, Github, HardDrive, LockKeyhole, ShieldCheck } from 'lucide-react';
+import './landing-page.css';
+
+interface LandingPageProps {
+  githubAuthorized: boolean;
+}
+
+export function LandingPage({ githubAuthorized }: LandingPageProps) {
+  const primaryHref = githubAuthorized ? '/app' : '/auth/login';
+
+  return (
+    <main className="landing-page">
+      <header className="landing-header">
+        <a className="landing-brand" href="/" aria-label="GitNotes, головна">
+          <span className="landing-brand-mark">G</span>
+          <span>GitNotes</span>
+        </a>
+        <nav className="landing-nav" aria-label="Головна навігація">
+          <a href="#possibilities">Можливості</a>
+          <a href="#workflow">Як це працює</a>
+        </nav>
+        <a className="landing-header-login" href={primaryHref}>
+          {githubAuthorized ? 'Відкрити простір' : 'Увійти'}
+          <ArrowRight size={16} />
+        </a>
+      </header>
+
+      <section className="landing-hero">
+        <div className="landing-copy">
+          <div className="landing-eyebrow"><span />Особистий простір для ваших файлів</div>
+          <h1>Нотатки й документи. <span>Під вашим контролем.</span></h1>
+          <p className="landing-lead">
+            Один простір для нотаток, Office-документів, PDF та HTML.
+            Працюйте локально, зберігайте свої файли й керуйте ними без зайвих сервісів.
+          </p>
+
+          {githubAuthorized ? (
+            <div className="landing-auth-success" role="status">
+              <ShieldCheck size={19} />
+              <span><strong>GitHub авторизовано.</strong> Вибір репозиторію та синхронізація будуть наступним етапом.</span>
+            </div>
+          ) : (
+            <p className="landing-github-note">Увійдіть через GitHub, щоб підготувати підключення власного репозиторію.</p>
+          )}
+
+          <div className="landing-actions">
+            <a className="landing-primary-action" href={primaryHref}>
+              {githubAuthorized ? <ArrowRight size={18} /> : <Github size={18} />}
+              {githubAuthorized ? 'Перейти до робочого простору' : 'Увійти через GitHub'}
+            </a>
+            <a className="landing-secondary-action" href="/app">Відкрити локальний простір</a>
+          </div>
+          <div className="landing-trust-line"><LockKeyhole size={14} /> Зміни зберігаються у вашому браузері. Автоматичних комітів немає.</div>
+        </div>
+
+        <div className="landing-preview" aria-label="Приклад інтерфейсу GitNotes">
+          <div className="landing-preview-window">
+            <div className="landing-preview-top">
+              <div className="landing-preview-brand"><span>G</span> GitNotes</div>
+              <div className="landing-preview-dots"><i /><i /><i /></div>
+            </div>
+            <div className="landing-preview-body">
+              <aside className="landing-preview-sidebar">
+                <div className="landing-preview-side-title">РОБОЧИЙ ПРОСТІР</div>
+                <div className="landing-preview-folder"><span>▾</span> Мої нотатки</div>
+                <div className="landing-preview-file active"><FileText size={14} /> Ідеї проєкту</div>
+                <div className="landing-preview-file"><FileText size={14} /> План на тиждень</div>
+                <div className="landing-preview-folder"><span>▸</span> Документи</div>
+                <div className="landing-preview-file"><span className="landing-preview-doc-icon">W</span> Пропозиція.docx</div>
+                <div className="landing-preview-file"><span className="landing-preview-doc-icon sheet">X</span> Бюджет.xlsx</div>
+              </aside>
+              <div className="landing-preview-document">
+                <div className="landing-preview-tabs"><span className="selected">Ідеї проєкту</span><span>План на тиждень</span></div>
+                <div className="landing-preview-content">
+                  <div className="landing-preview-breadcrumb">Мої нотатки / Особисте</div>
+                  <div className="landing-preview-heading">Ідеї проєкту</div>
+                  <div className="landing-preview-line long" />
+                  <div className="landing-preview-line medium" />
+                  <div className="landing-preview-section">Основні напрямки</div>
+                  <div className="landing-preview-bullet"><i /> Нотатки та сторінки</div>
+                  <div className="landing-preview-bullet"><i /> Робота з документами</div>
+                  <div className="landing-preview-bullet"><i /> Контроль версій</div>
+                  <div className="landing-preview-callout"><GitBranch size={15} /> Власний GitHub-репозиторій</div>
+                </div>
+              </div>
+            </div>
+            <div className="landing-preview-footer"><span><i /> Локально збережено</span><span>Source&nbsp;&nbsp; Live&nbsp;&nbsp; Preview</span></div>
+          </div>
+          <div className="landing-preview-caption"><span>Ваш простір</span><span>Без зайвого шуму</span></div>
+        </div>
+      </section>
+
+      <section className="landing-features" id="possibilities">
+        <div className="landing-section-heading">
+          <span>ОДИН ПРОСТІР</span>
+          <h2>Усе потрібне для щоденної роботи</h2>
+        </div>
+        <div className="landing-feature-grid">
+          <article className="landing-feature">
+            <div className="landing-feature-icon"><BookOpen size={19} /></div>
+            <h3>Нотатки й сторінки</h3>
+            <p>Створюйте нотатки, структуруйте їх у папках і швидко знаходьте потрібне через пошук.</p>
+          </article>
+          <article className="landing-feature">
+            <div className="landing-feature-icon"><FileText size={19} /></div>
+            <h3>Різні формати</h3>
+            <p>Працюйте з Markdown, Word, Excel, PowerPoint, PDF та HTML в одному робочому просторі.</p>
+          </article>
+          <article className="landing-feature">
+            <div className="landing-feature-icon"><HardDrive size={19} /></div>
+            <h3>Локальне збереження</h3>
+            <p>Редагування та звичайні файлові операції зберігаються у браузері й не створюють комітів.</p>
+          </article>
+        </div>
+      </section>
+
+      <section className="landing-workflow" id="workflow">
+        <div>
+          <span className="landing-section-kicker">ПРОЗОРО І ПЕРЕДБАЧУВАНО</span>
+          <h2>Ваші файли залишаються вашими</h2>
+          <p>GitNotes створюється навколо локального робочого простору та ваших GitHub-репозиторіїв. Підключення репозиторіїв, перегляд змін і керування версіями впроваджуються поетапно.</p>
+        </div>
+        <div className="landing-workflow-steps">
+          <div><span>01</span><p><strong>Увійдіть через GitHub</strong><small>Авторизація через офіційний механізм GitHub.</small></p></div>
+          <div><span>02</span><p><strong>Працюйте локально</strong><small>Створюйте нотатки та редагуйте документи у браузері.</small></p></div>
+          <div><span>03</span><p><strong>Керуйте версіями</strong><small>Підключення репозиторію та синхронізація з'являться в наступних етапах.</small></p></div>
+        </div>
+      </section>
+
+      <footer className="landing-footer">
+        <a className="landing-brand" href="/"><span className="landing-brand-mark">G</span><span>GitNotes</span></a>
+        <span>Особистий простір для нотаток і документів.</span>
+      </footer>
+    </main>
+  );
+}

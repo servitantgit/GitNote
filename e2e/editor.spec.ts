@@ -204,7 +204,7 @@ async function readSpreadsheetCell(page: import('@playwright/test').Page, ref: s
 
 test.beforeEach(async ({ page }) => {
   // Playwright creates a fresh browser context for each test, including a clean IndexedDB.
-  await page.goto('/');
+  await page.goto('/app');
   await expect.poll(async () => {
     const alert = page.getByRole('alert');
     if (await alert.count()) return `error: ${await alert.innerText()}`;

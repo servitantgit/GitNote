@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 test('workspace chrome has a clear visual hierarchy on desktop', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/');
+  await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
 
   const chrome = await page.evaluate(() => {
@@ -37,7 +37,7 @@ test('workspace chrome has a clear visual hierarchy on desktop', async ({ page }
 
 test('desktop workspace presents a clear file navigation and document surface', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/');
+  await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
 
   await expect(page.locator('.topbar')).toHaveCSS('height', '64px');
@@ -49,7 +49,7 @@ test('desktop workspace presents a clear file navigation and document surface', 
 
 test('mobile workspace keeps navigation controls available without horizontal page overflow', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
+  await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
 
   const navigationToggle = page.getByRole('button', { name: 'Перемкнути навігацію' });
@@ -73,7 +73,7 @@ test('mobile workspace keeps navigation controls available without horizontal pa
 
 test('Preview uses a readable text measure without changing Live layout', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/');
+  await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
 
   await page.getByRole('tab', { name: 'Preview' }).click();
@@ -119,7 +119,7 @@ test('Preview uses a readable text measure without changing Live layout', async 
 
 test('compact density keeps the mobile navigation aligned below the top bar', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
+  await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
 
   await page.getByRole('button', { name: 'Налаштування' }).click();
@@ -143,7 +143,7 @@ test('compact density keeps the mobile navigation aligned below the top bar', as
 
 test('storage error alert follows light, dark and OLED theme colors', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/');
+  await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
 
   const themes = [
@@ -178,7 +178,7 @@ test('storage error alert follows light, dark and OLED theme colors', async ({ p
 
 test('empty workspace offers a direct path to create a note', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/');
+  await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
 
   await page.getByRole('button', { name: 'Закрити вкладку' }).click();
@@ -199,7 +199,7 @@ test('empty workspace offers a direct path to create a note', async ({ page }, t
 
 test('narrow mobile top bar stays compact and document tabs scroll independently', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 780 });
-  await page.goto('/');
+  await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
 
   const sidebar = page.locator('.sidebar');
@@ -257,7 +257,7 @@ test('narrow mobile top bar stays compact and document tabs scroll independently
 
 test('mobile note header gives the title a full-width row above document actions', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 780 });
-  await page.goto('/');
+  await page.goto('/app');
   const title = page.getByLabel('Назва нотатки');
   await expect(title).toBeVisible();
 
@@ -287,7 +287,7 @@ test('mobile note header gives the title a full-width row above document actions
 
 test('mobile attachment icon keeps an explicit accessible name and opens its manager', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 780 });
-  await page.goto('/');
+  await page.goto('/app');
   const title = page.getByLabel('Назва нотатки');
   await expect(title).toBeVisible();
 

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test('renames, moves by drag and drop, and recursively deletes workspace tree entries', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
 
   await page.getByLabel('Створити папку').click();
@@ -138,7 +138,7 @@ test('renames, moves by drag and drop, and recursively deletes workspace tree en
 
 test('mobile file selection closes the navigation drawer for notes and binary documents', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
+  await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
 
   const sidebar = page.locator('.sidebar');
@@ -164,7 +164,7 @@ test('mobile file selection closes the navigation drawer for notes and binary do
 
 test('desktop file selection keeps the navigation sidebar open', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/');
+  await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
 
   const sidebar = page.locator('.sidebar');

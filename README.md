@@ -10,6 +10,9 @@ GitNotes aims to combine a OneNote Online-style workspace for organizing notes a
 
 ## Current foundation
 
+- Public product landing page with GitHub sign-in and local-workspace entry points.
+- GitHub OAuth callback token is captured from the URL fragment, removed from browser history and kept in tab-scoped session storage; this is not yet a complete repository connection/session manager.
+
 - React + TypeScript + Vite application shell.
 - Markdown source editor based on CodeMirror 6 with Source / Live / Preview modes (Live shows editable Markdown and rendered output side by side).
 - Markdown formatting toolbar for emphasis, links, headings, lists, blockquotes and separators.
@@ -20,7 +23,7 @@ GitNotes aims to combine a OneNote Online-style workspace for organizing notes a
 - Global document tabs with close/select behavior.
 - Workspace repository registrations, active repository context and open tabs persist in IndexedDB.
 - Selecting a tab does not activate remote access for its repository; remote operations require explicit repository activation.
-- No GitHub authentication or remote repository operations are enabled yet.
+- A public landing page at `/` provides GitHub sign-in and direct access to the local workspace at `/app`. OAuth uses Cloudflare Pages Functions; repository selection, remote loading and commit/push UI are not connected yet.
 - Browser-local DOCX, XLSX and PPTX viewing/editing through the office-engine source vendored directly in this repository; HTML has a dedicated adapter over the same local engine.
 - Read-only PDF viewing through the browser's native PDF renderer.
 - Shared Download and Print actions for Markdown and imported documents, delegated to each format's own rendering/print mechanism.

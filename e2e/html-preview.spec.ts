@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/app');
   await expect.poll(async () => {
     if (await page.getByRole('alert').count()) return 'error';
     if (await page.getByLabel('Назва нотатки').count()) return 'ready';

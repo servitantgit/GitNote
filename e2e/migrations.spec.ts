@@ -200,7 +200,7 @@ test('upgrades a version 6 database by adding the search index without changing 
     }],
   });
 
-  await page.goto('/');
+  await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Version six note');
   const stored = await readDatabase(page);
   expect(stored.nativeVersion).toBe(90);
@@ -248,7 +248,7 @@ test('upgrades a version 1 database without losing existing drafts', async ({ pa
     },
   });
 
-  await page.goto('/');
+  await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
   const stored = await readDatabase(page);
   expect(stored.nativeVersion).toBe(90);
@@ -272,7 +272,7 @@ test('upgrades version 2 notes into VFS files without changing document IDs or c
     }],
   });
 
-  await page.goto('/');
+  await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Legacy note');
   const stored = await readDatabase(page);
   const note = stored.notes.find(item => item.id === 'legacy-note-v2');
@@ -310,7 +310,7 @@ test('upgrades version 3 while preserving the saved workspace and open tab', asy
     workspace: { id: 'default', snapshot, updatedAt: 400 },
   });
 
-  await page.goto('/');
+  await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Workspace note');
   await expect(page.getByText('Legacy workspace', { exact: true })).toBeVisible();
   const stored = await readDatabase(page);
@@ -360,7 +360,7 @@ test('upgrades version 4 paths safely, resolves duplicate paths and preserves sy
     ],
   });
 
-  await page.goto('/');
+  await page.goto('/app');
   // The app opens the most recently updated note first; all three records are
   // checked below, so this assertion does not depend on insertion order.
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Traversal');
