@@ -25,3 +25,25 @@ test('mobile workspace keeps navigation controls available without horizontal pa
   }));
   expect(dimensions.page).toBeLessThanOrEqual(dimensions.viewport);
 });
+
+
+test('Preview uses a readable text measure without changing Live layout', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Preview' }).click();
+  const preview = page.locator('.markdown-preview');
+  await expect(preview).toBeVisible();
+  await expect(preview).toHaveClass(/reading-mode/);
+
+  const readingHeading = preview.locator(':scope > h1');
+  await expect(readingHeading).toHaveCSS('max-width', '78ch');
+  await expect(readingHeading).toHaveCSS('margin-left', 'auto');
+  await expect(readingHeading).toHaveCSS('margin-right', 'auto');
+
+  await page.getByRole('tab', { name: 'Live' }).click();
+  await expect(preview).toBeVisible();
+  await expect(preview).not.toHaveClass(/reading-mode/);
+  await expect(page.locator('.source-editor')).toBeVisible();
+});

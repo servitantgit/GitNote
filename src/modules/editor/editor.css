@@ -145,3 +145,12 @@
   .format-toolbar button { width: 29px; height: 29px; }
   .markdown-preview { padding: 20px 17px; }
 }
+
+
+/* Reading mode keeps prose comfortable to scan on wide displays.
+   Tables and fenced code retain the full available content width. */
+.markdown-preview.reading-mode > :not(table):not(pre) {
+  max-width: 78ch;
+  margin-left: auto;
+  margin-right: auto;
+}

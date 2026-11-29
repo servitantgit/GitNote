@@ -624,7 +624,7 @@ export function EditorWorkspace({
       <article
         key={documentId}
         ref={previewRef}
-        className="markdown-preview"
+        className={'markdown-preview' + (mode === 'preview' ? ' reading-mode' : '')}
         hidden={mode !== 'preview' && mode !== 'live'}
         dangerouslySetInnerHTML={{ __html: previewReady ? rendered.html : '' }}
       />
