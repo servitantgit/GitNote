@@ -230,3 +230,10 @@ Implemented preferences:
 - Workspace: restore open tabs on startup and remember the sidebar open/closed state.
 
 Disabling tab restoration starts with no previously open tabs; it does not delete documents. Settings do not configure Office, HTML or PDF viewer behavior. Backup/restore, GitHub connection settings, attachments and localization settings are not part of this dialog.
+
+
+## Workspace interface direction
+
+The workspace uses a restrained, file-oriented interface inspired by FileWorld's visual simplicity, not its feature set. GitNote prioritizes fast access to files and notes, clear document focus and compact contextual actions; it is not intended to reproduce the Microsoft Word ribbon or compete with a full office suite on toolbar breadth.
+
+The first visual refresh updates the shared application chrome: top bar, repository indicator, file-tree sidebar, document tabs, note header and Markdown editor surface. Shared design tokens cover light, dark and OLED themes. Existing navigation, storage, tab lifecycle, editor modes and document actions remain unchanged. Mobile keeps the same information hierarchy with a narrower navigation drawer and compact controls.

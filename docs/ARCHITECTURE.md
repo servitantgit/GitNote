@@ -114,3 +114,8 @@ Updates are selective and manual. Review upstream changes against GitNote's actu
 - Workspace preferences control whether saved tabs are restored at startup and whether the sidebar open/closed state is remembered. These settings do not delete stored documents.
 
 - Application appearance supports system, light, dark and Black (OLED) themes. The app shell resolves system preference to light/dark; Black (OLED) uses a true-black surface and separate near-black panels. Markdown Source, Live Preview and shared workspace surfaces consume the same CSS tokens.
+
+
+## Workspace visual system
+
+The application shell and shared workspace chrome are styled in `src/app/app.css`; global color and theme tokens live in `src/shared/styles/global.css`; Markdown-specific controls and editor surfaces remain in `src/modules/editor/editor.css`. Keep these responsibilities separate. The visual direction favors a quiet file-workspace layout, restrained accent color, readable hierarchy and document-first space. It is inspired by FileWorld's simplicity rather than reproducing its product UI. Do not add a Word-style ribbon or alter document/editor behavior as part of visual-only changes. Light, dark and OLED themes must use the same semantic tokens.

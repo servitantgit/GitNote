@@ -59,3 +59,178 @@
 .file-tree-move>button{justify-content:center;background:var(--selected)}
 .file-tree-drop-indicator{position:absolute;right:9px;color:var(--accent);pointer-events:none}
 @media(max-width:700px){.file-tree-more{opacity:1;width:30px;height:32px}.file-tree-menu{right:0;width:min(220px,75vw)}}
+
+
+/* Workspace visual system: calm chrome, clear hierarchy, and more room for documents. */
+.app-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--surface);
+  color: var(--text);
+}
+.topbar {
+  height: 64px;
+  padding: 0 24px;
+  gap: 14px;
+  background: var(--panel);
+  border-bottom-color: var(--border);
+}
+.brand-mark {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: linear-gradient(145deg, #4389e5, #2867bd);
+  box-shadow: 0 3px 8px rgba(52, 120, 212, .2);
+  font-size: 15px;
+}
+.brand-name { font-size: 16px; font-weight: 700; letter-spacing: -.025em; }
+.repo-indicator {
+  margin-left: 16px;
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 12px;
+}
+.repo-indicator svg { color: var(--accent); }
+.top-actions { gap: 8px; }
+.topbar .icon-button {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 10px;
+}
+.workspace { background: var(--surface); }
+.sidebar {
+  width: 264px;
+  padding: 20px 14px 14px;
+  background: var(--sidebar-surface);
+  border-right-color: var(--border);
+}
+.sidebar-heading {
+  padding: 0 10px 14px;
+  font-size: 10px;
+  letter-spacing: .075em;
+}
+.sidebar-tree-actions { gap: 3px; }
+.sidebar-tree-actions .icon-button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 8px;
+}
+.sidebar-tree-actions .icon-button:hover { color: var(--accent); }
+.workspace-file-tree { gap: 3px; padding: 4px 1px; }
+.file-tree-entry { border-radius: 8px; }
+.file-tree-row {
+  min-height: 34px;
+  gap: 9px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  transition: background-color .14s ease, color .14s ease;
+}
+.file-tree-row:hover { background: var(--hover); }
+.file-tree-row.selected {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 650;
+}
+.file-tree-row.selected svg { color: var(--accent); }
+.file-tree-more {
+  width: 28px;
+  height: 29px;
+  border-radius: 7px;
+}
+.sidebar-footer {
+  margin-top: auto;
+  padding: 14px 10px 5px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+}
+.status-dot { background: #4aa77a; }
+.document-area { background: var(--surface); }
+.document-tabs {
+  min-height: 46px;
+  gap: 4px;
+  padding: 7px clamp(16px, 3vw, 36px) 0;
+  background: var(--surface);
+  border-bottom-color: var(--border);
+}
+.document-tab {
+  min-width: 112px;
+  border-radius: 9px 9px 0 0;
+  background: transparent;
+}
+.document-tab.active {
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--text);
+}
+.document-tab>button:first-child {
+  gap: 7px;
+  padding: 8px 8px 7px 11px;
+  font-size: 12px;
+}
+.document-tab.active>button:first-child { font-weight: 600; }
+.document-header {
+  align-items: center;
+  padding: 22px clamp(22px, 4vw, 52px) 17px;
+}
+.breadcrumb { margin-bottom: 6px; font-size: 11px; }
+.document-title-input {
+  font-size: 25px;
+  font-weight: 680;
+  letter-spacing: -.035em;
+}
+.document-title-input:hover,
+.document-title-input:focus {
+  border-color: var(--border);
+  background: var(--panel);
+}
+.document-actions { gap: 7px; }
+.save-indicator { font-size: 11px; }
+.attachment-button {
+  min-height: 34px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  background: var(--panel);
+}
+.attachment-button:hover { border-color: color-mix(in srgb, var(--accent) 32%, var(--border)); }
+.storage-error {
+  margin: 10px 24px;
+  border-radius: 10px;
+  box-shadow: var(--panel-shadow);
+}
+.workspace-document-stack { background: var(--surface); }
+.empty-workspace {
+  display: grid;
+  place-items: center;
+  padding: 32px;
+  font-size: 13px;
+}
+@media (max-width: 700px) {
+  .topbar { height: 58px; padding: 0 12px; gap: 9px; }
+  .brand-mark { width: 29px; height: 29px; border-radius: 9px; }
+  .brand-name { font-size: 15px; }
+  .repo-indicator { margin-left: 5px; padding: 6px 8px; font-size: 10px; gap: 5px; }
+  .repo-indicator svg { width: 13px; height: 13px; }
+  .top-actions { gap: 3px; }
+  .topbar .icon-button { width: 34px; height: 34px; }
+  .sidebar {
+    top: 58px;
+    width: min(288px, 86vw);
+    padding: 16px 12px 12px;
+    box-shadow: 12px 0 34px rgba(20, 32, 52, .16);
+  }
+  .document-tabs { min-height: 42px; padding: 6px 8px 0; }
+  .document-header { padding: 17px 16px 13px; }
+  .document-title-input { font-size: 21px; }
+  .storage-error { margin: 8px 10px; }
+}
+@media (min-width: 701px) {
+  .app-shell.density-compact .topbar { height: 56px; }
+  .app-shell.density-compact .sidebar { padding-top: 15px; padding-bottom: 12px; }
+  .app-shell.density-compact .file-tree-row { min-height: 30px; padding-top: 4px; padding-bottom: 4px; }
+}

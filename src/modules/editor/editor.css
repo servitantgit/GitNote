@@ -89,3 +89,60 @@
 .markdown-image-context-menu button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 
 .markdown-image-blocked{display:inline-block;padding:6px 9px;border:1px dashed var(--border);border-radius:5px;color:var(--muted);font-size:12px}
+
+
+/* Match the shared workspace surface without changing editor behavior or scroll ownership. */
+.editor-frame {
+  margin: 0 clamp(16px, 3.5vw, 48px) 24px;
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: var(--panel-shadow);
+}
+.editor-toolbar {
+  height: 49px;
+  padding: 0 15px;
+}
+.mode-switch { gap: 4px; }
+.mode-switch button {
+  padding: 7px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.mode-switch button.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.format-toolbar {
+  min-height: 43px;
+  gap: 4px;
+  padding: 5px 13px;
+}
+.format-toolbar button {
+  width: 31px;
+  height: 31px;
+  border-radius: 7px;
+}
+.format-toolbar button:hover { color: var(--accent); }
+.editor-main { background: var(--panel); }
+.source-editor .cm-content { padding-top: 14px; padding-bottom: 14px; }
+.markdown-preview {
+  padding: clamp(22px, 3.5vw, 48px);
+  line-height: 1.75;
+  font-size: 14px;
+}
+.editor-status {
+  height: 34px;
+  padding: 0 15px;
+  font-size: 10.5px;
+}
+@media (max-width: 700px) {
+  .editor-frame {
+    margin: 0 10px 10px;
+    border-radius: 11px;
+  }
+  .editor-toolbar { height: 45px; padding: 0 8px; }
+  .mode-switch button { padding: 7px 9px; }
+  .format-toolbar { min-height: 40px; padding: 4px 6px; gap: 2px; }
+  .format-toolbar button { width: 29px; height: 29px; }
+  .markdown-preview { padding: 20px 17px; }
+}
