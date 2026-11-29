@@ -7,6 +7,7 @@ import type { WorkspaceFileNode } from '../../core/domain/workspace-file-system'
 interface Props {
   nodes: WorkspaceFileNode[];
   selectedPath: string;
+  activeDocumentId: string | null;
   onSelectFolder: (path: string) => void;
   onOpenFile: (node: WorkspaceFileNode) => void;
   onRename: (node: WorkspaceFileNode) => void;
@@ -18,6 +19,7 @@ interface Props {
 export function WorkspaceFileTree({
   nodes,
   selectedPath,
+  activeDocumentId,
   onSelectFolder,
   onOpenFile,
   onRename,
@@ -46,6 +48,24 @@ export function WorkspaceFileTree({
       document.removeEventListener('keydown', closeOnEscape);
     };
   }, [openMenuPath]);
+
+  useEffect(() => {
+    if (!activeDocumentId) return;
+    const activeNode = nodes.find(node => node.kind === 'file' && node.documentId === activeDocumentId);
+    if (!activeNode) return;
+    const ancestors = new Set<string>();
+    let parentPath = activeNode.parentPath;
+    while (parentPath) {
+      ancestors.add(parentPath);
+      const separator = parentPath.lastIndexOf('/');
+      parentPath = separator < 0 ? '' : parentPath.slice(0, separator);
+    }
+    if (ancestors.size === 0) return;
+    setExpanded(current => {
+      if ([...ancestors].every(path => current.has(path))) return current;
+      return new Set([...current, ...ancestors]);
+    });
+  }, [activeDocumentId, nodes]);
 
   const childrenByParent = useMemo(() => {
     const groups = new Map<string, WorkspaceFileNode[]>();
@@ -183,7 +203,8 @@ export function WorkspaceFileTree({
         <div className="file-tree-entry" key={node.id}>
           <button
             type="button"
-            className={`file-tree-row file-row${selectedPath === node.parentPath ? ' in-selected-folder' : ''}`}
+            className={`file-tree-row file-row${selectedPath === node.parentPath ? ' in-selected-folder' : ''}${activeDocumentId === node.documentId ? ' active-file' : ''}`}
+            aria-current={activeDocumentId === node.documentId ? 'page' : undefined}
             style={{ paddingLeft: 28 + depth * 16 }}
             draggable={!disabled}
             onDragStart={event => { event.dataTransfer.setData('text/plain', node.path); event.dataTransfer.effectAllowed = 'move'; }}

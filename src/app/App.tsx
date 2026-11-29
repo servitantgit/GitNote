@@ -747,6 +747,7 @@ export function App() {
           <WorkspaceFileTree
             nodes={fileNodes}
             selectedPath={selectedFolderPath}
+            activeDocumentId={activeTab ? workspaceTabDocumentId(activeTab) : null}
             onSelectFolder={setSelectedFolderPath}
             onOpenFile={openFileNode}
             onRename={node => void renameTreeNode(node)}

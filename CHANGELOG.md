@@ -3,6 +3,7 @@
 All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
+- Highlight the active document in the workspace tree and automatically expand its ancestor folders when switching tabs; cover active-row state and visibility in Chromium.
 - Give file-tree action buttons item-specific accessible names so assistive technology can distinguish actions for different files and folders; cover folder and file labels in Chromium.
 - Give the icon-only mobile attachment-manager control an explicit accessible name and cover opening the manager at 320px in Chromium.
 - Keep the mobile Markdown note title on a full-width row above its document actions, with a 320px Chromium layout regression check.

@@ -39,6 +39,17 @@ test('renames, moves by drag and drop, and recursively deletes workspace tree en
   });
   const sample = page.getByRole('button', { name: 'sample.png', exact: true });
   await expect(sample).toBeVisible();
+  await sample.click();
+  await expect(sample).toHaveAttribute('aria-current', 'page');
+  await expect(sample).toHaveClass(/active-file/);
+  const sampleTab = page.getByRole('tab', { name: 'sample.png', exact: true });
+  await expect(sampleTab).toHaveAttribute('aria-selected', 'true');
+  await treeA.click();
+  await expect(sample).toBeHidden();
+  await page.getByRole('tab', { name: 'Моя перша нотатка', exact: true }).click();
+  await sampleTab.click();
+  await expect(sample).toBeVisible();
+  await expect(sample).toHaveAttribute('aria-current', 'page');
   const sampleEntry = page.locator('.file-tree-entry').filter({ has: sample });
   await expect(sampleEntry.locator('.file-tree-more')).toHaveCSS('opacity', '1');
 
