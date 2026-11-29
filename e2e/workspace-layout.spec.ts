@@ -248,8 +248,8 @@ test('mobile attachment icon keeps an explicit accessible name and opens its man
   const title = page.getByLabel('Назва нотатки');
   await expect(title).toBeVisible();
 
-  const closeNavigation = page.getByRole('button', { name: 'Закрити навігацію', exact: true });
-  if (await closeNavigation.isVisible()) await closeNavigation.click();
+  const mobileNavigationToggle = page.getByRole('button', { name: 'Перемкнути навігацію', exact: true });
+  if (await mobileNavigationToggle.isVisible()) await mobileNavigationToggle.click();
 
   const attachments = page.getByRole('button', { name: 'Вкладені файли', exact: true });
   await expect(attachments).toBeVisible();
