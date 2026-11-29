@@ -727,7 +727,7 @@ export function App() {
     const existing = manager.getSnapshot().repositories.find(item => item.id === repositoryId);
     let headSha = existing?.lastKnownHead;
     if (headSha) {
-      if ((existing?.selectedBranch ?? existing.defaultBranch) !== selection.branch) {
+      if ((existing?.selectedBranch ?? existing?.defaultBranch) !== selection.branch) {
         throw new Error('Ця гілка вже завантажена в робочий простір. Перемикання гілок стане доступним після реалізації безпечного Git Working Tree.');
       }
     } else {

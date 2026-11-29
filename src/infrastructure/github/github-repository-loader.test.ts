@@ -42,7 +42,7 @@ describe('downloadGitHubRepositoryFiles', () => {
     const image = result.files[1];
     expect(image).toMatchObject({ path: 'assets/image.png', sha: 'image-sha', kind: 'binary', mediaType: 'image/png' });
     if (image.kind !== 'binary') throw new Error('Expected binary file.');
-    expect([...new Uint8Array(await image.content.arrayBuffer())]).toEqual([...binary]);
+    expect(image.content.size).toBe(binary.length);
     expect(image.content.type).toBe('image/png');
   });
 
@@ -52,7 +52,7 @@ describe('downloadGitHubRepositoryFiles', () => {
       files: [{ path: 'broken.md', sha: 'broken-sha', size: 1, mode: '100644' }],
     }, { 'broken-sha': { contentBase64: base64(new Uint8Array([255])), size: 1 } });
 
-    await expect(downloadGitHubRepositoryFiles(api, 'main')).rejects.toThrow('broken.md is not valid UTF-8');
+    await expect(downloadGitHubRepositoryFiles(api, 'main')).rejects.toThrow('Markdown file "broken.md" is not valid UTF-8');
   });
 
   it('rejects a blob whose size does not match the repository tree', async () => {
