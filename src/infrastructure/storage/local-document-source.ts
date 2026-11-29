@@ -20,7 +20,7 @@ export class LocalIndexedDbDocumentSource implements MutableDocumentSource {
     note.content = content;
     if (baseSha !== undefined) note.baseSha = baseSha;
     // This adapter represents local storage, not a remote Git working tree.
-    note.syncState = note.syncState === 'conflict' ? 'conflict' : 'local';
+    note.syncState = note.syncState === 'conflict' ? 'conflict' : note.baseSha ? 'dirty' : 'local';
     note.updatedAt = Math.max(Date.now(), note.updatedAt + 1);
     await database.notes.put(note);
     return {};
@@ -69,7 +69,7 @@ export class LocalIndexedDbBinaryDocumentSource implements BinaryDocumentSource 
     document.size = content.size;
     document.mediaType = content.type || document.mediaType;
     if (baseSha !== undefined) document.baseSha = baseSha;
-    document.syncState = document.syncState === 'conflict' ? 'conflict' : 'local';
+    document.syncState = document.syncState === 'conflict' ? 'conflict' : document.baseSha ? 'dirty' : 'local';
     document.updatedAt = Math.max(Date.now(), document.updatedAt + 1);
     await database.binaryDocuments.put(document);
     return {};

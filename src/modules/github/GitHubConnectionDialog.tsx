@@ -13,7 +13,7 @@ export interface GitHubRepositorySelection {
 
 interface Props {
   connectedRepositories: WorkspaceRepository[];
-  onConnect: (selection: GitHubRepositorySelection) => void;
+  onConnect: (selection: GitHubRepositorySelection) => Promise<void>;
   onClose: () => void;
 }
 
@@ -27,8 +27,12 @@ export function GitHubConnectionDialog({ connectedRepositories, onConnect, onClo
   const [loadingRepositories, setLoadingRepositories] = useState(Boolean(token));
   const [loadingBranches, setLoadingBranches] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
   const client = useMemo(() => token ? new GitHubClient(token) : null, [token]);
   const selected = repositories.find(repository => repository.full_name === selectedRepository) ?? null;
+  const alreadyImported = connectedRepositories.some(repository => repository.id === selectedRepository
+    && Boolean(repository.lastKnownHead)
+    && (repository.selectedBranch ?? repository.defaultBranch) === selectedBranch);
 
   useEffect(() => {
     if (!client) return;
@@ -80,8 +84,13 @@ export function GitHubConnectionDialog({ connectedRepositories, onConnect, onClo
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') onClose();
   };
-  const connect = () => {
-    if (selected && selectedBranch) onConnect({ repository: selected, branch: selectedBranch });
+  const connect = async () => {
+    if (!selected || !selectedBranch || connecting) return;
+    setConnecting(true);
+    setError(null);
+    try { await onConnect({ repository: selected, branch: selectedBranch }); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Не вдалося завантажити репозиторій GitHub.'); }
+    finally { setConnecting(false); }
   };
 
   return (
@@ -99,15 +108,15 @@ export function GitHubConnectionDialog({ connectedRepositories, onConnect, onClo
             </div>
           ) : (
             <>
-              <p className="github-connection-description">Оберіть репозиторій і гілку, які потрібно додати до робочого простору.</p>
+              <p className="github-connection-description">Оберіть репозиторій і гілку. GitNotes завантажить їхні файли в локальне сховище.</p>
               {loadingRepositories ? <p role="status">Завантаження репозиторіїв…</p> : (
                 <>
                   <label htmlFor="github-repository-select">Репозиторій</label>
-                  <select id="github-repository-select" value={selectedRepository} onChange={event => setSelectedRepository(event.target.value)} disabled={repositories.length === 0}>
+                  <select id="github-repository-select" value={selectedRepository} onChange={event => setSelectedRepository(event.target.value)} disabled={repositories.length === 0 || connecting}>
                     {repositories.map(repository => <option key={repository.id} value={repository.full_name}>{repository.full_name}{repository.private ? ' · приватний' : ''}</option>)}
                   </select>
                   <label htmlFor="github-branch-select">Гілка</label>
-                  <div className="github-branch-select"><GitBranch size={15} /><select id="github-branch-select" value={selectedBranch} onChange={event => setSelectedBranch(event.target.value)} disabled={loadingBranches || branches.length === 0}>
+                  <div className="github-branch-select"><GitBranch size={15} /><select id="github-branch-select" value={selectedBranch} onChange={event => setSelectedBranch(event.target.value)} disabled={loadingBranches || branches.length === 0 || connecting}>
                     {branches.map(branch => <option key={branch.name} value={branch.name}>{branch.name}</option>)}
                   </select></div>
                   {loadingBranches && <p role="status">Завантаження гілок…</p>}
@@ -118,7 +127,7 @@ export function GitHubConnectionDialog({ connectedRepositories, onConnect, onClo
               {error && <p className="github-connection-error" role="alert">{error}</p>}
               <footer className="github-connection-footer">
                 <button type="button" className="github-connection-secondary" onClick={onClose}>Закрити</button>
-                <button type="button" className="github-connection-primary" onClick={connect} disabled={!selected || !selectedBranch || loadingRepositories || loadingBranches}>Додати репозиторій</button>
+                <button type="button" className="github-connection-primary" onClick={connect} disabled={!selected || !selectedBranch || loadingRepositories || loadingBranches || connecting}>{connecting ? 'Завантаження файлів…' : alreadyImported ? 'Відкрити репозиторій' : 'Підключити й завантажити'}</button>
               </footer>
             </>
           )}
@@ -126,7 +135,7 @@ export function GitHubConnectionDialog({ connectedRepositories, onConnect, onClo
             <section className="github-connected-list" aria-label="Додані репозиторії">
               <h3>Додані до GitNotes</h3>
               {connectedRepositories.map(repository => <div key={repository.id}><strong>{repository.owner}/{repository.name}</strong><span>{repository.selectedBranch ?? repository.defaultBranch}</span></div>)}
-              <p>Репозиторії зареєстровані. Завантаження файлів і Git-операції підключатимуться наступним етапом.</p>
+              <p>Зміни зберігаються локально. Commit, Push і конфлікти ще не реалізовані.</p>
             </section>
           )}
         </div>

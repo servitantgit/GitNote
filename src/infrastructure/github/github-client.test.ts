@@ -50,6 +50,29 @@ describe('GitHubClient', () => {
     expect(String(fetcher.mock.calls[2][0])).toContain('recursive=1');
   });
 
+  it('returns the exact branch head alongside its recursive tree snapshot', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(response({ object: { sha: 'snapshot-head' } }))
+      .mockResolvedValueOnce(response({ tree: { sha: 'snapshot-tree' } }))
+      .mockResolvedValueOnce(response({ tree: [
+        { path: 'README.md', type: 'blob', sha: 'readme-blob', size: 7, mode: '100644' },
+      ] }));
+    const client = new GitHubClient('token', 'owner', 'notes', fetcher);
+    await expect(client.getRepositorySnapshot('main')).resolves.toEqual({
+      headSha: 'snapshot-head',
+      files: [{ path: 'README.md', sha: 'readme-blob', size: 7, mode: '100644' }],
+    });
+  });
+
+  it('rejects submodules and symbolic links rather than silently omitting them', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(response({ object: { sha: 'head' } }))
+      .mockResolvedValueOnce(response({ tree: { sha: 'base' } }))
+      .mockResolvedValueOnce(response({ tree: [{ path: 'linked', type: 'blob', mode: '120000', sha: 'link' }] }));
+    const client = new GitHubClient('token', 'owner', 'notes', fetcher);
+    await expect(client.getRepositorySnapshot('main')).rejects.toThrow('symbolic link');
+  });
+
   it('rejects a truncated GitHub tree rather than silently loading an incomplete workspace', async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(response({ object: { sha: 'head' } }))

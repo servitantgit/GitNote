@@ -1,0 +1,102 @@
+import { expect, test } from '@playwright/test';
+
+test('downloads a GitHub repository into IndexedDB and switches the visible workspace without replacing local files', async ({ page }) => {
+  const markdown = '# Remote README\n\nLoaded from GitHub.';
+  const markdownBytes = Buffer.from(markdown, 'utf8');
+  const binaryBytes = Buffer.from([0, 1, 2, 255]);
+  await page.addInitScript(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-token'));
+  await page.route('https://api.github.com/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/user/repos') {
+      await route.fulfill({ json: [{
+        id: 42, name: 'notes', full_name: 'owner/notes', private: true,
+        description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' },
+      }] });
+    } else if (url.pathname === '/repos/owner/notes/branches') {
+      await route.fulfill({ json: [{ name: 'main', commit: { sha: 'remote-head' } }] });
+    } else if (url.pathname === '/repos/owner/notes/git/ref/heads/main') {
+      await route.fulfill({ json: { object: { sha: 'remote-head' } } });
+    } else if (url.pathname === '/repos/owner/notes/git/commits/remote-head') {
+      await route.fulfill({ json: { tree: { sha: 'remote-tree' } } });
+    } else if (url.pathname === '/repos/owner/notes/git/trees/remote-tree') {
+      await route.fulfill({ json: { tree: [
+        { path: 'README.md', type: 'blob', sha: 'readme-blob', size: markdownBytes.length, mode: '100644' },
+        { path: 'assets/data.bin', type: 'blob', sha: 'binary-blob', size: binaryBytes.length, mode: '100644' },
+      ] } });
+    } else if (url.pathname === '/repos/owner/notes/git/blobs/readme-blob') {
+      await route.fulfill({ json: { encoding: 'base64', content: markdownBytes.toString('base64'), size: markdownBytes.length } });
+    } else if (url.pathname === '/repos/owner/notes/git/blobs/binary-blob') {
+      await route.fulfill({ json: { encoding: 'base64', content: binaryBytes.toString('base64'), size: binaryBytes.length } });
+    } else {
+      await route.fulfill({ status: 404, json: { message: `Unexpected endpoint: ${url.pathname}` } });
+    }
+  });
+
+  await page.goto('/app');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+  await page.getByRole('button', { name: 'Репозиторії GitHub' }).click();
+  await expect(page.getByLabel('Репозиторій')).toContainText('owner/notes');
+  await page.getByRole('button', { name: 'Підключити й завантажити' }).click();
+
+  const repositorySelect = page.getByLabel('Активний репозиторій');
+  await expect(repositorySelect).toHaveValue('owner/notes');
+  const readme = page.getByRole('button', { name: 'README.md', exact: true });
+  await expect(readme).toBeVisible();
+  await readme.click();
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('README');
+
+  const stored = await page.evaluate(async () => {
+    const request = indexedDB.open('gitnote-local');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const result = await new Promise<{ notes: Array<{ repositoryId: string; path: string; baseSha?: string; baseMode?: string; syncState: string; content: string }>; binaries: Array<{ repositoryId: string; path: string; baseSha?: string; baseMode?: string; syncState: string; size: number; bytes: number[] }> }>((resolve, reject) => {
+      const transaction = db.transaction(['notes', 'binaryDocuments'], 'readonly');
+      const notes = transaction.objectStore('notes').getAll();
+      const binaries = transaction.objectStore('binaryDocuments').getAll();
+      transaction.oncomplete = async () => {
+        const binaryRecords = await Promise.all(binaries.result.map(async (file: { repositoryId: string; path: string; baseSha?: string; baseMode?: string; syncState: string; size: number; content: Blob }) => ({
+          repositoryId: file.repositoryId, path: file.path, baseSha: file.baseSha, baseMode: file.baseMode, syncState: file.syncState,
+          size: file.size, bytes: [...new Uint8Array(await file.content.arrayBuffer())],
+        })));
+        resolve({ notes: notes.result, binaries: binaryRecords });
+      };
+      transaction.onerror = () => reject(transaction.error);
+    });
+    db.close();
+    return result;
+  });
+  expect(stored.notes.some(note => note.repositoryId === 'owner/notes' && note.path === 'README.md'
+    && note.baseSha === 'readme-blob' && note.baseMode === '100644' && note.syncState === 'clean' && note.content === markdown)).toBe(true);
+  expect(stored.binaries.some(file => file.repositoryId === 'owner/notes' && file.path === 'assets/data.bin'
+    && file.baseSha === 'binary-blob' && file.baseMode === '100644' && file.syncState === 'clean' && file.size === 4)).toBe(true);
+  expect(stored.binaries.find(file => file.repositoryId === 'owner/notes' && file.path === 'assets/data.bin')?.bytes).toEqual([0, 1, 2, 255]);
+  const localNote = stored.notes.find(note => note.repositoryId === 'local-workspace' && note.title === 'Моя перша нотатка');
+  expect(localNote).toBeDefined();
+  await page.locator('.cm-content').fill('# Local edit retained');
+  await expect.poll(async () => page.evaluate(async () => {
+    const request = indexedDB.open('gitnote-local');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const result = await new Promise<{ content: string; syncState: string }>((resolve, reject) => {
+      const transaction = db.transaction('notes', 'readonly');
+      const get = transaction.objectStore('notes').getAll();
+      transaction.oncomplete = () => {
+        const note = get.result.find((item: { repositoryId: string; path: string }) => item.repositoryId === 'owner/notes' && item.path === 'README.md');
+        resolve({ content: note.content, syncState: note.syncState });
+      };
+      transaction.onerror = () => reject(transaction.error);
+    });
+    db.close();
+    return result;
+  })).toEqual({ content: '# Local edit retained', syncState: 'dirty' });
+
+  await repositorySelect.selectOption('local-workspace');
+  await expect(page.getByRole('button', { name: localNote!.path.split('/').at(-1)!, exact: true })).toBeVisible();
+  await repositorySelect.selectOption('owner/notes');
+  await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Дії: README.md' })).toBeDisabled();
+});

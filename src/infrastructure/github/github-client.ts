@@ -152,9 +152,9 @@ export class GitHubClient {
     return payload.object.sha;
   }
 
-  async getTree(branch: string): Promise<GitHubFile[]> {
-    const head = await this.getBranchHead(branch);
-    const commit = await (await this.request(`${this.repositoryPath()}/git/commits/${encodeURIComponent(head)}`))
+  async getRepositorySnapshot(branch: string): Promise<{ headSha: string; files: GitHubFile[] }> {
+    const headSha = await this.getBranchHead(branch);
+    const commit = await (await this.request(`${this.repositoryPath()}/git/commits/${encodeURIComponent(headSha)}`))
       .json() as { tree?: { sha?: string } };
     if (!commit.tree?.sha) throw new Error('GitHub returned a commit without a tree SHA.');
     const query = new URLSearchParams({ recursive: '1', cache: crypto.randomUUID() });
@@ -163,9 +163,18 @@ export class GitHubClient {
     )).json() as { truncated?: boolean; tree?: GitHubTreeEntry[] };
     if (tree.truncated) throw new Error('The GitHub repository tree is too large to load completely.');
     if (!Array.isArray(tree.tree)) throw new Error('GitHub returned an invalid repository tree.');
-    return tree.tree
-      .filter((entry): entry is GitHubTreeEntry & { type: 'blob' } => entry.type === 'blob')
-      .map(entry => ({ path: entry.path, sha: entry.sha, size: entry.size ?? 0, mode: entry.mode }));
+    const unsupportedEntry = tree.tree.find(entry => entry.type === 'commit' || entry.mode === '120000');
+    if (unsupportedEntry) throw new Error(`Repository entry "${unsupportedEntry.path}" is a submodule or symbolic link and cannot be imported as a regular file.`);
+    return {
+      headSha,
+      files: tree.tree
+        .filter((entry): entry is GitHubTreeEntry & { type: 'blob' } => entry.type === 'blob')
+        .map(entry => ({ path: entry.path, sha: entry.sha, size: entry.size ?? 0, mode: entry.mode })),
+    };
+  }
+
+  async getTree(branch: string): Promise<GitHubFile[]> {
+    return (await this.getRepositorySnapshot(branch)).files;
   }
 
   async getBlobBase64(sha: string): Promise<{ contentBase64: string; size: number }> {

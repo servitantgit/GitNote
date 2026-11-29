@@ -1,8 +1,104 @@
 import type { WorkspaceFileNode, WorkspaceFileSystem } from '../../core/domain/workspace-file-system';
-import type { BinaryDocumentRecord } from '../../core/domain/document-source';
+import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import { normalizeWorkspacePath, parentWorkspacePath, validateWorkspaceName, workspacePathName } from '../../core/domain/workspace-file-system';
 import { database } from './database';
 import { rewriteWorkspaceMarkdownLinks } from './markdown-workspace-links';
+
+export type RemoteWorkspaceImportFile =
+  | { path: string; sha: string; mode: '100644' | '100755'; kind: 'note'; content: string }
+  | { path: string; sha: string; mode: '100644' | '100755'; kind: 'binary'; content: Blob; mediaType: string };
+
+/** Imports one immutable GitHub snapshot without replacing any existing local repository data. */
+export async function importRemoteWorkspaceFiles(
+  repositoryId: string,
+  files: RemoteWorkspaceImportFile[],
+): Promise<{ noteCount: number; binaryCount: number }> {
+  if (!repositoryId.trim()) throw new Error('A repository ID is required.');
+  const paths = new Set<string>();
+  for (const file of files) {
+    const normalized = normalizeWorkspacePath(file.path);
+    if (!normalized || normalized !== file.path || normalized.split('/').some(segment => validateWorkspaceName(segment) !== segment)) {
+      throw new Error(`Unsafe repository path: ${file.path}`);
+    }
+    if (!file.sha.trim()) throw new Error(`Missing remote blob SHA for "${normalized}".`);
+    if (paths.has(normalized)) throw new Error(`Duplicate repository path: ${normalized}`);
+    paths.add(normalized);
+  }
+  for (const path of paths) {
+    const segments = path.split('/');
+    for (let index = 1; index < segments.length; index += 1) {
+      const parent = segments.slice(0, index).join('/');
+      if (paths.has(parent)) throw new Error(`A file cannot also be a parent folder: ${parent}`);
+    }
+  }
+
+  const now = Date.now();
+  const folders = new Map<string, WorkspaceFileNode>();
+  const nodes: WorkspaceFileNode[] = [];
+  const notes: DocumentRecord[] = [];
+  const binaries: BinaryDocumentRecord[] = [];
+  for (const file of files) {
+    const segments = file.path.split('/');
+    let parentPath = '';
+    for (const segment of segments.slice(0, -1)) {
+      const folderPath = parentPath ? `${parentPath}/${segment}` : segment;
+      if (!folders.has(folderPath)) {
+        folders.set(folderPath, {
+          id: makeId(), repositoryId, path: folderPath, parentPath, name: segment,
+          kind: 'folder', createdAt: now, updatedAt: now,
+        });
+      }
+      parentPath = folderPath;
+    }
+    const id = makeId();
+    const name = segments.at(-1)!;
+    nodes.push({
+      id: makeId(), repositoryId, path: file.path, parentPath, name, kind: 'file',
+      documentId: id, createdAt: now, updatedAt: now,
+    });
+    if (file.kind === 'note') {
+      const title = name.replace(/\.(md|markdown|mdown|mkd)$/i, '') || name;
+      notes.push({
+        id, repositoryId, title, path: file.path, content: file.content,
+        baseSha: file.sha, baseMode: file.mode, syncState: 'clean', createdAt: now, updatedAt: now,
+      });
+    } else {
+      binaries.push({
+        id, repositoryId, title: name, path: file.path, content: file.content,
+        mediaType: file.content.type || file.mediaType, size: file.content.size,
+        baseSha: file.sha, baseMode: file.mode, syncState: 'clean', createdAt: now, updatedAt: now,
+      });
+    }
+  }
+
+  await database.transaction('rw', database.fileNodes, database.notes, database.binaryDocuments, async () => {
+    const [existingNodes, existingNotes, existingBinaries] = await Promise.all([
+      database.fileNodes.where('repositoryId').equals(repositoryId).toArray(),
+      database.notes.where('repositoryId').equals(repositoryId).toArray(),
+      database.binaryDocuments.where('repositoryId').equals(repositoryId).toArray(),
+    ]);
+    if (existingNodes.length || existingNotes.length || existingBinaries.length) {
+      const expectedPaths = new Set([...folders.keys(), ...nodes.map(node => node.path)]);
+      const existingPathsMatch = existingNodes.length === expectedPaths.size
+        && existingNodes.every(node => expectedPaths.has(node.path));
+      const importedFilesMatch = files.every(file => {
+        const node = existingNodes.find(item => item.kind === 'file' && item.path === file.path);
+        if (!node?.documentId) return false;
+        const record = file.kind === 'note'
+          ? existingNotes.find(item => item.id === node.documentId)
+          : existingBinaries.find(item => item.id === node.documentId);
+        return Boolean(record && record.path === file.path && record.baseSha === file.sha && record.baseMode === file.mode);
+      });
+      if (existingPathsMatch && existingNotes.length === notes.length && existingBinaries.length === binaries.length && importedFilesMatch) return;
+      throw new Error('This repository already contains local data. Import was stopped to protect it.');
+    }
+    const allNodes = [...folders.values(), ...nodes];
+    if (allNodes.length) await database.fileNodes.bulkAdd(allNodes);
+    if (notes.length) await database.notes.bulkAdd(notes);
+    if (binaries.length) await database.binaryDocuments.bulkAdd(binaries);
+  });
+  return { noteCount: notes.length, binaryCount: binaries.length };
+}
 
 function makeId(): string {
   return crypto.randomUUID();

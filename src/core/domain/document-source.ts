@@ -6,8 +6,9 @@ export interface DocumentMeta {
   title: string;
   /** Repository-relative document path. Local-only documents do not have one. */
   path?: string;
-  /** Blob SHA of the remote version this document was based on. */
+  /** Blob SHA and Git file mode of the remote version this document was based on. */
   baseSha?: string;
+  baseMode?: '100644' | '100755';
   syncState: DocumentSyncState;
   createdAt: number;
   updatedAt: number;

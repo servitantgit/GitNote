@@ -1,0 +1,74 @@
+import { describe, expect, it, vi } from 'vitest';
+import { downloadGitHubRepositoryFiles } from './github-repository-loader';
+import type { GitHubClient } from './github-client';
+
+function base64(value: string | Uint8Array): string {
+  const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : value;
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+function client(snapshot: unknown, blobs: Record<string, { contentBase64: string; size: number }>): GitHubClient {
+  return {
+    getRepositorySnapshot: vi.fn().mockResolvedValue(snapshot),
+    getBlobBase64: vi.fn(async (sha: string) => {
+      const blob = blobs[sha];
+      if (!blob) throw new Error(`Unexpected blob: ${sha}`);
+      return blob;
+    }),
+  } as unknown as GitHubClient;
+}
+
+describe('downloadGitHubRepositoryFiles', () => {
+  it('decodes Markdown as UTF-8 and preserves non-Markdown files as typed binary Blobs', async () => {
+    const markdown = '# Нотатка 🇺🇦';
+    const binary = new Uint8Array([0, 1, 2, 255]);
+    const api = client({
+      headSha: 'head-sha',
+      files: [
+        { path: 'Notes/readme.md', sha: 'markdown-sha', size: new TextEncoder().encode(markdown).length, mode: '100644' },
+        { path: 'assets/image.png', sha: 'image-sha', size: binary.length, mode: '100644' },
+      ],
+    }, {
+      'markdown-sha': { contentBase64: base64(markdown), size: new TextEncoder().encode(markdown).length },
+      'image-sha': { contentBase64: base64(binary), size: binary.length },
+    });
+
+    const result = await downloadGitHubRepositoryFiles(api, 'main');
+
+    expect(result.headSha).toBe('head-sha');
+    expect(result.files[0]).toMatchObject({ path: 'Notes/readme.md', sha: 'markdown-sha', kind: 'note', content: markdown });
+    const image = result.files[1];
+    expect(image).toMatchObject({ path: 'assets/image.png', sha: 'image-sha', kind: 'binary', mediaType: 'image/png' });
+    if (image.kind !== 'binary') throw new Error('Expected binary file.');
+    expect([...new Uint8Array(await image.content.arrayBuffer())]).toEqual([...binary]);
+    expect(image.content.type).toBe('image/png');
+  });
+
+  it('stops the download when a Markdown blob is not valid UTF-8', async () => {
+    const api = client({
+      headSha: 'head-sha',
+      files: [{ path: 'broken.md', sha: 'broken-sha', size: 1, mode: '100644' }],
+    }, { 'broken-sha': { contentBase64: base64(new Uint8Array([255])), size: 1 } });
+
+    await expect(downloadGitHubRepositoryFiles(api, 'main')).rejects.toThrow('broken.md is not valid UTF-8');
+  });
+
+  it('rejects a blob whose size does not match the repository tree', async () => {
+    const api = client({
+      headSha: 'head-sha',
+      files: [{ path: 'file.bin', sha: 'blob-sha', size: 4, mode: '100644' }],
+    }, { 'blob-sha': { contentBase64: base64(new Uint8Array([1, 2])), size: 2 } });
+
+    await expect(downloadGitHubRepositoryFiles(api, 'main')).rejects.toThrow('unexpected size for "file.bin"');
+  });
+
+  it('rejects symbolic links instead of importing their target text as a regular file', async () => {
+    const api = client({
+      headSha: 'head-sha',
+      files: [{ path: 'shortcut', sha: 'link-sha', size: 8, mode: '120000' }],
+    }, { 'link-sha': { contentBase64: base64('target.md'), size: 8 } });
+    await expect(downloadGitHubRepositoryFiles(api, 'main')).rejects.toThrow('Unsupported Git file mode');
+  });
+});
