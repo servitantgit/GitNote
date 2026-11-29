@@ -36,7 +36,7 @@ function AppEntry() {
     return () => window.removeEventListener('popstate', updatePath);
   }, []);
 
-  return pathname.replace(/\\/+$/, '') === '/app'
+  return (pathname === '/app' || pathname === '/app/')
     ? <App />
     : <LandingPage githubAuthorized={githubAuthorized} />;
 }
