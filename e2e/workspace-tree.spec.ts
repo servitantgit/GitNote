@@ -87,6 +87,7 @@ test('renames, moves by drag and drop, and recursively deletes workspace tree en
   await page.getByRole('menuitem', { name: 'Видалити' }).click();
   const deleteDialog = page.getByRole('dialog', { name: 'Видалити папку та весь її вміст?' });
   await expect(deleteDialog).toBeVisible();
+  await expect(deleteDialog.getByRole('button', { name: 'Скасувати' })).toBeFocused();
   await deleteDialog.getByRole('button', { name: 'Скасувати' }).click();
   await expect(treeA).toBeVisible();
 

@@ -23,13 +23,11 @@ export function useModalDialog<T extends HTMLElement>() {
         && element.getAttribute('aria-hidden') !== 'true'
         && element.getClientRects().length > 0);
 
-    const autofocus = dialog.querySelector<HTMLElement>('[autofocus]');
     const focusable = getFocusable();
-    const activeElement = document.activeElement;
-    const alreadyFocusedInside = activeElement instanceof HTMLElement && dialog.contains(activeElement);
-    const initialFocus = alreadyFocusedInside
-      ? activeElement
-      : autofocus && focusable.includes(autofocus) ? autofocus : focusable[0] ?? dialog;
+    const preferredFocus = dialog.querySelector<HTMLElement>('[data-modal-autofocus]');
+    const initialFocus = preferredFocus && focusable.includes(preferredFocus)
+      ? preferredFocus
+      : focusable[0] ?? dialog;
     initialFocus.focus();
 
     const keepFocusInside = (event: KeyboardEvent) => {
