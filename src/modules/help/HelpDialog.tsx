@@ -22,7 +22,7 @@ export function HelpDialog({ onClose }: Props) {
       <section ref={dialogRef} className="help-dialog" role="dialog" aria-modal="true" aria-labelledby="help-title" tabIndex={-1}>
         <header className="help-header">
           <div><BookOpen size={18} /><h2 id="help-title">Довідка GitNotes</h2></div>
-          <button type="button" className="icon-button" aria-label="Закрити довідку" onClick={onClose} autoFocus><X size={18} /></button>
+          <button type="button" className="icon-button" aria-label="Закрити довідку" onClick={onClose}><X size={18} /></button>
         </header>
         <div className="help-body">
           <section className="help-section">

@@ -61,7 +61,7 @@ export function WorkspaceActionDialog({ request, onResolve }: Props) {
         {request.type === 'prompt' ? (
           <form className="workspace-action-form" onSubmit={submitPrompt}>
             <label htmlFor="workspace-action-value">{request.label}</label>
-            <input id="workspace-action-value" autoFocus value={value} placeholder={request.placeholder}
+            <input id="workspace-action-value" value={value} placeholder={request.placeholder}
               onChange={event => setValue(event.target.value)} />
             <footer className="workspace-action-footer">
               <button type="button" className="secondary" onClick={() => onResolve(null)}>Скасувати</button>
@@ -73,7 +73,7 @@ export function WorkspaceActionDialog({ request, onResolve }: Props) {
             <p>{request.message}</p>
             {request.details && <p className="workspace-action-details">{request.details}</p>}
             <footer className="workspace-action-footer">
-              <button type="button" className="secondary" autoFocus onClick={() => onResolve(false)}>Скасувати</button>
+              <button type="button" className="secondary" onClick={() => onResolve(false)}>Скасувати</button>
               <button type="button" className={request.danger ? 'danger' : 'primary'} onClick={() => onResolve(true)}>{request.confirmLabel}</button>
             </footer>
           </div>
