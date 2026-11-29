@@ -3,6 +3,7 @@
 All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
+- Improve the no-active-document workspace state with clear guidance and a direct Create Note action, covered by a Chromium workflow and screenshot attachment.
 - Make local-storage error alerts match light, dark and OLED themes, with Chromium color and screenshot coverage.
 - Fix compact-density mobile layout so the navigation drawer starts directly below the 58px top bar.
 - Improve Markdown Preview reading mode with a centered 78ch text measure while keeping tables and fenced code full-width; leave Source and Live layouts unchanged, with Chromium regression coverage.

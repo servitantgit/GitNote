@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EditorState } from '@codemirror/state';
 import type { DocumentScrollPosition } from '../modules/editor/navigation/scroll-position';
-import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, Trash2, Check, AlertCircle, LoaderCircle, X, LockKeyhole } from 'lucide-react';
+import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, Trash2, Check, AlertCircle, LoaderCircle, X, LockKeyhole, FilePlus2, Plus } from 'lucide-react';
 import { WorkspaceCreateMenu } from '../modules/workspace/WorkspaceCreateMenu';
 import { createOfficeDocumentBlob, type OfficeDocumentKind } from '../modules/documents/create-office-document';
 import { EditorWorkspace } from '../modules/editor/EditorWorkspace';
@@ -818,7 +818,16 @@ export function App() {
                 fontSize={preferences.editorFontSize} outlineOpenByDefault={preferences.outlineOpenByDefault}
                 minimapOpenByDefault={preferences.minimapOpenByDefault}
                 content={activeNote.content} onContentChange={handleEditorContentChange} onAddImage={addImageToNote} resolveAttachment={resolveNoteAttachment} notePath={activeNote.path ?? ''} resolveWorkspaceImage={resolveWorkspaceImage} searchNavigation={searchNavigation?.documentId === activeNote.id ? searchNavigation : undefined} /></div>}
-            {!activeNote && !activeBinaryDocument && <div className="empty-workspace">Виберіть нотатку або створіть нову</div>}
+            {!activeNote && !activeBinaryDocument && <div className="empty-workspace" role="region" aria-labelledby="empty-workspace-title">
+              <div className="empty-workspace-content">
+                <div className="empty-workspace-icon" aria-hidden="true"><FilePlus2 size={22} /></div>
+                <h2 id="empty-workspace-title">Немає відкритого документа</h2>
+                <p>Оберіть файл у списку або створіть нову нотатку.</p>
+                <button type="button" className="empty-workspace-create" onClick={() => void createNote()} disabled={saveState === 'loading'}>
+                  <Plus size={16} />Створити нотатку
+                </button>
+              </div>
+            </div>}
           </div>
         </section>
       </div>

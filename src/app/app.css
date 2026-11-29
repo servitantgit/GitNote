@@ -355,3 +355,55 @@ html[data-theme="black"] .html-document-viewer .de-root {
     padding: 0 12px;
   }
 }
+
+
+/* A useful, quiet landing state when every document tab is closed. */
+.empty-workspace-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-width: 360px;
+  text-align: center;
+}
+.empty-workspace-icon {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.empty-workspace-content h2 {
+  margin: 3px 0 0;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -.02em;
+}
+.empty-workspace-content p {
+  margin: 0 0 5px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.empty-workspace-create {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--surface);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter .14s ease, transform .14s ease;
+}
+.empty-workspace-create:hover:not(:disabled) { filter: brightness(1.08); }
+.empty-workspace-create:active:not(:disabled) { transform: translateY(1px); }
+.empty-workspace-create:disabled { opacity: .5; cursor: not-allowed; }
