@@ -251,3 +251,5 @@ Disabling tab restoration starts with no previously open tabs; it does not delet
 The workspace uses a restrained, file-oriented interface inspired by FileWorld's visual simplicity, not its feature set. GitNote prioritizes fast access to files and notes, clear document focus and compact contextual actions; it is not intended to reproduce the Microsoft Word ribbon or compete with a full office suite on toolbar breadth.
 
 The first visual refresh updates the shared application chrome: top bar, repository indicator, file-tree sidebar, document tabs, note header and Markdown editor surface. Shared design tokens cover light, dark and OLED themes. Existing navigation, storage, tab lifecycle, editor modes and document actions remain unchanged. Mobile keeps the same information hierarchy with a narrower navigation drawer and compact controls.
+
+The top bar exposes separate Search, Help and Settings actions. Help opens a compact, responsive in-app reference for workspace navigation, the three Markdown modes, verified keyboard shortcuts, supported document behavior and the current local-only save boundary. Icon actions expose descriptive hover/focus titles.

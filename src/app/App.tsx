@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EditorState } from '@codemirror/state';
 import type { DocumentScrollPosition } from '../modules/editor/navigation/scroll-position';
-import { GitBranch, Paperclip, Search, Settings, FolderPlus, Upload, PanelLeftClose, Trash2, Check, AlertCircle, LoaderCircle, X, LockKeyhole } from 'lucide-react';
+import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, Trash2, Check, AlertCircle, LoaderCircle, X, LockKeyhole } from 'lucide-react';
 import { WorkspaceCreateMenu } from '../modules/workspace/WorkspaceCreateMenu';
 import { createOfficeDocumentBlob, type OfficeDocumentKind } from '../modules/documents/create-office-document';
 import { EditorWorkspace } from '../modules/editor/EditorWorkspace';
@@ -11,6 +11,7 @@ import type { SearchMatchRange } from '../modules/search/search-query';
 import { settingsStore, workspaceStore } from '../infrastructure/storage/database';
 import { DEFAULT_PREFERENCES, type AppPreferences } from '../modules/settings/preferences';
 import { SettingsDialog } from '../modules/settings/SettingsDialog';
+import { HelpDialog } from '../modules/help/HelpDialog';
 import type { BinaryDocumentRecord, DocumentRecord } from '../core/domain/document-source';
 import { binaryDocumentSource, documentSource } from '../infrastructure/storage/local-document-source';
 import { workspaceFileSystem } from '../infrastructure/storage/local-workspace-file-system';
@@ -86,6 +87,7 @@ export function App() {
   const [preferences, setPreferences] = useState<AppPreferences>(DEFAULT_PREFERENCES);
   const [mode, setMode] = useState<EditorMode>(DEFAULT_PREFERENCES.defaultMode);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [attachmentsNoteId, setAttachmentsNoteId] = useState<string | null>(null);
   const [notes, setNotes] = useState<DocumentRecord[]>([]);
   const [fileNodes, setFileNodes] = useState<WorkspaceFileNode[]>([]);
@@ -691,6 +693,7 @@ export function App() {
         <div className="repo-indicator"><GitBranch size={15} /><span>{activeRepository?.name ?? 'Репозиторій не активний'}</span></div>
         <div className="top-actions">
           <button className="icon-button" aria-label="Пошук у робочому просторі" title="Пошук по всіх локальних нотатках і документах" onClick={() => setSearchOpen(true)} disabled={saveState === 'loading'}><Search size={18} /></button>
+          <button className="icon-button" aria-label="Довідка" title="Довідка" onClick={() => setHelpOpen(true)}><CircleHelp size={18} /></button>
           <button className="icon-button" aria-label="Налаштування" title="Налаштування" onClick={() => setSettingsOpen(true)}><Settings size={18} /></button>
         </div>
       </header>
@@ -791,6 +794,7 @@ export function App() {
           </div>
         </section>
       </div>
+      {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
       {settingsOpen && <SettingsDialog preferences={preferences} onChange={updatePreferences} onClose={() => setSettingsOpen(false)} />}
       {activeNote && attachmentsNoteId === activeNote.id && <NoteAttachmentsDialog key={activeNote.id} noteId={activeNote.id} noteTitle={activeNote.title} onClose={() => setAttachmentsNoteId(null)} />}
       {searchOpen && <Suspense fallback={<div className="workspace-search-loading" role="status">Завантаження пошуку…</div>}><SearchDialog notes={notes} onClose={() => setSearchOpen(false)} onOpenResult={result => {
