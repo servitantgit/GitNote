@@ -134,3 +134,41 @@ test('renames, moves by drag and drop, and recursively deletes workspace tree en
   expect(remaining.paths.some(path => path === 'Tree A' || path.startsWith('Tree A/'))).toBe(false);
   expect(remaining.binaryCount).toBe(0);
 });
+
+
+test('mobile file selection closes the navigation drawer for notes and binary documents', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+
+  const sidebar = page.locator('.sidebar');
+  const welcomeNote = sidebar.getByRole('button', { name: 'Моя перша нотатка', exact: true });
+  await expect(welcomeNote).toBeVisible();
+  await welcomeNote.click();
+  await expect(sidebar).toHaveCount(0);
+  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Перемкнути навігацію', exact: true }).click();
+  await expect(sidebar).toBeVisible();
+  await page.getByLabel('Файл для імпорту').setInputFiles({
+    name: 'mobile-sample.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf5sAAAAASUVORK5CYII=', 'base64'),
+  });
+  const imageFile = sidebar.getByRole('button', { name: 'mobile-sample.png', exact: true });
+  await expect(imageFile).toBeVisible();
+  await imageFile.click();
+  await expect(sidebar).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'mobile-sample.png', exact: true })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('desktop file selection keeps the navigation sidebar open', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+
+  const sidebar = page.locator('.sidebar');
+  await sidebar.getByRole('button', { name: 'Моя перша нотатка', exact: true }).click();
+  await expect(sidebar).toBeVisible();
+  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+});

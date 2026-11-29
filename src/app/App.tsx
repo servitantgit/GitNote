@@ -550,11 +550,12 @@ export function App() {
     }
   }, [binaryDocumentRecords, persistWorkspace]);
 
-  const openFileNode = useCallback((node: WorkspaceFileNode) => {
+  const openFileNode = useCallback(async (node: WorkspaceFileNode) => {
     if (!node.documentId) return;
     const note = notes.find(item => item.id === node.documentId);
     if (note) openNote(note);
-    else void openBinaryDocument(node.documentId);
+    else await openBinaryDocument(node.documentId);
+    if (window.matchMedia('(max-width: 700px)').matches) setSidebarOpen(false);
   }, [notes, openNote, openBinaryDocument]);
 
   const importBinaryDocument = useCallback(async (file: File) => {

@@ -3,6 +3,7 @@
 All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
+- Close the mobile navigation drawer after opening a file, while keeping it open for folder navigation and preserving the desktop sidebar; cover note, binary-file and desktop behavior in Chromium.
 - Distinguish the selected destination folder from the active document in the workspace tree, with a quieter folder marker and Chromium visual-state coverage.
 - Highlight the active document in the workspace tree and automatically expand its ancestor folders when switching tabs; cover active-row state and visibility in Chromium.
 - Give file-tree action buttons item-specific accessible names so assistive technology can distinguish actions for different files and folders; cover folder and file labels in Chromium.
