@@ -487,7 +487,6 @@ export function App() {
       setStorageError('Дочекайтеся завершення поточного збереження перед видаленням.');
       return;
     }
-    const kindLabel = node.kind === 'folder' ? 'папку та весь її вміст' : 'файл';
     const details = [
       removedNotes.length ? `Нотаток: ${removedNotes.length}` : '',
       removedNodes.length - removedNotes.length ? `Інших елементів: ${removedNodes.length - removedNotes.length}` : '',
