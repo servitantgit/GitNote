@@ -20,5 +20,6 @@ describe('sandboxed HTML preview document', () => {
     expect(result).toContain("object-src 'none'");
     expect(result).toContain("frame-src 'none'");
     expect(result).toContain("worker-src 'none'");
+    expect(result).toContain('event.data === "gitnote:print"');
   });
 });

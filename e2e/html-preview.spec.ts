@@ -34,7 +34,7 @@ test('renders HTML scripts in an opaque sandbox without access to GitNote', asyn
 
   const iframe = page.getByTestId('sandboxed-html-preview');
   await expect(iframe).toBeVisible();
-  await expect(iframe).toHaveAttribute('sandbox', 'allow-scripts allow-forms');
+  await expect(iframe).toHaveAttribute('sandbox', 'allow-scripts allow-forms allow-modals');
   await expect(iframe).toHaveAttribute('referrerpolicy', 'no-referrer');
 
   const preview = page.frameLocator('[data-testid="sandboxed-html-preview"]');
@@ -53,7 +53,7 @@ test('updates the sandboxed HTML preview when its source is edited', async ({ pa
 
   await expect(page.getByTestId('sandboxed-html-preview')).toBeVisible();
   await page.getByTestId('de-code-toggle').click();
-  const source = page.locator('.de-source-input');
+  const source = page.locator('.de-src-input');
   await expect(source).toBeVisible();
   await source.fill('<!doctype html><html><body><p>Updated preview</p></body></html>');
 

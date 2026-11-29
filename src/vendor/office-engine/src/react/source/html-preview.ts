@@ -5,6 +5,7 @@
  * an opaque origin and cannot read the GitNote document, storage or parent DOM.
  * Network resources are permitted for interactive pages; relative URLs are sent
  * to a deliberately non-GitNote base host instead of the application origin.
+ * A narrow message bridge lets the host request printing without reading the frame.
  */
 const CSP = [
   "default-src 'none'",
@@ -24,5 +25,6 @@ const CSP = [
 
 export function createHtmlPreviewDocument(html: string): string {
   const policy = CSP.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
-  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${policy}"><base href="https://invalid.invalid/">${html}`
+  const printBridge = '<script>window.addEventListener("message", event => { if (event.source === window.parent && event.data === "gitnote:print") window.print(); });</script>'
+  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${policy}"><base href="https://invalid.invalid/">${printBridge}${html}`
 }

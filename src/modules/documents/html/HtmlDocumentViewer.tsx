@@ -16,12 +16,15 @@ interface Props {
 export function HtmlDocumentViewer({ document, editable = true, onSave, onDirtyChange, onError, printRequest, downloadRequest }: Props) {
   const controller = useMemo(() => createViewerController(), []);
   const viewerState = useViewerState(controller);
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const savedBlob = useRef<Blob | null>(null);
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
 
   useEffect(() => {
-    if (printRequest > 0 && !viewerState.loading && viewerState.kind) controller.print();
+    if (printRequest > 0 && !viewerState.loading && viewerState.kind) {
+      rootRef.current?.querySelector<HTMLIFrameElement>('[data-testid="sandboxed-html-preview"]')?.contentWindow?.postMessage('gitnote:print', '*');
+    }
   }, [controller, printRequest, viewerState.loading, viewerState.kind]);
 
   useEffect(() => {
@@ -33,6 +36,7 @@ export function HtmlDocumentViewer({ document, editable = true, onSave, onDirtyC
 
   return (
     <div
+      ref={rootRef}
       className="html-document-viewer"
       data-testid="html-document-viewer"
       style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', overflow: 'hidden' }}

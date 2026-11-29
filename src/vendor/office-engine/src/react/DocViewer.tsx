@@ -697,7 +697,7 @@ function Viewer(props: DocViewerProps) {
         key={clientKey(client)}
         className="de-html-preview"
         title={`${title || 'HTML'} preview`}
-        sandbox="allow-scripts allow-forms"
+        sandbox="allow-scripts allow-forms allow-modals"
         referrerPolicy="no-referrer"
         srcDoc={createHtmlPreviewDocument(code)}
         style={{ display: 'block', width: '100%', height: '100%', minWidth: 0, minHeight: 0, border: 0, background: '#fff' }}
