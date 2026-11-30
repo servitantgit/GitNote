@@ -92,6 +92,7 @@ async function readDatabase(page: Page) {
     notes: Array<Record<string, unknown>>;
     nodes: Array<Record<string, unknown>>;
     binaryDocuments: Array<{ id: string; title: string; mediaType: string; contentSize: number }>;
+    remoteFiles: Array<Record<string, unknown>>;
     searchIndex?: { count: number; indexes: Array<{ name: string; multiEntry: boolean }> };
     workspace?: Record<string, unknown>;
   }>((resolve, reject) => {
@@ -99,16 +100,17 @@ async function readDatabase(page: Page) {
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
       const db = request.result;
-      const stores = ['drafts', 'notes', 'fileNodes', 'workspaces', 'binaryDocuments', 'searchDocuments', 'settings', 'noteAttachments'].filter(name => db.objectStoreNames.contains(name));
+      const stores = ['drafts', 'notes', 'fileNodes', 'workspaces', 'binaryDocuments', 'searchDocuments', 'settings', 'noteAttachments', 'remoteFiles'].filter(name => db.objectStoreNames.contains(name));
       const result: {
         nativeVersion: number;
         drafts: Array<Record<string, unknown>>;
         notes: Array<Record<string, unknown>>;
         nodes: Array<Record<string, unknown>>;
         binaryDocuments: Array<{ id: string; title: string; mediaType: string; contentSize: number }>;
+        remoteFiles: Array<Record<string, unknown>>;
         searchIndex?: { count: number; indexes: Array<{ name: string; multiEntry: boolean }> };
         workspace?: Record<string, unknown>;
-      } = { nativeVersion: db.version, drafts: [], notes: [], nodes: [], binaryDocuments: [] };
+      } = { nativeVersion: db.version, drafts: [], notes: [], nodes: [], binaryDocuments: [], remoteFiles: [] };
       const transaction = db.transaction(stores, 'readonly');
       if (stores.includes('drafts')) transaction.objectStore('drafts').getAll().onsuccess = event => {
         result.drafts = (event.target as IDBRequest).result;
@@ -130,6 +132,9 @@ async function readDatabase(page: Page) {
           contentSize: (document.content as Blob).size,
         }));
       };
+      if (stores.includes('remoteFiles')) transaction.objectStore('remoteFiles').getAll().onsuccess = event => {
+        result.remoteFiles = (event.target as IDBRequest).result;
+      };
       if (stores.includes('searchDocuments')) {
         const store = transaction.objectStore('searchDocuments');
         result.searchIndex = {
@@ -148,7 +153,7 @@ async function readDatabase(page: Page) {
 }
 
 
-test('upgrades a version 6 database by adding the search index without changing existing data', async ({ page }) => {
+test('upgrades a version 6 database with search and remote baseline stores without changing existing data', async ({ page }) => {
   const noteId = 'legacy-note-v6';
   const binaryId = 'legacy-binary-v6';
   await seedLegacyDatabase(page, 6, {
@@ -203,7 +208,7 @@ test('upgrades a version 6 database by adding the search index without changing 
   await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Version six note');
   const stored = await readDatabase(page);
-  expect(stored.nativeVersion).toBe(90);
+  expect(stored.nativeVersion).toBe(100);
   expect(stored.notes).toContainEqual(expect.objectContaining({
     id: noteId,
     content: 'Existing Markdown content must survive',
@@ -227,6 +232,7 @@ test('upgrades a version 6 database by adding the search index without changing 
     mediaType: 'text/plain',
     contentSize: 21,
   }));
+  expect(stored.remoteFiles).toEqual([]);
   expect(stored.searchIndex).toEqual(expect.objectContaining({
     count: 0,
     indexes: expect.arrayContaining([
@@ -252,6 +258,7 @@ test('upgrades a version 1 database without losing existing drafts', async ({ pa
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
   const stored = await readDatabase(page);
   expect(stored.nativeVersion).toBe(90);
+  expect(stored.remoteFiles).toEqual([]);
   expect(stored.drafts).toContainEqual(expect.objectContaining({
     id: 'legacy-draft-v1',
     content: 'Draft from schema version 1',
