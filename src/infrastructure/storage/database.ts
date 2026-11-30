@@ -1,18 +1,9 @@
 import Dexie, { type EntityTable } from 'dexie';
 import type { WorkspaceSnapshot } from '../../core/domain/workspace';
+import type { RemoteFileBaseline } from '../../core/domain/working-tree';
 import type { BinaryDocumentRecord, DocumentAttachmentRecord, DocumentRecord } from '../../core/domain/document-source';
 import { normalizeWorkspacePath, type WorkspaceFileNode } from '../../core/domain/workspace-file-system';
 import { DEFAULT_PREFERENCES, type AppPreferences } from '../../modules/settings/preferences';
-
-export interface RemoteFileBaseline {
-  id: string;
-  repositoryId: string;
-  path: string;
-  sha: string;
-  mode: '100644' | '100755';
-  documentId: string;
-  kind: 'note' | 'binary';
-}
 
 export interface LocalDraft {
   id: string;

@@ -1,5 +1,6 @@
 import type { WorkspaceFileNode, WorkspaceFileSystem } from '../../core/domain/workspace-file-system';
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
+import type { RemoteFileBaseline } from '../../core/domain/working-tree';
 import { normalizeWorkspacePath, parentWorkspacePath, validateWorkspaceName, workspacePathName } from '../../core/domain/workspace-file-system';
 import { database } from './database';
 import { rewriteWorkspaceMarkdownLinks } from './markdown-workspace-links';
@@ -37,7 +38,7 @@ export async function importRemoteWorkspaceFiles(
   const nodes: WorkspaceFileNode[] = [];
   const notes: DocumentRecord[] = [];
   const binaries: BinaryDocumentRecord[] = [];
-  const remoteFiles: import('./database').RemoteFileBaseline[] = [];
+  const remoteFiles: RemoteFileBaseline[] = [];
   for (const file of files) {
     const segments = file.path.split('/');
     let parentPath = '';
@@ -89,7 +90,9 @@ export async function importRemoteWorkspaceFiles(
         && existingNodes.every(node => expectedPaths.has(node.path));
       const baselineMatches = existingRemoteFiles.length === remoteFiles.length && remoteFiles.every(file => {
         const existing = existingRemoteFiles.find(item => item.path === file.path);
-        return existing?.sha === file.sha && existing.mode === file.mode && existing.documentId === file.documentId && existing.kind === file.kind;
+        const existingNode = existingNodes.find(item => item.kind === 'file' && item.path === file.path);
+        return existing?.sha === file.sha && existing.mode === file.mode && existing.kind === file.kind
+          && existing.documentId === existingNode?.documentId;
       });
       const importedFilesMatch = files.every(file => {
         const node = existingNodes.find(item => item.kind === 'file' && item.path === file.path);

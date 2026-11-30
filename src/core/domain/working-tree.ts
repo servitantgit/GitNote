@@ -1,13 +1,3 @@
-export type WorkingTreeChangeKind = 'added' | 'modified' | 'deleted' | 'renamed';
-
-export interface WorkingTreeDocument {
-  id: string;
-  path: string;
-  kind: 'note' | 'binary';
-  syncState: 'local' | 'clean' | 'dirty' | 'conflict';
-  baseSha?: string;
-}
-
 export interface RemoteFileBaseline {
   id: string;
   repositoryId: string;
@@ -16,6 +6,16 @@ export interface RemoteFileBaseline {
   mode: '100644' | '100755';
   documentId: string;
   kind: 'note' | 'binary';
+}
+
+export type WorkingTreeChangeKind = 'added' | 'modified' | 'deleted' | 'renamed';
+
+export interface WorkingTreeDocument {
+  id: string;
+  path: string;
+  kind: 'note' | 'binary';
+  syncState: 'local' | 'clean' | 'dirty' | 'conflict';
+  baseSha?: string;
 }
 
 export interface WorkingTreeChange {

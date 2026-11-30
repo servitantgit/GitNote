@@ -63,15 +63,16 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
       request.onerror = () => reject(request.error);
     });
     const result = await new Promise<{ notes: Array<{ repositoryId: string; path: string; baseSha?: string; baseMode?: string; syncState: string; content: string }>; binaries: Array<{ repositoryId: string; path: string; baseSha?: string; baseMode?: string; syncState: string; size: number; bytes: number[] }> }>((resolve, reject) => {
-      const transaction = db.transaction(['notes', 'binaryDocuments'], 'readonly');
+      const transaction = db.transaction(['notes', 'binaryDocuments', 'remoteFiles'], 'readonly');
       const notes = transaction.objectStore('notes').getAll();
       const binaries = transaction.objectStore('binaryDocuments').getAll();
+      const remoteFiles = transaction.objectStore('remoteFiles').getAll();
       transaction.oncomplete = async () => {
         const binaryRecords = await Promise.all(binaries.result.map(async (file: { repositoryId: string; path: string; baseSha?: string; baseMode?: string; syncState: string; size: number; content: Blob }) => ({
           repositoryId: file.repositoryId, path: file.path, baseSha: file.baseSha, baseMode: file.baseMode, syncState: file.syncState,
           size: file.size, bytes: [...new Uint8Array(await file.content.arrayBuffer())],
         })));
-        resolve({ notes: notes.result, binaries: binaryRecords });
+        resolve({ notes: notes.result, binaries: binaryRecords, remoteFiles: remoteFiles.result });
       };
       transaction.onerror = () => reject(transaction.error);
     });
@@ -83,6 +84,10 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   expect(stored.binaries.some(file => file.repositoryId === 'owner/notes' && file.path === 'assets/data.bin'
     && file.baseSha === 'binary-blob' && file.baseMode === '100644' && file.syncState === 'clean' && file.size === 4)).toBe(true);
   expect(stored.binaries.find(file => file.repositoryId === 'owner/notes' && file.path === 'assets/data.bin')?.bytes).toEqual([0, 1, 2, 255]);
+  expect(stored.remoteFiles).toEqual(expect.arrayContaining([
+    expect.objectContaining({ repositoryId: 'owner/notes', path: 'README.md', sha: 'readme-blob', mode: '100644', kind: 'note' }),
+    expect.objectContaining({ repositoryId: 'owner/notes', path: 'assets/data.bin', sha: 'binary-blob', mode: '100644', kind: 'binary' }),
+  ]));
   const localNote = stored.notes.find(note => note.repositoryId === 'local-workspace' && note.title === 'Моя перша нотатка');
   expect(localNote).toBeDefined();
   await page.locator('.cm-content').fill('# Local edit retained');
