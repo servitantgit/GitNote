@@ -5,6 +5,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   const markdownBytes = Buffer.from(markdown, 'utf8');
   const binaryBytes = Buffer.from([0, 1, 2, 255]);
   await page.addInitScript(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-token'));
+  const gitWrites: Array<{ method: string; path: string; body: Record<string, unknown> | null }> = [];
   await page.route('https://api.github.com/**', async route => {
     if (route.request().method() === 'OPTIONS') {
       await route.fulfill({ status: 204, headers: {
@@ -18,6 +19,8 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
       status, json, headers: { 'access-control-allow-origin': '*' },
     });
     const url = new URL(route.request().url());
+    const requestBody = route.request().postDataJSON() as Record<string, unknown> | null;
+    if (['POST', 'PATCH'].includes(route.request().method())) gitWrites.push({ method: route.request().method(), path: url.pathname, body: requestBody });
     if (url.pathname === '/user/repos') {
       await fulfillJson([{
         id: 42, name: 'notes', full_name: 'owner/notes', private: true,
@@ -38,6 +41,12 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
       await fulfillJson({ encoding: 'base64', content: markdownBytes.toString('base64'), size: markdownBytes.length });
     } else if (url.pathname === '/repos/owner/notes/git/blobs/binary-blob') {
       await fulfillJson({ encoding: 'base64', content: binaryBytes.toString('base64'), size: binaryBytes.length });
+    } else if (url.pathname === '/repos/owner/notes/git/trees' && route.request().method() === 'POST') {
+      await fulfillJson({ sha: 'commit-tree' });
+    } else if (url.pathname === '/repos/owner/notes/git/commits' && route.request().method() === 'POST') {
+      await fulfillJson({ sha: 'commit-sha', html_url: 'https://github.com/owner/notes/commit/commit-sha' });
+    } else if (url.pathname === '/repos/owner/notes/git/refs/heads/main' && route.request().method() === 'PATCH') {
+      await fulfillJson({ ref: 'refs/heads/main', object: { sha: 'commit-sha' } });
     } else {
       await fulfillJson({ message: `Unexpected endpoint: ${url.pathname}` }, 404);
     }
@@ -193,4 +202,32 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   await expect(deletePreview).toContainText('Видалити');
   await expect(deletePreview).toContainText('README.md');
   await deletePreview.getByRole('button', { name: 'Закрити', exact: true }).click();
+
+  await page.getByRole('button', { name: 'Коміт', exact: true }).click();
+  await page.getByLabel('Повідомлення коміту').fill('Remove deleted README');
+  await page.getByRole('button', { name: 'Створити коміт', exact: true }).click();
+  await expect(page.getByTestId('working-tree-panel')).toContainText('Коміт створено: commit-');
+  await expect(page.getByTestId('working-tree-panel')).toContainText('Немає локальних змін');
+  expect(gitWrites.some(write => write.method === 'POST' && write.path.endsWith('/git/trees')
+    && Array.isArray(write.body.tree)
+    && (write.body.tree as Array<{ path: string; sha: string | null }>).some(entry => entry.path === 'README.md' && entry.sha === null))).toBe(true);
+  expect(gitWrites.filter(write => write.method === 'POST' && write.path.endsWith('/git/commits'))).toHaveLength(1);
+  expect(gitWrites.some(write => write.method === 'PATCH' && write.path.endsWith('/git/refs/heads/main')
+    && write.body.sha === 'commit-sha' && write.body.force === false)).toBe(true);
+  const committedBaseline = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('gitnote-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const paths = await new Promise<string[]>((resolve, reject) => {
+      const transaction = db.transaction('remoteFiles', 'readonly');
+      const request = transaction.objectStore('remoteFiles').getAll();
+      transaction.oncomplete = () => resolve(request.result.filter((item: { repositoryId: string }) => item.repositoryId === 'owner/notes').map((item: { path: string }) => item.path));
+      transaction.onerror = () => reject(transaction.error);
+    });
+    db.close();
+    return paths;
+  });
+  expect(committedBaseline).not.toContain('README.md');
 });

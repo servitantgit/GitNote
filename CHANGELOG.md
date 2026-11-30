@@ -1,5 +1,7 @@
 # Changelog
 
+- Add an explicit atomic Commit action to Git Working Tree, preserving binary blobs and reusing unchanged moved-file blobs.
+
 All notable changes to GitNotes are documented here.
 
 ## [Unreleased]

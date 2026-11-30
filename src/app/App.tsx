@@ -32,6 +32,7 @@ import { WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType, typ
 import { GitHubConnectionDialog, type GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
 import { GitHubClient } from '../infrastructure/github/github-client';
 import { importGitHubRepository } from '../infrastructure/github/github-repository-loader';
+import { commitWorkingTree } from '../infrastructure/github/commit-working-tree';
 import { readGitHubAccessToken } from '../infrastructure/github/github-session';
 import './app.css';
 
@@ -103,6 +104,8 @@ export function App() {
   const [workingTreeChanges, setWorkingTreeChanges] = useState<import('../core/domain/working-tree').WorkingTreeChange[]>([]);
   const [workingTreeLoading, setWorkingTreeLoading] = useState(false);
   const [workingTreeError, setWorkingTreeError] = useState<string | null>(null);
+  const [workingTreeCommitting, setWorkingTreeCommitting] = useState(false);
+  const [workingTreeNotice, setWorkingTreeNotice] = useState<string | null>(null);
   const [selectedFolderPath, setSelectedFolderPath] = useState('');
   const [binaryDocumentRecords, setBinaryDocumentRecords] = useState<Record<string, BinaryDocumentRecord>>({});
   const [binaryUiState, setBinaryUiState] = useState<Record<string, { dirty: boolean; saveState: SaveState; printRequest: number; downloadRequest: number }>>({});
@@ -790,6 +793,69 @@ export function App() {
     setGithubConnectionOpen(false);
   };
 
+  const createWorkingTreeCommit = async () => {
+    if (activeRepositoryId === LOCAL_REPOSITORY_ID || workingTreeCommitting) return;
+    if (saveState === 'saving') {
+      setWorkingTreeError('Дочекайтеся завершення локального збереження перед комітом.');
+      return;
+    }
+    let currentChanges;
+    try {
+      currentChanges = await readWorkingTree(activeRepositoryId, notes);
+    } catch (error) {
+      setWorkingTreeError(error instanceof Error ? error.message : 'Не вдалося прочитати локальні зміни.');
+      return;
+    }
+    if (!currentChanges.length) return;
+    const message = await requestWorkspacePrompt({
+      title: 'Створити коміт', label: 'Повідомлення коміту',
+      initialValue: `Update ${currentChanges.length} files`, confirmLabel: 'Створити коміт',
+    });
+    if (message === null || !message.trim()) return;
+    const unsavedBinary = Object.values(binaryDocumentRecords).some(document =>
+      document.repositoryId === activeRepositoryId && binaryUiState[document.id]?.dirty,
+    );
+    if (unsavedBinary) {
+      setWorkingTreeError('Спочатку збережіть відкриті Office або HTML-документи.');
+      return;
+    }
+    setWorkingTreeCommitting(true);
+    setWorkingTreeError(null);
+    setWorkingTreeNotice(null);
+    try {
+      await flushPendingNoteSaves();
+      const token = readGitHubAccessToken();
+      if (!token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
+      const branch = activeRepository.selectedBranch ?? activeRepository.defaultBranch;
+      const client = new GitHubClient(token, activeRepository.owner, activeRepository.name);
+      const result = await commitWorkingTree(client, activeRepositoryId, branch, activeRepository.lastKnownHead ?? '', message.trim());
+      const committedById = new Map(result.documents.map(document => [document.id, document]));
+      setNotes(current => current.map(note => {
+        const committed = committedById.get(note.id);
+        if (!committed || committed.kind !== 'note') return note;
+        const unchanged = note.content === committed.contentSnapshot && note.path === committed.path;
+        return { ...note, baseSha: committed.baseSha, baseMode: committed.mode, syncState: unchanged ? 'clean' : 'dirty' };
+      }));
+      setBinaryDocumentRecords(current => Object.fromEntries(Object.entries(current).map(([id, document]) => {
+        const committed = committedById.get(id);
+        if (!committed || committed.kind !== 'binary') return [id, document];
+        return [id, { ...document, baseSha: committed.baseSha, baseMode: committed.mode, syncState: binaryUiState[id]?.dirty ? 'dirty' : 'clean' }];
+      })));
+      const manager = managerRef.current;
+      if (manager) {
+        manager.registerRepository({ ...activeRepository, lastKnownHead: result.commit.sha });
+        persistWorkspace(manager);
+      }
+      setWorkingTreeNotice(`Коміт створено: ${result.commit.sha.slice(0, 7)}`);
+      setWorkingTreeError(null);
+      setStorageError(null);
+    } catch (error) {
+      setWorkingTreeError(error instanceof Error ? error.message : 'Не вдалося створити коміт.');
+    } finally {
+      setWorkingTreeCommitting(false);
+    }
+  };
+
   const saveLabel = saveState === 'saving' ? 'Збереження…'
     : saveState === 'error' ? 'Помилка збереження'
       : saveState === 'loading' ? 'Завантаження…' : 'Збережено локально';
@@ -859,9 +925,9 @@ export function App() {
             onRename={node => void renameTreeNode(node)}
             onMove={(node, target) => void moveTreeNode(node, target)}
             onDelete={node => void deleteTreeNode(node)}
-            disabled={saveState === 'loading' || saveState === 'saving'}
+            disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting}
           />
-          {isRemoteRepository && <WorkingTreePanel changes={workingTreeChanges} loading={workingTreeLoading} error={workingTreeError} />}
+          {isRemoteRepository && <WorkingTreePanel changes={workingTreeChanges} loading={workingTreeLoading} error={workingTreeError} notice={workingTreeNotice} committing={workingTreeCommitting} onCommit={() => void createWorkingTreeCommit()} />}
           <div className="sidebar-footer"><span className="status-dot" />{isRemoteRepository ? 'Зміни зберігаються локально' : 'Лише локальне збереження'}</div>
         </aside>}
         <section className="document-area">

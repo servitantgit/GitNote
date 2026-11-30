@@ -191,3 +191,8 @@
   .commit-preview-dialog { border-radius: 12px; }
   .commit-preview-header, .commit-preview-content { padding-left: 14px; padding-right: 14px; }
 }
+
+.working-tree-commit-button { min-height: 25px; padding: 3px 8px; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent); color: white; font: inherit; font-size: 9px; font-weight: 700; cursor: pointer; }
+.working-tree-commit-button:hover:not(:disabled) { filter: brightness(1.08); }
+.working-tree-commit-button:disabled { opacity: .55; cursor: not-allowed; }
+.working-tree-commit-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

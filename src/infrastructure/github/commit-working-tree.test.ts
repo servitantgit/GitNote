@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest';
+import type { RemoteFileBaseline, WorkingTreeChange } from '../../core/domain/working-tree';
+import { buildWorkingTreeCommitPlan } from './commit-working-tree';
+const baseline: RemoteFileBaseline[] = [
+  { id: 'repo:old.md', repositoryId: 'repo', path: 'old.md', sha: 'old-blob', mode: '100755', documentId: 'moved', kind: 'note' },
+  { id: 'repo:edit.pdf', repositoryId: 'repo', path: 'edit.pdf', sha: 'pdf-old', mode: '100644', documentId: 'edited', kind: 'binary' },
+  { id: 'repo:gone.md', repositoryId: 'repo', path: 'gone.md', sha: 'gone-blob', mode: '100644', documentId: 'gone', kind: 'note' },
+];
+describe('Working Tree commit plan', () => {
+  it('reuses unchanged moved blobs, writes modified and added content, and deletes old paths', async () => {
+    const changes: WorkingTreeChange[] = [
+      { id: 'renamed:moved', kind: 'renamed', documentId: 'moved', documentKind: 'note', path: 'new.md', previousPath: 'old.md', baseSha: 'old-blob' },
+      { id: 'modified:edited', kind: 'modified', documentId: 'edited', documentKind: 'binary', path: 'edit.pdf', baseSha: 'pdf-old' },
+      { id: 'added:new', kind: 'added', documentId: 'new', documentKind: 'note', path: 'new-note.md' },
+      { id: 'deleted:gone', kind: 'deleted', documentId: 'gone', documentKind: 'note', path: 'gone.md', baseSha: 'gone-blob' },
+    ];
+    const plan = await buildWorkingTreeCommitPlan(changes, baseline, [
+      { id: 'moved', repositoryId: 'repo', title: 'New', path: 'new.md', content: 'unchanged', syncState: 'clean', baseSha: 'old-blob', baseMode: '100755', createdAt: 1, updatedAt: 2, kind: 'note' },
+      { id: 'edited', repositoryId: 'repo', title: 'edit.pdf', path: 'edit.pdf', content: new Blob([new Uint8Array([0, 1, 255])]), mediaType: 'application/pdf', size: 3, syncState: 'dirty', baseSha: 'pdf-old', baseMode: '100644', createdAt: 1, updatedAt: 3, kind: 'binary' },
+      { id: 'new', repositoryId: 'repo', title: 'New', path: 'new-note.md', content: 'Український текст', syncState: 'local', createdAt: 1, updatedAt: 4, kind: 'note' },
+    ]);
+    expect(plan.changes).toEqual([
+      { path: 'new.md', action: 'reuse', blobSha: 'old-blob', mode: '100755' },
+      { path: 'old.md', action: 'delete' },
+      { path: 'edit.pdf', action: 'write', contentBase64: 'AAH/', mode: '100644' },
+      { path: 'new-note.md', action: 'write', contentBase64: '0KPQutGA0LDRl9C90YHRjNC60LjQuSDRgtC10LrRgdGC', mode: '100644' },
+      { path: 'gone.md', action: 'delete' },
+    ]);
+    expect(plan.documents.map(document => document.id)).toEqual(['moved', 'edited', 'new']);
+  });
+  it('writes moved files when their content changed after relocation', async () => {
+    const plan = await buildWorkingTreeCommitPlan([
+      { id: 'renamed:edited', kind: 'renamed', documentId: 'moved', documentKind: 'note', path: 'new.md', previousPath: 'old.md', baseSha: 'old-blob', modifiedAfterRename: true },
+    ], baseline, [
+      { id: 'moved', repositoryId: 'repo', title: 'New', path: 'new.md', content: 'changed', syncState: 'dirty', baseSha: 'old-blob', baseMode: '100755', createdAt: 1, updatedAt: 5, kind: 'note' },
+    ]);
+    expect(plan.changes).toEqual([
+      { path: 'new.md', action: 'write', contentBase64: 'Y2hhbmdlZA==', mode: '100755' },
+      { path: 'old.md', action: 'delete' },
+    ]);
+  });
+  it('does not delete a path replaced by another staged document', async () => {
+    const plan = await buildWorkingTreeCommitPlan([
+      { id: 'deleted:gone', kind: 'deleted', documentId: 'gone', documentKind: 'note', path: 'gone.md', baseSha: 'gone-blob' },
+      { id: 'added:replacement', kind: 'added', documentId: 'replacement', documentKind: 'note', path: 'gone.md' },
+    ], baseline, [
+      { id: 'replacement', repositoryId: 'repo', title: 'Replacement', path: 'gone.md', content: 'new', syncState: 'local', createdAt: 1, updatedAt: 5, kind: 'note' },
+    ]);
+    expect(plan.changes).toEqual([{ path: 'gone.md', action: 'write', contentBase64: 'bmV3', mode: '100644' }]);
+  });
+  it('does not allow committing unresolved document conflicts', async () => {
+    await expect(buildWorkingTreeCommitPlan([
+      { id: 'modified:edited', kind: 'modified', documentId: 'edited', documentKind: 'binary', path: 'edit.pdf', baseSha: 'pdf-old' },
+    ], baseline, [
+      { id: 'edited', repositoryId: 'repo', title: 'edit.pdf', path: 'edit.pdf', content: new Blob(), mediaType: 'application/pdf', size: 0, syncState: 'conflict', baseSha: 'pdf-old', baseMode: '100644', createdAt: 1, updatedAt: 3, kind: 'binary' },
+    ])).rejects.toThrow('Resolve the conflict');
+  });
+});

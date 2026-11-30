@@ -8,6 +8,9 @@ interface Props {
   changes: WorkingTreeChange[];
   loading?: boolean;
   error?: string | null;
+  notice?: string | null;
+  committing?: boolean;
+  onCommit?: () => void;
 }
 
 function changeLabel(change: WorkingTreeChange): string {
@@ -82,7 +85,7 @@ function CommitPreviewDialog({ changes, onClose }: CommitPreviewProps) {
   );
 }
 
-export function WorkingTreePanel({ changes, loading = false, error = null }: Props) {
+export function WorkingTreePanel({ changes, loading = false, error = null, notice = null, committing = false, onCommit }: Props) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const added = changes.filter(change => change.kind === 'added').length;
   const modified = changes.filter(change => change.kind === 'modified' || (change.kind === 'renamed' && change.modifiedAfterRename)).length;
@@ -96,10 +99,14 @@ export function WorkingTreePanel({ changes, loading = false, error = null }: Pro
           <strong>Зміни Git</strong>
           <div className="working-tree-actions">
             <span className={changes.length ? 'working-tree-count has-changes' : 'working-tree-count'} aria-label={`Кількість змін: ${changes.length}`}>{changes.length}</span>
-            {changes.length > 0 && <button type="button" className="working-tree-preview-button"
-              onClick={() => setPreviewOpen(true)}>Попередній перегляд коміту</button>}
+            {changes.length > 0 && <>
+              <button type="button" className="working-tree-preview-button" onClick={() => setPreviewOpen(true)}>Перегляд</button>
+              <button type="button" className="working-tree-commit-button" disabled={committing || loading || !onCommit}
+                onClick={onCommit}>{committing ? 'Створення…' : 'Коміт'}</button>
+            </>}
           </div>
         </div>
+        {notice && <p className="working-tree-message" role="status">{notice}</p>}
         {error ? <p className="working-tree-message error" role="status">{error}</p>
           : loading ? <p className="working-tree-message" role="status">Оновлення списку…</p>
             : changes.length === 0 ? <p className="working-tree-message">Немає локальних змін</p>
