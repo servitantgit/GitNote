@@ -101,7 +101,7 @@ Desktop/laptop is the primary work environment. Mobile is intended mainly for qu
 - Local workspace repository is registered by the app. Authenticated GitHub repositories can also be registered with a selected branch; registration is persisted in the workspace snapshot.
 - Workspace snapshots are persisted in Dexie.
 - The document tree and editor operate on the explicitly active repository. GitHub branch snapshots are imported into repository-scoped IndexedDB folders, Markdown notes and binary documents; the local workspace remains separate. Markdown notes and binary documents share one format-neutral tab strip.
-- Remote capability checks and the GitHub REST/Git Data transport exist. Imported remote edits are local-only; refresh, branch switching, Working Tree, Commit/Push and conflict handling are not yet connected.
+- Remote capability checks and the GitHub REST/Git Data transport exist. Imported remote edits are local-only. The initial Working Tree foundation now stores the imported file baseline independently from mutable local records and computes added/modified/deleted/moved entries; user-facing review, commit, refresh, branch switching and conflict resolution remain unconnected.
 
 ## Current automated quality gates
 
@@ -188,7 +188,7 @@ Only after editor and local workspace foundations are ready:
 - [x] Initial branch snapshot download into repository-scoped IndexedDB notes, binary documents and VFS folders; repository selector switches the active file tree without changing global tabs or overwriting local workspace data.
 - [x] Server-side OAuth start/callback handlers and public GitHub sign-in entry point; a separate OAuth App and Cloudflare Pages secrets still need deployment configuration.
 - [x] GitHub REST/Git Data transport adapter for account/repository metadata, branch listing, stable recursive tree snapshots, blobs and guarded multi-file commits. Initial snapshot import preserves binary bytes and remote base SHAs; remote writes/refresh remain unconnected.
-- [ ] Repository-scoped Working Tree and explicit change review.
+- [x] Repository-scoped immutable file baseline persisted separately from editable workspace records, plus a pure Working Tree diff model for added, modified, deleted and moved files. This is the data foundation only; user-facing review and commit actions remain planned.
 - [x] Git Data API batch commit construction with one commit for multi-file writes, moves and deletes; branch updates are non-force and recheck the branch head before publication.
 - [ ] Durable Working Tree integration, user-facing stale-branch conflict review and conflict resolution.
 - [ ] History and explicit push/sync actions.

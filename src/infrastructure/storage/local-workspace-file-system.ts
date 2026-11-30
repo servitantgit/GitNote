@@ -37,6 +37,7 @@ export async function importRemoteWorkspaceFiles(
   const nodes: WorkspaceFileNode[] = [];
   const notes: DocumentRecord[] = [];
   const binaries: BinaryDocumentRecord[] = [];
+  const remoteFiles: import('./database').RemoteFileBaseline[] = [];
   for (const file of files) {
     const segments = file.path.split('/');
     let parentPath = '';
@@ -56,6 +57,10 @@ export async function importRemoteWorkspaceFiles(
       id: makeId(), repositoryId, path: file.path, parentPath, name, kind: 'file',
       documentId: id, createdAt: now, updatedAt: now,
     });
+    remoteFiles.push({
+      id: `${repositoryId}:${file.path}`, repositoryId, path: file.path,
+      sha: file.sha, mode: file.mode, documentId: id, kind: file.kind,
+    });
     if (file.kind === 'note') {
       const title = name.replace(/\.(md|markdown|mdown|mkd)$/i, '') || name;
       notes.push({
@@ -71,16 +76,21 @@ export async function importRemoteWorkspaceFiles(
     }
   }
 
-  await database.transaction('rw', database.fileNodes, database.notes, database.binaryDocuments, async () => {
-    const [existingNodes, existingNotes, existingBinaries] = await Promise.all([
+  await database.transaction('rw', database.fileNodes, database.notes, database.binaryDocuments, database.remoteFiles, async () => {
+    const [existingNodes, existingNotes, existingBinaries, existingRemoteFiles] = await Promise.all([
       database.fileNodes.where('repositoryId').equals(repositoryId).toArray(),
       database.notes.where('repositoryId').equals(repositoryId).toArray(),
       database.binaryDocuments.where('repositoryId').equals(repositoryId).toArray(),
+      database.remoteFiles.where('repositoryId').equals(repositoryId).toArray(),
     ]);
     if (existingNodes.length || existingNotes.length || existingBinaries.length) {
       const expectedPaths = new Set([...folders.keys(), ...nodes.map(node => node.path)]);
       const existingPathsMatch = existingNodes.length === expectedPaths.size
         && existingNodes.every(node => expectedPaths.has(node.path));
+      const baselineMatches = existingRemoteFiles.length === remoteFiles.length && remoteFiles.every(file => {
+        const existing = existingRemoteFiles.find(item => item.path === file.path);
+        return existing?.sha === file.sha && existing.mode === file.mode && existing.documentId === file.documentId && existing.kind === file.kind;
+      });
       const importedFilesMatch = files.every(file => {
         const node = existingNodes.find(item => item.kind === 'file' && item.path === file.path);
         if (!node?.documentId) return false;
@@ -89,13 +99,14 @@ export async function importRemoteWorkspaceFiles(
           : existingBinaries.find(item => item.id === node.documentId);
         return Boolean(record && record.path === file.path && record.baseSha === file.sha && record.baseMode === file.mode);
       });
-      if (existingPathsMatch && existingNotes.length === notes.length && existingBinaries.length === binaries.length && importedFilesMatch) return;
+      if (existingPathsMatch && existingNotes.length === notes.length && existingBinaries.length === binaries.length && importedFilesMatch && baselineMatches) return;
       throw new Error('This repository already contains local data. Import was stopped to protect it.');
     }
     const allNodes = [...folders.values(), ...nodes];
     if (allNodes.length) await database.fileNodes.bulkAdd(allNodes);
     if (notes.length) await database.notes.bulkAdd(notes);
     if (binaries.length) await database.binaryDocuments.bulkAdd(binaries);
+    if (remoteFiles.length) await database.remoteFiles.bulkAdd(remoteFiles);
   });
   return { noteCount: notes.length, binaryCount: binaries.length };
 }

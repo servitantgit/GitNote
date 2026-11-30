@@ -4,6 +4,16 @@ import type { BinaryDocumentRecord, DocumentAttachmentRecord, DocumentRecord } f
 import { normalizeWorkspacePath, type WorkspaceFileNode } from '../../core/domain/workspace-file-system';
 import { DEFAULT_PREFERENCES, type AppPreferences } from '../../modules/settings/preferences';
 
+export interface RemoteFileBaseline {
+  id: string;
+  repositoryId: string;
+  path: string;
+  sha: string;
+  mode: '100644' | '100755';
+  documentId: string;
+  kind: 'note' | 'binary';
+}
+
 export interface LocalDraft {
   id: string;
   repositoryId: string;
@@ -44,6 +54,7 @@ class GitNotesDatabase extends Dexie {
   searchDocuments!: EntityTable<LocalSearchDocument, 'id'>;
   settings!: EntityTable<StoredPreferences, 'id'>;
   noteAttachments!: EntityTable<DocumentAttachmentRecord, 'id'>;
+  remoteFiles!: EntityTable<RemoteFileBaseline, 'id'>;
 
   constructor() {
     // Keep the existing database name so previously saved GitNote notes remain accessible.
@@ -165,6 +176,12 @@ class GitNotesDatabase extends Dexie {
       workspaces: 'id, updatedAt', fileNodes: 'id, repositoryId, [repositoryId+path], [repositoryId+parentPath], [repositoryId+kind], documentId',
       binaryDocuments: 'id, repositoryId, title, createdAt, updatedAt, path, syncState', searchDocuments: 'id, documentType, sourceUpdatedAt, *grams',
       settings: 'id', noteAttachments: 'id, noteId, createdAt',
+    });
+    this.version(10).stores({
+      drafts: 'id, repositoryId, path, updatedAt', notes: 'id, repositoryId, title, createdAt, updatedAt, path, syncState',
+      workspaces: 'id, updatedAt', fileNodes: 'id, repositoryId, [repositoryId+path], [repositoryId+parentPath], [repositoryId+kind], documentId',
+      binaryDocuments: 'id, repositoryId, title, createdAt, updatedAt, path, syncState', searchDocuments: 'id, documentType, sourceUpdatedAt, *grams',
+      settings: 'id', noteAttachments: 'id, noteId, createdAt', remoteFiles: 'id, repositoryId, path, documentId',
     });
   }
 }

@@ -1,31 +1,94 @@
-export type ChangeKind = 'added' | 'modified' | 'deleted' | 'renamed' | 'moved';
+export type WorkingTreeChangeKind = 'added' | 'modified' | 'deleted' | 'renamed';
 
-export interface WorkingTreeChange {
+export interface WorkingTreeDocument {
+  id: string;
+  path: string;
+  kind: 'note' | 'binary';
+  syncState: 'local' | 'clean' | 'dirty' | 'conflict';
+  baseSha?: string;
+}
+
+export interface RemoteFileBaseline {
   id: string;
   repositoryId: string;
   path: string;
-  previousPath?: string;
-  kind: ChangeKind;
-  content?: string;
-  binary?: Blob;
-  updatedAt: number;
+  sha: string;
+  mode: '100644' | '100755';
+  documentId: string;
+  kind: 'note' | 'binary';
 }
 
-/** Local journal only. This module deliberately performs no GitHub requests. */
-export class WorkingTree {
-  private readonly changes = new Map<string, WorkingTreeChange>();
+export interface WorkingTreeChange {
+  id: string;
+  kind: WorkingTreeChangeKind;
+  documentId?: string;
+  documentKind: 'note' | 'binary';
+  path: string;
+  previousPath?: string;
+  baseSha?: string;
+  modifiedAfterRename?: boolean;
+}
 
-  stage(change: WorkingTreeChange): void {
-    this.changes.set(`${change.repositoryId}:${change.path}`, change);
-  }
+/**
+ * Compares the local repository snapshot with the immutable imported Git tree.
+ * It never performs storage or network operations; callers supply one repository only.
+ */
+export function buildWorkingTree(
+  baseline: RemoteFileBaseline[],
+  documents: WorkingTreeDocument[],
+): WorkingTreeChange[] {
+  const baselineByDocument = new Map(baseline.map(file => [file.documentId, file]));
+  const documentsById = new Map(documents.map(document => [document.id, document]));
+  const changes: WorkingTreeChange[] = [];
 
-  list(repositoryId: string): WorkingTreeChange[] {
-    return [...this.changes.values()].filter(change => change.repositoryId === repositoryId);
-  }
-
-  clear(repositoryId: string): void {
-    for (const [key, change] of this.changes) {
-      if (change.repositoryId === repositoryId) this.changes.delete(key);
+  for (const original of baseline) {
+    const current = documentsById.get(original.documentId);
+    if (!current) {
+      changes.push({
+        id: `deleted:${original.documentId}`,
+        kind: 'deleted',
+        documentKind: original.kind,
+        path: original.path,
+        baseSha: original.sha,
+        documentId: original.documentId,
+      });
+      continue;
+    }
+    const modified = current.syncState === 'dirty'
+      || (current.baseSha !== undefined && current.baseSha !== original.sha);
+    if (current.path !== original.path) {
+      changes.push({
+        id: `renamed:${original.documentId}`,
+        kind: 'renamed',
+        documentKind: current.kind,
+        path: current.path,
+        previousPath: original.path,
+        baseSha: original.sha,
+        documentId: current.id,
+        modifiedAfterRename: modified,
+      });
+    } else if (modified) {
+      changes.push({
+        id: `modified:${original.documentId}`,
+        kind: 'modified',
+        documentKind: current.kind,
+        path: current.path,
+        baseSha: original.sha,
+        documentId: current.id,
+      });
     }
   }
+
+  for (const document of documents) {
+    if (baselineByDocument.has(document.id)) continue;
+    changes.push({
+      id: `added:${document.id}`,
+      kind: 'added',
+      documentKind: document.kind,
+      path: document.path,
+      documentId: document.id,
+    });
+  }
+
+  return changes.sort((a, b) => a.path.localeCompare(b.path) || a.kind.localeCompare(b.kind));
 }
