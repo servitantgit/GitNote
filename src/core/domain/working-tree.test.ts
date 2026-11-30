@@ -38,4 +38,13 @@ describe('buildWorkingTree', () => {
       { id: 'note-1', path: 'README.md', kind: 'note', syncState: 'clean', baseSha: 'sha-readme' },
     ])).toEqual([]);
   });
+
+  it('keeps an unresolved remote conflict visible even when its base SHA has not advanced', () => {
+    expect(buildWorkingTree([baseline[0]], [
+      { id: 'note-1', path: 'README.md', kind: 'note', syncState: 'conflict', baseSha: 'sha-readme' },
+    ])).toEqual([{
+      id: 'modified:note-1', kind: 'modified', documentKind: 'note',
+      path: 'README.md', baseSha: 'sha-readme', documentId: 'note-1',
+    }]);
+  });
 });

@@ -5,6 +5,8 @@
 All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
+- Add explicit GitHub refresh that downloads a stable branch snapshot and transactionally applies non-conflicting additions, modifications and deletions; preserve overlapping local content, mark it as conflicted and keep the refresh read-only on GitHub.
+- Keep unresolved conflict records visible in Working Tree even when their local base SHA remains unchanged, preventing a subsequent refresh from overwriting them.
 - Add a read-only GitHub branch check that compares the current remote tree with the imported baseline and flags overlaps with local Working Tree changes; it does not download blobs, overwrite local data or update the baseline.
 - Add a read-only commit preview from the repository Working Tree, showing add, update, delete and move operations (including blob reuse for unchanged moves) without writing to GitHub.
 - Add a repository-scoped Git Working Tree panel that lists local additions, edits, renames/moves and deletions against the immutable imported baseline; refresh the view as local note and file state changes, without performing GitHub writes.

@@ -15,7 +15,7 @@ import { HelpDialog } from '../modules/help/HelpDialog';
 import { WorkspaceActionDialog, type WorkspaceActionDialogRequest, type WorkspaceActionDialogResult } from '../modules/workspace/WorkspaceActionDialog';
 import type { BinaryDocumentRecord, DocumentRecord } from '../core/domain/document-source';
 import { binaryDocumentSource, documentSource } from '../infrastructure/storage/local-document-source';
-import { workspaceFileSystem } from '../infrastructure/storage/local-workspace-file-system';
+import { applyRemoteWorkspaceRefresh, workspaceFileSystem } from '../infrastructure/storage/local-workspace-file-system';
 import { resolveLocalWorkspaceImage } from '../infrastructure/storage/local-workspace-image-resolver';
 import { parentWorkspacePath, validateWorkspaceName, workspacePathName, type WorkspaceFileNode } from '../core/domain/workspace-file-system';
 import { WorkspaceFileTree } from '../modules/workspace/WorkspaceFileTree';
@@ -34,7 +34,7 @@ import { printMarkdownDocument } from '../modules/documents/markdown-print';
 import { WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType, type WorkspaceSnapshot } from '../core/domain/workspace';
 import { GitHubConnectionDialog, type GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
 import { GitHubClient } from '../infrastructure/github/github-client';
-import { importGitHubRepository } from '../infrastructure/github/github-repository-loader';
+import { downloadGitHubRepositoryFiles, importGitHubRepository } from '../infrastructure/github/github-repository-loader';
 import { commitWorkingTree } from '../infrastructure/github/commit-working-tree';
 import { readGitHubAccessToken } from '../infrastructure/github/github-session';
 import './app.css';
@@ -901,6 +901,78 @@ export function App() {
     }
   };
 
+  const refreshRemoteRepository = async () => {
+    if (activeRepositoryId === LOCAL_REPOSITORY_ID || remoteChecking) return;
+    setRemoteChecking(true);
+    setRemoteCheckError(null);
+    setWorkingTreeNotice(null);
+    try {
+      if (saveState === 'saving') throw new Error('Дочекайтеся завершення локального збереження.');
+      await flushPendingNoteSaves();
+      const unsavedBinary = Object.values(binaryDocumentRecords).some(document =>
+        document.repositoryId === activeRepositoryId && binaryUiState[document.id]?.dirty,
+      );
+      if (unsavedBinary) throw new Error('Спочатку збережіть відкриті Office або HTML-документи.');
+      const token = readGitHubAccessToken();
+      if (!token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
+      const branch = activeRepository.selectedBranch ?? activeRepository.defaultBranch;
+      const expectedHead = workspace?.repositories.find(repository => repository.id === activeRepositoryId)?.lastKnownHead ?? '';
+      const client = new GitHubClient(token, activeRepository.owner, activeRepository.name);
+      const localChanges = await readWorkingTree(activeRepositoryId, notes);
+      const inspection = await inspectRemoteRepository(client, activeRepositoryId, branch, expectedHead, localChanges);
+      const snapshot = await downloadGitHubRepositoryFiles(client, branch);
+      if (snapshot.headSha !== inspection.headSha) {
+        throw new Error('Гілка GitHub змінилася під час оновлення. Перевірте віддалені зміни ще раз.');
+      }
+      const conflictingPaths = new Set(inspection.changes.filter(change => change.conflictsWithLocal).map(change => change.path));
+      const applied = await applyRemoteWorkspaceRefresh(activeRepositoryId, snapshot.files, conflictingPaths);
+
+      const metadata = await documentSource.list();
+      const refreshedNotes = await Promise.all(metadata.map(async meta => ({ ...meta, ...await documentSource.read(meta.id) })));
+      const replacedNoteIds = refreshedNotes.filter(note => {
+        const previous = notes.find(item => item.id === note.id);
+        return previous && previous.content !== note.content;
+      }).map(note => note.id);
+      for (const id of replacedNoteIds) {
+        editorStatesRef.current.delete(id);
+        scrollPositionsRef.current.delete(id);
+        dirtyNoteIds.current.delete(id);
+        dirtyTitleNoteIds.current.delete(id);
+      }
+      for (const id of applied.removedDocumentIds) {
+        editorStatesRef.current.delete(id);
+        scrollPositionsRef.current.delete(id);
+        dirtyNoteIds.current.delete(id);
+        dirtyTitleNoteIds.current.delete(id);
+        managerRef.current?.closeTab(`note:${id}`);
+        managerRef.current?.closeTab(`binary:${id}`);
+      }
+      setNotes(refreshedNotes);
+      const binaryMetadata = await binaryDocumentSource.list();
+      const refreshedBinaries = await Promise.all(binaryMetadata.map(item => binaryDocumentSource.read(item.id)));
+      setBinaryDocumentRecords(Object.fromEntries(refreshedBinaries.map(item => [item.id, item])));
+      const manager = managerRef.current;
+      const inspectedHead = applied.conflicts === 0 ? snapshot.headSha : expectedHead;
+      if (manager && applied.conflicts === 0) {
+        manager.registerRepository({ ...activeRepository, lastKnownHead: snapshot.headSha });
+        persistWorkspace(manager);
+      }
+      await refreshFileNodes(activeRepositoryId);
+      const latestChanges = await readWorkingTree(activeRepositoryId, refreshedNotes);
+      const nextInspection = await inspectRemoteRepository(client, activeRepositoryId, branch, inspectedHead, latestChanges);
+      setRemoteInspection(nextInspection);
+      setWorkingTreeNotice(
+        `Оновлено з GitHub: додано ${applied.added}, змінено ${applied.updated}, видалено ${applied.deleted}. Конфліктів: ${applied.conflicts}.`,
+      );
+      setWorkingTreeError(null);
+      setStorageError(null);
+    } catch (error) {
+      setRemoteCheckError(error instanceof Error ? error.message : 'Не вдалося оновити робочий простір із GitHub.');
+    } finally {
+      setRemoteChecking(false);
+    }
+  };
+
   const saveLabel = saveState === 'saving' ? 'Збереження…'
     : saveState === 'error' ? 'Помилка збереження'
       : saveState === 'loading' ? 'Завантаження…' : 'Збережено локально';
@@ -972,7 +1044,7 @@ export function App() {
             onDelete={node => void deleteTreeNode(node)}
             disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting}
           />
-          {isRemoteRepository && <WorkingTreePanel changes={workingTreeChanges} loading={workingTreeLoading} error={workingTreeError} notice={workingTreeNotice} committing={workingTreeCommitting} onCommit={() => void createWorkingTreeCommit()} remoteChanges={remoteInspection?.changes} remoteHeadChanged={remoteInspection?.hasNewCommits} remoteChecked={Boolean(remoteInspection)} remoteChecking={remoteChecking} remoteError={remoteCheckError} onCheckRemote={() => void checkRemoteRepository()} />}
+          {isRemoteRepository && <WorkingTreePanel changes={workingTreeChanges} loading={workingTreeLoading} error={workingTreeError} notice={workingTreeNotice} committing={workingTreeCommitting} onCommit={() => void createWorkingTreeCommit()} remoteChanges={remoteInspection?.changes} remoteHeadChanged={remoteInspection?.hasNewCommits} remoteChecked={Boolean(remoteInspection)} remoteChecking={remoteChecking} remoteError={remoteCheckError} onCheckRemote={() => void checkRemoteRepository()} onRefreshRemote={() => void refreshRemoteRepository()} />}
           <div className="sidebar-footer"><span className="status-dot" />{isRemoteRepository ? 'Зміни зберігаються локально' : 'Лише локальне збереження'}</div>
         </aside>}
         <section className="document-area">

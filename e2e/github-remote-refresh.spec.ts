@@ -1,0 +1,134 @@
+import { expect, test } from '@playwright/test';
+
+test('refresh applies non-conflicting GitHub changes and preserves local conflicts', async ({ page }) => {
+  const contents: Record<string, string> = {
+    'readme-v1': '# Original README',
+    'clean-v1': '# Clean v1',
+    'deleted-v1': '# Remove me',
+    'readme-v2': '# Remote README v2',
+    'clean-v2': '# Clean v2',
+    'added-v1': '# Added remotely',
+  };
+  let head = 'head-1';
+  let treeSha = 'tree-1';
+  let files = [
+    { path: 'README.md', type: 'blob', sha: 'readme-v1', size: Buffer.byteLength(contents['readme-v1']), mode: '100644' },
+    { path: 'clean.md', type: 'blob', sha: 'clean-v1', size: Buffer.byteLength(contents['clean-v1']), mode: '100644' },
+    { path: 'deleted.md', type: 'blob', sha: 'deleted-v1', size: Buffer.byteLength(contents['deleted-v1']), mode: '100644' },
+  ];
+  const remoteWrites: string[] = [];
+  await page.addInitScript(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-token'));
+  await page.route('https://api.github.com/**', async route => {
+    const method = route.request().method();
+    if (method === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS',
+        'access-control-allow-headers': 'authorization, x-github-api-version, accept, content-type',
+      }});
+      return;
+    }
+    const url = new URL(route.request().url());
+    if (method !== 'GET') remoteWrites.push(`${method} ${url.pathname}`);
+    const json = (value: unknown, status = 200) => route.fulfill({ status, json: value, headers: { 'access-control-allow-origin': '*' } });
+    if (url.pathname === '/user/repos') {
+      await json([{ id: 7, name: 'notes', full_name: 'owner/notes', private: true, description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' } }]);
+    } else if (url.pathname === '/repos/owner/notes/branches') {
+      await json([{ name: 'main', commit: { sha: 'head-1' } }]);
+    } else if (url.pathname === '/repos/owner/notes/git/ref/heads/main') {
+      await json({ object: { sha: head } });
+    } else if (url.pathname === `/repos/owner/notes/git/commits/${head}`) {
+      await json({ tree: { sha: treeSha } });
+    } else if (url.pathname === `/repos/owner/notes/git/trees/${treeSha}`) {
+      await json({ tree: files });
+    } else if (url.pathname.startsWith('/repos/owner/notes/git/blobs/')) {
+      const sha = url.pathname.split('/').at(-1)!;
+      const value = contents[sha];
+      if (value === undefined) { await json({ message: `Unknown blob ${sha}` }, 404); return; }
+      await json({ encoding: 'base64', content: Buffer.from(value, 'utf8').toString('base64'), size: Buffer.byteLength(value) });
+    } else {
+      await json({ message: `Unexpected endpoint: ${url.pathname}` }, 404);
+    }
+  });
+
+  await page.goto('/app');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+  await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
+  await expect(page.getByLabel('Репозиторій', { exact: true })).toContainText('owner/notes');
+  await page.getByRole('button', { name: 'Підключити й завантажити' }).click();
+  await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'README.md', exact: true }).click();
+  await page.locator('.cm-content').fill('# Local edit retained');
+  await expect.poll(async () => page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('gitnote-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const note = await new Promise<{ content: string; syncState: string }>((resolve, reject) => {
+      const tx = db.transaction('notes', 'readonly');
+      const request = tx.objectStore('notes').getAll();
+      tx.oncomplete = () => {
+        const value = request.result.find((item: { repositoryId: string; path: string }) => item.repositoryId === 'owner/notes' && item.path === 'README.md');
+        resolve({ content: value.content, syncState: value.syncState });
+      };
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    return note;
+  })).toEqual({ content: '# Local edit retained\n', syncState: 'dirty' });
+
+  head = 'head-2';
+  treeSha = 'tree-2';
+  files = [
+    { path: 'README.md', type: 'blob', sha: 'readme-v2', size: Buffer.byteLength(contents['readme-v2']), mode: '100644' },
+    { path: 'clean.md', type: 'blob', sha: 'clean-v2', size: Buffer.byteLength(contents['clean-v2']), mode: '100644' },
+    { path: 'remote-only.md', type: 'blob', sha: 'added-v1', size: Buffer.byteLength(contents['added-v1']), mode: '100644' },
+  ];
+  await page.getByRole('button', { name: 'Перевірити GitHub' }).click();
+  const panel = page.getByTestId('remote-changes');
+  await expect(panel).toContainText('README.md');
+  await expect(panel).toContainText('Конфлікт із локальними змінами');
+  await expect(panel).toContainText('clean.md');
+  await expect(panel).toContainText('deleted.md');
+  await expect(panel).toContainText('remote-only.md');
+  await page.getByRole('button', { name: 'Оновити без конфліктів' }).click();
+  await expect(page.getByTestId('working-tree-panel')).toContainText('Конфліктів: 1');
+
+  const state = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('gitnote-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const result = await new Promise<{ notes: Array<{ path: string; content: string; baseSha?: string; syncState: string }>; baseline: Array<{ path: string; sha: string }> }>((resolve, reject) => {
+      const tx = db.transaction(['notes', 'remoteFiles'], 'readonly');
+      const notes = tx.objectStore('notes').getAll();
+      const baseline = tx.objectStore('remoteFiles').getAll();
+      tx.oncomplete = () => resolve({
+        notes: notes.result.filter((item: { repositoryId: string }) => item.repositoryId === 'owner/notes'),
+        baseline: baseline.result.filter((item: { repositoryId: string }) => item.repositoryId === 'owner/notes'),
+      });
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    return result;
+  });
+  expect(state.notes.find(note => note.path === 'README.md')).toMatchObject({
+    content: '# Local edit retained\n', baseSha: 'readme-v1', syncState: 'conflict',
+  });
+  expect(state.notes.find(note => note.path === 'clean.md')).toMatchObject({
+    content: '# Clean v2', baseSha: 'clean-v2', syncState: 'clean',
+  });
+  expect(state.notes.find(note => note.path === 'remote-only.md')).toMatchObject({
+    content: '# Added remotely', baseSha: 'added-v1', syncState: 'clean',
+  });
+  expect(state.notes.some(note => note.path === 'deleted.md')).toBe(false);
+  expect(state.baseline).toEqual(expect.arrayContaining([
+    expect.objectContaining({ path: 'README.md', sha: 'readme-v1' }),
+    expect.objectContaining({ path: 'clean.md', sha: 'clean-v2' }),
+    expect.objectContaining({ path: 'remote-only.md', sha: 'added-v1' }),
+  ]));
+  expect(state.baseline.some(file => file.path === 'deleted.md')).toBe(false);
+  expect(remoteWrites).toEqual([]);
+});

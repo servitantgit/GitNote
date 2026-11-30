@@ -54,7 +54,7 @@ export function buildWorkingTree(
       });
       continue;
     }
-    const modified = current.syncState === 'dirty'
+    const modified = current.syncState === 'dirty' || current.syncState === 'conflict'
       || (current.baseSha !== undefined && current.baseSha !== original.sha);
     if (current.path !== original.path) {
       changes.push({
