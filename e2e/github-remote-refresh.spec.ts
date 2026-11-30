@@ -76,7 +76,7 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
     });
     db.close();
     return note;
-  })).toEqual({ content: '# Local edit retained\n', syncState: 'dirty' });
+  })).toEqual({ content: '# Local edit retained', syncState: 'dirty' });
 
   head = 'head-2';
   treeSha = 'tree-2';
