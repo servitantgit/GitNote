@@ -62,7 +62,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    const result = await new Promise<{ notes: Array<{ repositoryId: string; path: string; baseSha?: string; baseMode?: string; syncState: string; content: string }>; binaries: Array<{ repositoryId: string; path: string; baseSha?: string; baseMode?: string; syncState: string; size: number; bytes: number[] }> }>((resolve, reject) => {
+    const result = await new Promise<{ notes: Array<{ repositoryId: string; path: string; baseSha?: string; baseMode?: string; syncState: string; content: string }>; binaries: Array<{ repositoryId: string; path: string; baseSha?: string; baseMode?: string; syncState: string; size: number; bytes: number[] }>; remoteFiles: Array<{ repositoryId: string; path: string; sha: string; mode: string; kind: string; documentId: string }> }>((resolve, reject) => {
       const transaction = db.transaction(['notes', 'binaryDocuments', 'remoteFiles'], 'readonly');
       const notes = transaction.objectStore('notes').getAll();
       const binaries = transaction.objectStore('binaryDocuments').getAll();

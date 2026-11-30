@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { importRemoteWorkspaceFiles } from './local-workspace-file-system';
-import { database } from './database';
 
 describe('importRemoteWorkspaceFiles validation', () => {
   const note = (path: string) => ({ path, sha: 'blob-sha', mode: '100644' as const, kind: 'note' as const, content: '# test' });
