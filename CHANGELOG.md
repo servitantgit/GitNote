@@ -3,7 +3,7 @@
 All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
-- Download the selected GitHub branch snapshot into repository-scoped IndexedDB notes, binary Blobs and VFS folders; preserve Git blob SHAs and file modes, switch the active repository without changing local data or global tabs, and keep imported edits local until Working Tree and explicit Git operations are implemented. Remote rename/move/delete remain disabled until Working Tree support exists.
+- Download the selected GitHub branch snapshot into repository-scoped IndexedDB notes, binary Blobs and VFS folders; preserve Git blob SHAs and file modes, switch the active repository without changing local data or global tabs, and keep imported edits local. Enable rename, move and recursive delete for imported repository files as local-only staging operations while retaining the immutable baseline for future Git change detection; no GitHub writes occur automatically.
 - Add a responsive public landing page at `/` with product overview, GitHub sign-in and a separate local-workspace entry at `/app`; consume the OAuth token fragment into tab-scoped session storage and cover landing, mobile layout and callback handling in Chromium.
 - Clarify workspace hierarchy with a tinted repository indicator, a separate document-tab strip, an accent marker for the active tab and a distinct note header; preserve compact mobile layout and cover the desktop appearance with a screenshot-backed Chromium test.
 - Keep the active document tab visible when switching or opening documents in an overflowing tab strip; cover the narrow mobile layout in Chromium.
