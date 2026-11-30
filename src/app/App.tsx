@@ -828,7 +828,8 @@ export function App() {
       if (!token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
       const branch = activeRepository.selectedBranch ?? activeRepository.defaultBranch;
       const client = new GitHubClient(token, activeRepository.owner, activeRepository.name);
-      const result = await commitWorkingTree(client, activeRepositoryId, branch, activeRepository.lastKnownHead ?? '', message.trim());
+      const expectedHead = workspace?.repositories.find(repository => repository.id === activeRepositoryId)?.lastKnownHead ?? '';
+      const result = await commitWorkingTree(client, activeRepositoryId, branch, expectedHead, message.trim());
       const committedById = new Map(result.documents.map(document => [document.id, document]));
       setNotes(current => current.map(note => {
         const committed = committedById.get(note.id);

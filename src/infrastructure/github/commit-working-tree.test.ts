@@ -16,7 +16,7 @@ describe('Working Tree commit plan', () => {
     ];
     const plan = await buildWorkingTreeCommitPlan(changes, baseline, [
       { id: 'moved', repositoryId: 'repo', title: 'New', path: 'new.md', content: 'unchanged', syncState: 'clean', baseSha: 'old-blob', baseMode: '100755', createdAt: 1, updatedAt: 2, kind: 'note' },
-      { id: 'edited', repositoryId: 'repo', title: 'edit.pdf', path: 'edit.pdf', content: new Blob([new Uint8Array([0, 1, 255])]), mediaType: 'application/pdf', size: 3, syncState: 'dirty', baseSha: 'pdf-old', baseMode: '100644', createdAt: 1, updatedAt: 3, kind: 'binary' },
+      { id: 'edited', repositoryId: 'repo', title: 'edit.pdf', path: 'edit.pdf', content: { arrayBuffer: async () => new Uint8Array([0, 1, 255]).buffer } as Blob, mediaType: 'application/pdf', size: 3, syncState: 'dirty', baseSha: 'pdf-old', baseMode: '100644', createdAt: 1, updatedAt: 3, kind: 'binary' },
       { id: 'new', repositoryId: 'repo', title: 'New', path: 'new-note.md', content: 'Український текст', syncState: 'local', createdAt: 1, updatedAt: 4, kind: 'note' },
     ]);
     expect(plan.changes).toEqual([

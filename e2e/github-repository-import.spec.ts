@@ -5,7 +5,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   const markdownBytes = Buffer.from(markdown, 'utf8');
   const binaryBytes = Buffer.from([0, 1, 2, 255]);
   await page.addInitScript(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-token'));
-  const gitWrites: Array<{ method: string; path: string; body: Record<string, unknown> | null }> = [];
+  const gitWrites: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
   await page.route('https://api.github.com/**', async route => {
     if (route.request().method() === 'OPTIONS') {
       await route.fulfill({ status: 204, headers: {
@@ -20,7 +20,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
     });
     const url = new URL(route.request().url());
     const requestBody = route.request().postDataJSON() as Record<string, unknown> | null;
-    if (['POST', 'PATCH'].includes(route.request().method())) gitWrites.push({ method: route.request().method(), path: url.pathname, body: requestBody });
+    if (['POST', 'PATCH'].includes(route.request().method())) gitWrites.push({ method: route.request().method(), path: url.pathname, body: requestBody ?? {} });
     if (url.pathname === '/user/repos') {
       await fulfillJson([{
         id: 42, name: 'notes', full_name: 'owner/notes', private: true,
