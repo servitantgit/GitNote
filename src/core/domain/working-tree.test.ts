@@ -15,8 +15,8 @@ describe('buildWorkingTree', () => {
       { id: 'file-1', path: 'Docs/old.pdf', kind: 'binary', syncState: 'clean', baseSha: 'sha-pdf' },
     ];
     expect(buildWorkingTree(baseline, documents)).toEqual([
-      { id: 'modified:note-1', kind: 'modified', documentKind: 'note', path: 'README.md', baseSha: 'sha-readme', documentId: 'note-1' },
       { id: 'added:new-note', kind: 'added', documentKind: 'note', path: 'Notes/new.md', documentId: 'new-note' },
+      { id: 'modified:note-1', kind: 'modified', documentKind: 'note', path: 'README.md', baseSha: 'sha-readme', documentId: 'note-1' },
       { id: 'deleted:note-2', kind: 'deleted', documentKind: 'note', path: 'remove.md', baseSha: 'sha-remove', documentId: 'note-2' },
     ]);
   });
