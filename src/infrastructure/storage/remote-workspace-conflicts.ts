@@ -2,7 +2,7 @@ import type { RemoteConflictResolution, RemoteRepositoryChange } from '../../cor
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import type { RemoteFileBaseline } from '../../core/domain/working-tree';
 import type { WorkspaceFileNode } from '../../core/domain/workspace-file-system';
-import { normalizeWorkspacePath, parentWorkspacePath, validateWorkspaceName, workspacePathName } from '../../core/domain/workspace-file-system';
+import { normalizeWorkspacePath, validateWorkspaceName, workspacePathName } from '../../core/domain/workspace-file-system';
 import type { RemoteWorkspaceImportFile } from './local-workspace-file-system';
 import { database } from './database';
 import { rewriteWorkspaceMarkdownLinks } from './markdown-workspace-links';
