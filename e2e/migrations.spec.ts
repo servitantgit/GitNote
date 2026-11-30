@@ -257,7 +257,7 @@ test('upgrades a version 1 database without losing existing drafts', async ({ pa
   await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
   const stored = await readDatabase(page);
-  expect(stored.nativeVersion).toBe(90);
+  expect(stored.nativeVersion).toBe(100);
   expect(stored.remoteFiles).toEqual([]);
   expect(stored.drafts).toContainEqual(expect.objectContaining({
     id: 'legacy-draft-v1',
