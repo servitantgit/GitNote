@@ -93,3 +93,101 @@
 @media (max-width: 700px) {
   .working-tree-panel { max-height: 30%; }
 }
+
+
+.working-tree-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.working-tree-preview-button {
+  min-height: 25px;
+  padding: 3px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 9px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.working-tree-preview-button:hover { border-color: var(--accent); color: var(--accent); }
+.working-tree-preview-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.commit-preview-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 125;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 14px;
+  background: rgba(15, 23, 36, .48);
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+}
+.commit-preview-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: min(680px, 88vh);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .24);
+}
+.commit-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.commit-preview-header > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.commit-preview-header strong { font-size: 14px; }
+.commit-preview-header > div > span { color: var(--muted); font-size: 11px; }
+.commit-preview-content { min-height: 0; padding: 14px 18px; overflow: auto; }
+.commit-preview-notice {
+  margin: 0 0 13px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.commit-preview-list { display: flex; flex-direction: column; gap: 9px; margin: 0; padding: 0; list-style: none; }
+.commit-preview-item { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.commit-preview-status { display: grid; place-items: center; flex: none; width: 18px; height: 20px; color: var(--muted); }
+.commit-preview-item.added .commit-preview-status { color: var(--success, #36865b); }
+.commit-preview-item.modified .commit-preview-status { color: var(--accent); }
+.commit-preview-item.deleted .commit-preview-status { color: var(--danger); }
+.commit-preview-entry { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 12px; }
+.commit-preview-entry > strong { font-size: 11px; }
+.commit-preview-path, .commit-preview-move { overflow-wrap: anywhere; color: var(--text); }
+.commit-preview-move { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.commit-preview-move > span:nth-child(2) { color: var(--muted); }
+.commit-preview-detail { color: var(--muted); font-size: 10px; }
+.commit-preview-footer { display: flex; justify-content: flex-end; padding: 12px 18px; border-top: 1px solid var(--border); }
+.commit-preview-footer button {
+  min-height: 33px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.commit-preview-footer button:hover { border-color: var(--accent); }
+.commit-preview-footer button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 600px) {
+  .commit-preview-dialog { border-radius: 12px; }
+  .commit-preview-header, .commit-preview-content { padding-left: 14px; padding-right: 14px; }
+}

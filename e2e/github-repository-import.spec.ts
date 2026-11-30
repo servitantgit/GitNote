@@ -111,6 +111,12 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   })).toEqual({ content: '# Local edit retained\n', syncState: 'dirty' });
   await expect(page.getByTestId('working-tree-panel')).toContainText('Змінено');
   await expect(page.getByTestId('working-tree-panel')).toContainText('README.md');
+  await page.getByRole('button', { name: 'Попередній перегляд коміту' }).click();
+  const firstPreview = page.getByRole('dialog', { name: 'Попередній перегляд коміту' });
+  await expect(firstPreview).toContainText('Оновити');
+  await expect(firstPreview).toContainText('README.md');
+  await expect(firstPreview).toContainText('GitHub і віддалений репозиторій не змінюються');
+  await firstPreview.getByRole('button', { name: 'Закрити' }).click();
 
   await repositorySelect.selectOption('local-workspace');
   await expect(page.getByRole('button', { name: localNote!.path.split('/').at(-1)!, exact: true })).toBeVisible();
@@ -125,6 +131,13 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   await expect(page.getByRole('button', { name: 'README-renamed.md', exact: true })).toBeVisible();
   await expect(page.getByTestId('working-tree-panel')).toContainText('Переміщено та змінено');
   await expect(page.getByTestId('working-tree-panel')).toContainText('README-renamed.md');
+  await page.getByRole('button', { name: 'Попередній перегляд коміту' }).click();
+  const renamePreview = page.getByRole('dialog', { name: 'Попередній перегляд коміту' });
+  await expect(renamePreview).toContainText('Перемістити');
+  await expect(renamePreview).toContainText('README.md');
+  await expect(renamePreview).toContainText('README-renamed.md');
+  await expect(renamePreview).toContainText('Новий вміст буде записано за новим шляхом');
+  await renamePreview.getByRole('button', { name: 'Закрити' }).click();
 
   const renamedState = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -175,4 +188,9 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   expect(deletedState.baselinePaths).toContain('README.md');
   await expect(page.getByTestId('working-tree-panel')).toContainText('Видалено');
   await expect(page.getByTestId('working-tree-panel')).toContainText('README.md');
+  await page.getByRole('button', { name: 'Попередній перегляд коміту' }).click();
+  const deletePreview = page.getByRole('dialog', { name: 'Попередній перегляд коміту' });
+  await expect(deletePreview).toContainText('Видалити');
+  await expect(deletePreview).toContainText('README.md');
+  await deletePreview.getByRole('button', { name: 'Закрити' }).click();
 });

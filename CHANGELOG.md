@@ -3,6 +3,7 @@
 All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
+- Add a read-only commit preview from the repository Working Tree, showing add, update, delete and move operations (including blob reuse for unchanged moves) without writing to GitHub.
 - Add a repository-scoped Git Working Tree panel that lists local additions, edits, renames/moves and deletions against the immutable imported baseline; refresh the view as local note and file state changes, without performing GitHub writes.
 - Download the selected GitHub branch snapshot into repository-scoped IndexedDB notes, binary Blobs and VFS folders; preserve Git blob SHAs and file modes, switch the active repository without changing local data or global tabs, and keep imported edits local. Enable rename, move and recursive delete for imported repository files as local-only staging operations while retaining the immutable baseline for future Git change detection; no GitHub writes occur automatically.
 - Add a responsive public landing page at `/` with product overview, GitHub sign-in and a separate local-workspace entry at `/app`; consume the OAuth token fragment into tab-scoped session storage and cover landing, mobile layout and callback handling in Chromium.
