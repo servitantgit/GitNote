@@ -13,9 +13,9 @@ describe('compareRemoteRepository', () => {
       { path: 'README.md', sha: 'readme-v2', mode: '100644' },
       { path: 'new.md', sha: 'new-v1', mode: '100644' },
     ], [])).toEqual([
-      { id: 'modified:README.md', kind: 'modified', path: 'README.md', baseSha: 'readme-v1', remoteSha: 'readme-v2', conflictsWithLocal: false },
-      { id: 'added:new.md', kind: 'added', path: 'new.md', remoteSha: 'new-v1', conflictsWithLocal: false },
       { id: 'deleted:gone.pdf', kind: 'deleted', path: 'gone.pdf', baseSha: 'gone-v1', conflictsWithLocal: false },
+      { id: 'added:new.md', kind: 'added', path: 'new.md', remoteSha: 'new-v1', conflictsWithLocal: false },
+      { id: 'modified:README.md', kind: 'modified', path: 'README.md', baseSha: 'readme-v1', remoteSha: 'readme-v2', conflictsWithLocal: false },
     ]);
   });
 
@@ -30,8 +30,8 @@ describe('compareRemoteRepository', () => {
       { path: 'new.md', sha: 'new-v1', mode: '100644' },
     ], localChanges);
     expect(changes).toEqual([
-      { id: 'modified:README.md', kind: 'modified', path: 'README.md', baseSha: 'readme-v1', remoteSha: 'readme-v2', conflictsWithLocal: true },
       { id: 'added:new.md', kind: 'added', path: 'new.md', remoteSha: 'new-v1', conflictsWithLocal: true },
+      { id: 'modified:README.md', kind: 'modified', path: 'README.md', baseSha: 'readme-v1', remoteSha: 'readme-v2', conflictsWithLocal: true },
     ]);
   });
 
