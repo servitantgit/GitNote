@@ -18,7 +18,7 @@ test('opens the in-app help from the top bar and closes it with Escape', async (
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('heading', { name: 'Режими Markdown' })).toBeVisible();
   await expect(dialog.getByText('Пошук і заміна в поточній нотатці.')).toBeVisible();
-  await expect(dialog.getByText('Підключення GitHub і віддалена синхронізація ще не доступні.')).toBeVisible();
+  await expect(dialog.getByText('Кнопка «Перевірити GitHub» лише читає віддалене дерево й показує відмінності та перетини з локальними змінами. Вона не завантажує новий вміст і не перезаписує локальні файли. Автоматичної синхронізації немає.')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Закрити довідку' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(dialog.getByRole('button', { name: 'Закрити довідку' })).toBeFocused();
