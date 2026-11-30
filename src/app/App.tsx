@@ -19,6 +19,8 @@ import { workspaceFileSystem } from '../infrastructure/storage/local-workspace-f
 import { resolveLocalWorkspaceImage } from '../infrastructure/storage/local-workspace-image-resolver';
 import { parentWorkspacePath, validateWorkspaceName, workspacePathName, type WorkspaceFileNode } from '../core/domain/workspace-file-system';
 import { WorkspaceFileTree } from '../modules/workspace/WorkspaceFileTree';
+import { WorkingTreePanel } from '../modules/workspace/WorkingTreePanel';
+import { readWorkingTree } from '../infrastructure/storage/local-working-tree';
 import { getImportableDocumentExtensions, canImportDocument, resolveDocumentOpenTarget } from '../core/domain/document-opening';
 import { DocumentActions } from '../modules/documents/DocumentActions';
 import { NoteAttachmentsDialog } from '../modules/attachments/NoteAttachmentsDialog';
@@ -98,6 +100,9 @@ export function App() {
   const [attachmentsNoteId, setAttachmentsNoteId] = useState<string | null>(null);
   const [notes, setNotes] = useState<DocumentRecord[]>([]);
   const [fileNodes, setFileNodes] = useState<WorkspaceFileNode[]>([]);
+  const [workingTreeChanges, setWorkingTreeChanges] = useState<import('../core/domain/working-tree').WorkingTreeChange[]>([]);
+  const [workingTreeLoading, setWorkingTreeLoading] = useState(false);
+  const [workingTreeError, setWorkingTreeError] = useState<string | null>(null);
   const [selectedFolderPath, setSelectedFolderPath] = useState('');
   const [binaryDocumentRecords, setBinaryDocumentRecords] = useState<Record<string, BinaryDocumentRecord>>({});
   const [binaryUiState, setBinaryUiState] = useState<Record<string, { dirty: boolean; saveState: SaveState; printRequest: number; downloadRequest: number }>>({});
@@ -191,6 +196,31 @@ export function App() {
   const refreshFileNodes = useCallback(async (repositoryId = activeRepositoryId) => {
     setFileNodes(await listWorkspaceTree(repositoryId));
   }, [activeRepositoryId]);
+
+  useEffect(() => {
+    if (activeRepositoryId === LOCAL_REPOSITORY_ID) {
+      setWorkingTreeChanges([]);
+      setWorkingTreeError(null);
+      setWorkingTreeLoading(false);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setWorkingTreeLoading(true);
+      void readWorkingTree(activeRepositoryId, notes)
+        .then(changes => {
+          if (cancelled) return;
+          setWorkingTreeChanges(changes);
+          setWorkingTreeError(null);
+        })
+        .catch(error => {
+          if (cancelled) return;
+          setWorkingTreeError(error instanceof Error ? error.message : 'Не вдалося прочитати локальні зміни.');
+        })
+        .finally(() => { if (!cancelled) setWorkingTreeLoading(false); });
+    }, 180);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [activeRepositoryId, notes, fileNodes, binaryDocumentRecords, binaryUiState]);
 
   const requestWorkspacePrompt = useCallback((options: Omit<Extract<WorkspaceActionDialogRequest, { type: 'prompt' }>, 'id' | 'type'>) => new Promise<string | null>(resolve => {
     workspaceDialogResolverRef.current = result => resolve(typeof result === 'string' ? result : null);
@@ -831,6 +861,7 @@ export function App() {
             onDelete={node => void deleteTreeNode(node)}
             disabled={saveState === 'loading' || saveState === 'saving'}
           />
+          {isRemoteRepository && <WorkingTreePanel changes={workingTreeChanges} loading={workingTreeLoading} error={workingTreeError} />}
           <div className="sidebar-footer"><span className="status-dot" />{isRemoteRepository ? 'Зміни зберігаються локально' : 'Лише локальне збереження'}</div>
         </aside>}
         <section className="document-area">

@@ -109,6 +109,8 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
     db.close();
     return result;
   })).toEqual({ content: '# Local edit retained\n', syncState: 'dirty' });
+  await expect(page.getByTestId('working-tree-panel')).toContainText('Змінено');
+  await expect(page.getByTestId('working-tree-panel')).toContainText('README.md');
 
   await repositorySelect.selectOption('local-workspace');
   await expect(page.getByRole('button', { name: localNote!.path.split('/').at(-1)!, exact: true })).toBeVisible();
@@ -121,6 +123,8 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   await page.getByLabel('Нова назва').fill('README-renamed.md');
   await page.getByRole('button', { name: 'Зберегти' }).click();
   await expect(page.getByRole('button', { name: 'README-renamed.md', exact: true })).toBeVisible();
+  await expect(page.getByTestId('working-tree-panel')).toContainText('Перейменовано');
+  await expect(page.getByTestId('working-tree-panel')).toContainText('README-renamed.md');
 
   const renamedState = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -169,4 +173,6 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   });
   expect(deletedState.remoteNoteCount).toBe(0);
   expect(deletedState.baselinePaths).toContain('README.md');
+  await expect(page.getByTestId('working-tree-panel')).toContainText('Видалено');
+  await expect(page.getByTestId('working-tree-panel')).toContainText('README.md');
 });
