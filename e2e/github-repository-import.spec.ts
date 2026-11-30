@@ -123,7 +123,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   await page.getByLabel('Нова назва').fill('README-renamed.md');
   await page.getByRole('button', { name: 'Зберегти' }).click();
   await expect(page.getByRole('button', { name: 'README-renamed.md', exact: true })).toBeVisible();
-  await expect(page.getByTestId('working-tree-panel')).toContainText('Перейменовано');
+  await expect(page.getByTestId('working-tree-panel')).toContainText('Переміщено та змінено');
   await expect(page.getByTestId('working-tree-panel')).toContainText('README-renamed.md');
 
   const renamedState = await page.evaluate(async () => {

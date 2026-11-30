@@ -32,10 +32,10 @@ export function WorkingTreePanel({ changes, loading = false, error = null }: Pro
           : changes.length === 0 ? <p className="working-tree-message">Немає локальних змін</p>
             : <>
               <div className="working-tree-summary" aria-label="Підсумок змін">
-                {added > 0 && <span>+{added}</span>}
-                {modified > 0 && <span>~{modified}</span>}
-                {renamed > 0 && <span>↔{renamed}</span>}
-                {deleted > 0 && <span>−{deleted}</span>}
+                {added > 0 && <span className="added">+{added}</span>}
+                {modified > 0 && <span className="modified">~{modified}</span>}
+                {renamed > 0 && <span className="renamed">↔{renamed}</span>}
+                {deleted > 0 && <span className="deleted">−{deleted}</span>}
               </div>
               <ul className="working-tree-list">
                 {changes.map(change => (

@@ -45,7 +45,10 @@
   font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
-.working-tree-summary span:first-child { color: var(--success, #36865b); }
+.working-tree-summary .added { color: var(--success, #36865b); }
+.working-tree-summary .modified { color: var(--accent); }
+.working-tree-summary .renamed { color: var(--muted); }
+.working-tree-summary .deleted { color: var(--danger); }
 .working-tree-list {
   display: flex;
   flex-direction: column;
