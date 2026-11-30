@@ -3,7 +3,7 @@ import { Github, GitBranch, X } from 'lucide-react';
 import { useModalDialog } from '../../shared/ui/use-modal-dialog';
 import { GitHubClient, type GitHubBranch, type GitHubRepository } from '../../infrastructure/github/github-client';
 import { readGitHubAccessToken } from '../../infrastructure/github/github-session';
-import { githubBranchWorkspaceId, type WorkspaceRepository } from '../../core/domain/workspace';
+import type { WorkspaceRepository } from '../../core/domain/workspace';
 import './github-connection-dialog.css';
 
 export interface GitHubRepositorySelection {
@@ -30,11 +30,9 @@ export function GitHubConnectionDialog({ connectedRepositories, onConnect, onClo
   const [connecting, setConnecting] = useState(false);
   const client = useMemo(() => token ? new GitHubClient(token) : null, [token]);
   const selected = repositories.find(repository => repository.full_name === selectedRepository) ?? null;
-  const selectedWorkspaceId = selected && selectedBranch
-    ? githubBranchWorkspaceId(selected.owner.login, selected.name, selectedBranch)
-    : '';
-  const alreadyImported = connectedRepositories.some(repository => repository.id === selectedWorkspaceId
-    && Boolean(repository.lastKnownHead));
+  const alreadyImported = connectedRepositories.some(repository => repository.id === selectedRepository
+    && Boolean(repository.lastKnownHead)
+    && (repository.selectedBranch ?? repository.defaultBranch) === selectedBranch);
 
   useEffect(() => {
     if (!client) return;

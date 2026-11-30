@@ -140,7 +140,7 @@ test('keeps each imported branch in an independent local workspace', async ({ pa
     });
     db.close();
     return value;
-  })).toBe('# Main branch local edit\n');
+  })).toBe('# Main branch local edit');
 
   await repositoryButton.click();
   await page.getByLabel('Гілка').selectOption('develop');

@@ -1,40 +1,28 @@
-# GitNotes data migration notes
+# MD-Editor to GitNotes: migration notes
 
-GitNotes is a separate application. The MD-Editor repository and deployment are reference-only and must remain unchanged.
+GitNotes is a separate application. MD-Editor must remain unchanged and continue to deploy independently.
 
-## Local database compatibility
+| Existing capability | GitNotes direction | Current state |
+| --- | --- | --- |
+| GitHub OAuth login | Reuse the proven server-side OAuth pattern after reviewing its lifecycle; configure a separate OAuth application and callback. | Not implemented |
+| GitHub repository client | Reimplement behind an infrastructure adapter; keep secrets server-side. | Not implemented |
+| Autosave and draft store | Preserve local-first behavior with IndexedDB/Dexie behind a document-source contract. | `DocumentSource` contract and IndexedDB implementation integrated; debounced autosave remains local-only |
+| Working Tree and batch commits | Expand into a repository-scoped operation journal supporting text and binary changes. | In-memory domain model remains; Git Data API can construct explicit atomic multi-file commits, but no durable staging/review workflow is connected |
+| Tabs and repository switching | Keep tabs globally open; inactive-repository tabs remain locally editable but cannot sync/commit/push. | Workspace manager integrated with UI and IndexedDB for current local workspace; remote repository loading and switching UI not yet implemented |
+| File operations | Stage create, rename, move, delete and attachment changes locally; commit explicit batches atomically. | Local VFS contract and IndexedDB adapter implemented for folders/files, rename, move and recursive delete; tree UI and remote Git operations remain future work |
+| EasyMDE / CodeMirror 5 | Replace with CodeMirror 6. | CodeMirror 6 integrated |
 
-- Keep the IndexedDB database name `gitnote-local`.
-- Dexie schema upgrades are additive. Existing notes, binary Blobs, VFS nodes, search index records, settings and note-owned attachments must not be deleted to simplify a migration.
-- Schema versions 1–10 established drafts, notes, workspace snapshots, VFS nodes, binary documents, search index, settings, note attachments and the immutable GitHub `remoteFiles` baseline.
-- Schema version 11 introduces branch-isolated GitHub workspace identities. It does not add or remove object stores or indexes; it migrates the repository key used by existing imported records.
+## Implemented in the current foundation
 
-## Version 11: branch-isolated workspace identity
+- Local note creation, selection, renaming, deletion and debounced autosave.
+- Documents read and written through the transport-independent `DocumentSource` contract, currently backed only by IndexedDB/Dexie.
+- Repository-scoped local VFS with folder/file nodes, safe relative paths, and atomic rename/move path updates in IndexedDB.
+- Existing notes migrated into the local `Notes` folder without changing their document IDs.
+- Document metadata includes repository-relative path, base blob SHA and explicit local/clean/dirty/conflict state. Existing records are migrated to `local`.
+- Note-scoped attachments are stored as Blob records in `noteAttachments`, keyed by the parent note ID. The manager supports add/list/download/remove, and note/folder deletion cleans up owned files transactionally. Markdown images can be added by toolbar, clipboard paste or drag-and-drop; stable attachment IDs are rendered in Live/Preview through temporary object URLs.
+- Global open document tabs with selection and closing.
+- Workspace snapshot persistence, including repository and branch context.
+- Explicit separation of active tab and active repository for remote capability checks.
+- No GitHub API calls and no automatic commits.
 
-Before version 11, imported GitHub data was stored under the repository's canonical `owner/name` ID. The workspace snapshot already retained the selected branch, but two branches could not safely coexist because notes, binary documents, VFS nodes and remote baselines shared that repository key.
-
-Version 11 uses `githubBranchWorkspaceId(owner, repository, branch)` to derive a deterministic local identity in the form `github:<owner>/<repository>#<encoded-branch>`. The canonical GitHub owner/repository remains on `WorkspaceRepository.owner/name`; the workspace ID is a local storage key only.
-
-When a saved workspace contains a registered GitHub repository, the migration:
-
-1. Resolves the branch that was already selected (`selectedBranch`, falling back to `defaultBranch`, then `main`).
-2. Changes the registered workspace repository ID to the branch-specific identity and updates the active repository ID and every open tab's repository ID.
-3. Re-keys matching records in `drafts`, `notes`, `binaryDocuments`, `fileNodes` and `remoteFiles` to that branch identity.
-4. Re-keys each `remoteFiles` primary key to `<branch-workspace-id>:<path>` so later baseline updates and deletes address the migrated records.
-5. Preserves document IDs, note content, Blob bytes, paths, base SHAs, Git file modes, sync states, timestamps and tab IDs.
-
-The local-only workspace (`local-workspace`) is unchanged. Note attachments remain keyed by their globally unique parent note ID and are not rewritten. Search-index records also retain their document IDs and need no migration. Records whose repository is not registered in the saved workspace are left untouched rather than being assigned to a guessed branch.
-
-Connecting another branch now creates or activates a separate workspace identity. Import is idempotent for that branch and refuses to replace existing local data. Switching branches does not merge workspaces, refresh remote files, create commits or push changes. Existing tabs remain globally open and keep their originating branch context.
-
-## Verification requirements
-
-- Browser migration coverage must seed a real Dexie-compatible version 10 IndexedDB schema and verify the version 11 upgrade.
-- Verify that notes, binary records, VFS nodes, drafts, remote baseline records and workspace/tab references all use the same new branch identity.
-- Verify that content, Blob size, paths, base SHAs, sync states and existing active tab survive the migration.
-- Keep unit coverage for deterministic branch identity, including branch names containing `/`.
-- The migration is complete only when Unit tests, Chromium browser tests and Production build pass for the exact latest `main` commit.
-
-## MD-Editor reference boundary
-
-MD-Editor may be inspected for proven editor, attachment and UI patterns, but its source, tests, repository settings and deployment are not part of GitNotes migrations and must not be modified.
+This document describes current scope. Planned capabilities are not represented as implemented.

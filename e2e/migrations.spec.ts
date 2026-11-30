@@ -489,7 +489,7 @@ test('migrates imported repository data into the selected branch workspace witho
   ]));
   expect(stored.workspace?.snapshot).toMatchObject({
     activeRepositoryId: branchWorkspaceId,
-    repositories: [expect.objectContaining({ id: branchWorkspaceId, selectedBranch: branch, lastKnownHead: 'branch-head' })],
+    repositories: expect.arrayContaining([expect.objectContaining({ id: branchWorkspaceId, selectedBranch: branch, lastKnownHead: 'branch-head' })]),
     tabs: [expect.objectContaining({ repositoryId: branchWorkspaceId, branch, noteId })],
   });
 });

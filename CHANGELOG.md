@@ -6,8 +6,6 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
-- Add branch-isolated GitHub workspaces. Each repository branch now has a separate local storage identity for notes, binary documents, file-tree nodes, drafts and Git baselines. Migrate existing imported data safely to its previously selected branch; connecting or switching to another branch imports/activates an independent workspace without merging, overwriting, committing or pushing changes.
-
 - Added read-only, paginated GitHub commit history for the active repository branch.
 - When a branch changes during commit preparation, Commit is refused and GitNotes opens the remote-change review without overwriting local work.
 - Add explicit conflict resolution for remote GitHub changes: keep local content by rebasing its base SHA, or accept the remote version after confirmation; advance the stored branch HEAD only after all remote changes are resolved.
