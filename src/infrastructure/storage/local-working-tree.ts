@@ -1,5 +1,4 @@
 import type { DocumentRecord } from '../../core/domain/document-source';
-import type { BinaryDocumentRecord } from '../../core/domain/document-source';
 import { buildWorkingTree, type WorkingTreeChange, type WorkingTreeDocument } from '../../core/domain/working-tree';
 import { database } from './database';
 
