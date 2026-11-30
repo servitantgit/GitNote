@@ -8,7 +8,7 @@ GitNotes is a separate application. MD-Editor must remain unchanged and continue
 | GitHub repository client | Reimplement behind an infrastructure adapter; keep secrets server-side. | Not implemented |
 | Autosave and draft store | Preserve local-first behavior with IndexedDB/Dexie behind a document-source contract. | `DocumentSource` contract and IndexedDB implementation integrated; debounced autosave remains local-only |
 | Working Tree and batch commits | Expand into a repository-scoped operation journal supporting text and binary changes. | In-memory domain model remains; Git Data API can construct explicit atomic multi-file commits, but no durable staging/review workflow is connected |
-| Tabs and repository switching | Keep tabs globally open; inactive-repository tabs remain locally editable but cannot sync/commit/push. | Workspace manager integrated with UI and IndexedDB for current local workspace; remote repository loading and switching UI not yet implemented |
+| Tabs and repository switching | Keep tabs globally open; inactive-repository tabs remain locally editable but cannot sync/commit/push. | Branch-scoped GitHub workspaces are implemented; each branch has an independent local identity and the Dexie v11 migration preserves existing records |
 | File operations | Stage create, rename, move, delete and attachment changes locally; commit explicit batches atomically. | Local VFS contract and IndexedDB adapter implemented for folders/files, rename, move and recursive delete; tree UI and remote Git operations remain future work |
 | EasyMDE / CodeMirror 5 | Replace with CodeMirror 6. | CodeMirror 6 integrated |
 
@@ -26,3 +26,16 @@ GitNotes is a separate application. MD-Editor must remain unchanged and continue
 - No GitHub API calls and no automatic commits.
 
 This document describes current scope. Planned capabilities are not represented as implemented.
+
+
+## GitHub branch workspace migration (Dexie schema v11)
+
+Legacy GitHub repository IDs of the form `owner/repository` are migrated to
+`github:owner/repository#<encoded-branch>`, using the previously selected
+branch or the repository default branch. The migration updates repository
+registrations, active repository ID, open tabs, drafts, Markdown notes,
+binary documents, VFS nodes and remote baseline records in one Dexie upgrade
+transaction. Remote baseline IDs are rebuilt from the new workspace ID and
+unchanged file path. Stable document IDs preserve attachment ownership and
+search-index references. Blob bytes, file paths, base SHAs, Git modes, sync
+states and timestamps are retained. The local-only workspace remains unchanged.

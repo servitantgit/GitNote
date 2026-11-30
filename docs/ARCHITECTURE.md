@@ -125,3 +125,22 @@ Updates are selective and manual. Review upstream changes against GitNote's actu
 ## Workspace visual system
 
 The application shell and shared workspace chrome are styled in `src/app/app.css`; global color and theme tokens live in `src/shared/styles/global.css`; Markdown-specific controls and editor surfaces remain in `src/modules/editor/editor.css`. Keep these responsibilities separate. The visual direction favors a quiet file-workspace layout, restrained accent color, readable hierarchy and document-first space. It is inspired by FileWorld's simplicity rather than reproducing its product UI. Do not add a Word-style ribbon or alter document/editor behavior as part of visual-only changes. Light, dark and OLED themes must use the same semantic tokens.
+
+
+## Branch-isolated GitHub workspaces
+
+Each GitHub branch is a distinct local workspace identified by
+`github:<owner>/<repository>#<encodeURIComponent(branch)>`. Repository metadata
+(owner, name, default branch and last-known HEAD) remains attached to that
+workspace identity. Switching branches activates an existing branch workspace
+or imports a snapshot into a new one; it does not reuse another branch's
+document records or remote baseline.
+
+Dexie schema version 11 migrates legacy repository IDs to the branch selected
+in the saved workspace (falling back to the default branch). The migration
+re-keys drafts, notes, binary documents, VFS nodes and remote baseline records,
+then updates repository registrations, tabs and the active repository in the
+saved workspace snapshot. Document IDs, attachment ownership, Blob contents,
+paths, base SHAs, Git modes, sync states and timestamps are preserved. The
+local-only workspace is not migrated. Search index records remain valid because
+they are keyed by stable document IDs.

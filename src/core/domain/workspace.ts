@@ -1,5 +1,14 @@
 import type { RemoteOperation } from './repository';
 
+/** Stable local storage identity for one GitHub repository branch. */
+export function githubBranchWorkspaceId(owner: string, repository: string, branch: string): string {
+  const normalizedOwner = owner.trim().toLowerCase();
+  const normalizedRepository = repository.trim().toLowerCase();
+  const normalizedBranch = branch.trim();
+  if (!normalizedOwner || !normalizedRepository || !normalizedBranch) throw new Error('A GitHub owner, repository and branch are required.');
+  return `github:${normalizedOwner}/${normalizedRepository}#${encodeURIComponent(normalizedBranch)}`;
+}
+
 export interface WorkspaceRepository {
   id: string;
   owner: string;

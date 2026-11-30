@@ -64,7 +64,7 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
   await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
   await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
-  await expect(page.getByLabel('Репозиторій', { exact: true })).toContainText('owner/notes');
+  await expect(page.getByLabel('Репозиторій', { exact: true })).toContainText('github:owner/notes#main');
   await page.getByRole('button', { name: 'Підключити й завантажити' }).click();
   await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'README.md', exact: true }).click();
@@ -81,7 +81,7 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
       const tx = db.transaction('notes', 'readonly');
       const request = tx.objectStore('notes').getAll();
       tx.oncomplete = () => resolve(request.result
-        .filter((item: { repositoryId: string; path: string }) => item.repositoryId === 'owner/notes' && ['README.md', 'second.md'].includes(item.path))
+        .filter((item: { repositoryId: string; path: string }) => item.repositoryId === 'github:owner/notes#main' && ['README.md', 'second.md'].includes(item.path))
         .map((item: { path: string; content: string; syncState: string }) => ({ path: item.path, content: item.content, syncState: item.syncState }))
         .sort((left, right) => left.path.localeCompare(right.path)));
       tx.onerror = () => reject(tx.error);
@@ -123,8 +123,8 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
       const notes = tx.objectStore('notes').getAll();
       const baseline = tx.objectStore('remoteFiles').getAll();
       tx.oncomplete = () => resolve({
-        notes: notes.result.filter((item: { repositoryId: string }) => item.repositoryId === 'owner/notes'),
-        baseline: baseline.result.filter((item: { repositoryId: string }) => item.repositoryId === 'owner/notes'),
+        notes: notes.result.filter((item: { repositoryId: string }) => item.repositoryId === 'github:owner/notes#main'),
+        baseline: baseline.result.filter((item: { repositoryId: string }) => item.repositoryId === 'github:owner/notes#main'),
       });
       tx.onerror = () => reject(tx.error);
     });
@@ -171,8 +171,8 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
       const notes = tx.objectStore('notes').getAll();
       const baseline = tx.objectStore('remoteFiles').getAll();
       tx.oncomplete = () => resolve({
-        notes: notes.result.filter((item: { repositoryId: string }) => item.repositoryId === 'owner/notes'),
-        baseline: baseline.result.filter((item: { repositoryId: string }) => item.repositoryId === 'owner/notes'),
+        notes: notes.result.filter((item: { repositoryId: string }) => item.repositoryId === 'github:owner/notes#main'),
+        baseline: baseline.result.filter((item: { repositoryId: string }) => item.repositoryId === 'github:owner/notes#main'),
       });
       tx.onerror = () => reject(tx.error);
     });
