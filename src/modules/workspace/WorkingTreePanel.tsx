@@ -100,7 +100,7 @@ export function WorkingTreePanel({ changes, loading = false, error = null, notic
           <div className="working-tree-actions">
             <span className={changes.length ? 'working-tree-count has-changes' : 'working-tree-count'} aria-label={`Кількість змін: ${changes.length}`}>{changes.length}</span>
             {changes.length > 0 && <>
-              <button type="button" className="working-tree-preview-button" onClick={() => setPreviewOpen(true)}>Перегляд</button>
+              <button type="button" className="working-tree-preview-button" onClick={() => setPreviewOpen(true)}>Попередній перегляд коміту</button>
               <button type="button" className="working-tree-commit-button" disabled={committing || loading || !onCommit}
                 onClick={onCommit}>{committing ? 'Створення…' : 'Коміт'}</button>
             </>}
