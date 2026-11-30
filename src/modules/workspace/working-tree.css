@@ -196,3 +196,25 @@
 .working-tree-commit-button:hover:not(:disabled) { filter: brightness(1.08); }
 .working-tree-commit-button:disabled { opacity: .55; cursor: not-allowed; }
 .working-tree-commit-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.remote-changes {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.remote-changes-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text);
+  font-size: 11px;
+}
+.working-tree-item.remote-added .working-tree-icon { color: var(--success, #36865b); }
+.working-tree-item.remote-modified .working-tree-icon { color: var(--accent); }
+.working-tree-item.remote-deleted .working-tree-icon { color: var(--danger); }
+.remote-conflict-label {
+  color: var(--danger);
+  font-size: 10px;
+  font-weight: 600;
+}

@@ -5,6 +5,7 @@
 All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
+- Add a read-only GitHub branch check that compares the current remote tree with the imported baseline and flags overlaps with local Working Tree changes; it does not download blobs, overwrite local data or update the baseline.
 - Add a read-only commit preview from the repository Working Tree, showing add, update, delete and move operations (including blob reuse for unchanged moves) without writing to GitHub.
 - Add a repository-scoped Git Working Tree panel that lists local additions, edits, renames/moves and deletions against the immutable imported baseline; refresh the view as local note and file state changes, without performing GitHub writes.
 - Download the selected GitHub branch snapshot into repository-scoped IndexedDB notes, binary Blobs and VFS folders; preserve Git blob SHAs and file modes, switch the active repository without changing local data or global tabs, and keep imported edits local. Enable rename, move and recursive delete for imported repository files as local-only staging operations while retaining the immutable baseline for future Git change detection; no GitHub writes occur automatically.

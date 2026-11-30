@@ -21,6 +21,9 @@ import { parentWorkspacePath, validateWorkspaceName, workspacePathName, type Wor
 import { WorkspaceFileTree } from '../modules/workspace/WorkspaceFileTree';
 import { WorkingTreePanel } from '../modules/workspace/WorkingTreePanel';
 import { readWorkingTree } from '../infrastructure/storage/local-working-tree';
+import { inspectRemoteRepository } from '../infrastructure/github/remote-repository-inspection';
+import type { WorkingTreeChange } from '../core/domain/working-tree';
+import type { RemoteRepositoryInspection } from '../core/domain/remote-repository';
 import { getImportableDocumentExtensions, canImportDocument, resolveDocumentOpenTarget } from '../core/domain/document-opening';
 import { DocumentActions } from '../modules/documents/DocumentActions';
 import { NoteAttachmentsDialog } from '../modules/attachments/NoteAttachmentsDialog';
@@ -106,6 +109,9 @@ export function App() {
   const [workingTreeError, setWorkingTreeError] = useState<string | null>(null);
   const [workingTreeCommitting, setWorkingTreeCommitting] = useState(false);
   const [workingTreeNotice, setWorkingTreeNotice] = useState<string | null>(null);
+  const [remoteInspection, setRemoteInspection] = useState<RemoteRepositoryInspection | null>(null);
+  const [remoteChecking, setRemoteChecking] = useState(false);
+  const [remoteCheckError, setRemoteCheckError] = useState<string | null>(null);
   const [selectedFolderPath, setSelectedFolderPath] = useState('');
   const [binaryDocumentRecords, setBinaryDocumentRecords] = useState<Record<string, BinaryDocumentRecord>>({});
   const [binaryUiState, setBinaryUiState] = useState<Record<string, { dirty: boolean; saveState: SaveState; printRequest: number; downloadRequest: number }>>({});
@@ -224,6 +230,11 @@ export function App() {
     }, 180);
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [activeRepositoryId, notes, fileNodes, binaryDocumentRecords, binaryUiState]);
+
+  useEffect(() => {
+    setRemoteInspection(null);
+    setRemoteCheckError(null);
+  }, [activeRepositoryId]);
 
   const requestWorkspacePrompt = useCallback((options: Omit<Extract<WorkspaceActionDialogRequest, { type: 'prompt' }>, 'id' | 'type'>) => new Promise<string | null>(resolve => {
     workspaceDialogResolverRef.current = result => resolve(typeof result === 'string' ? result : null);
@@ -790,6 +801,8 @@ export function App() {
     setSelectedFolderPath('');
     await refreshFileNodes(repositoryId);
     persistWorkspace(manager);
+    setRemoteInspection(null);
+    setRemoteCheckError(null);
     setGithubConnectionOpen(false);
   };
 
@@ -847,6 +860,8 @@ export function App() {
         manager.registerRepository({ ...activeRepository, lastKnownHead: result.commit.sha });
         persistWorkspace(manager);
       }
+      setRemoteInspection(null);
+      setRemoteCheckError(null);
       setWorkingTreeNotice(`Коміт створено: ${result.commit.sha.slice(0, 7)}`);
       setWorkingTreeError(null);
       setStorageError(null);
@@ -854,6 +869,35 @@ export function App() {
       setWorkingTreeError(error instanceof Error ? error.message : 'Не вдалося створити коміт.');
     } finally {
       setWorkingTreeCommitting(false);
+    }
+  };
+
+  const checkRemoteRepository = async () => {
+    if (activeRepositoryId === LOCAL_REPOSITORY_ID || remoteChecking) return;
+    setRemoteChecking(true);
+    setRemoteCheckError(null);
+    try {
+      await flushPendingNoteSaves();
+      const token = readGitHubAccessToken();
+      if (!token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
+      const branch = activeRepository.selectedBranch ?? activeRepository.defaultBranch;
+      const expectedHead = workspace?.repositories.find(repository => repository.id === activeRepositoryId)?.lastKnownHead ?? '';
+      const client = new GitHubClient(token, activeRepository.owner, activeRepository.name);
+      const localChanges = await readWorkingTree(activeRepositoryId, notes);
+      const unsavedBinaryChanges: WorkingTreeChange[] = Object.values(binaryDocumentRecords)
+        .filter(document => document.repositoryId === activeRepositoryId && document.path && binaryUiState[document.id]?.dirty)
+        .map(document => ({
+          id: `modified:${document.id}`, kind: 'modified' as const, documentId: document.id,
+          documentKind: 'binary' as const, path: document.path!, baseSha: document.baseSha,
+        }));
+      const inspection = await inspectRemoteRepository(
+        client, activeRepositoryId, branch, expectedHead, [...localChanges, ...unsavedBinaryChanges],
+      );
+      setRemoteInspection(inspection);
+    } catch (error) {
+      setRemoteCheckError(error instanceof Error ? error.message : 'Не вдалося перевірити віддалені зміни.');
+    } finally {
+      setRemoteChecking(false);
     }
   };
 
@@ -928,7 +972,7 @@ export function App() {
             onDelete={node => void deleteTreeNode(node)}
             disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting}
           />
-          {isRemoteRepository && <WorkingTreePanel changes={workingTreeChanges} loading={workingTreeLoading} error={workingTreeError} notice={workingTreeNotice} committing={workingTreeCommitting} onCommit={() => void createWorkingTreeCommit()} />}
+          {isRemoteRepository && <WorkingTreePanel changes={workingTreeChanges} loading={workingTreeLoading} error={workingTreeError} notice={workingTreeNotice} committing={workingTreeCommitting} onCommit={() => void createWorkingTreeCommit()} remoteChanges={remoteInspection?.changes} remoteHeadChanged={remoteInspection?.hasNewCommits} remoteChecked={Boolean(remoteInspection)} remoteChecking={remoteChecking} remoteError={remoteCheckError} onCheckRemote={() => void checkRemoteRepository()} />}
           <div className="sidebar-footer"><span className="status-dot" />{isRemoteRepository ? 'Зміни зберігаються локально' : 'Лише локальне збереження'}</div>
         </aside>}
         <section className="document-area">

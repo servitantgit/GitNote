@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { ArrowRightLeft, FilePlus2, Pencil, Trash2, X } from 'lucide-react';
 import type { WorkingTreeChange } from '../../core/domain/working-tree';
+import type { RemoteRepositoryChange } from '../../core/domain/remote-repository';
 import { useModalDialog } from '../../shared/ui/use-modal-dialog';
 import './working-tree.css';
 
@@ -11,6 +12,12 @@ interface Props {
   notice?: string | null;
   committing?: boolean;
   onCommit?: () => void;
+  remoteChanges?: RemoteRepositoryChange[];
+  remoteHeadChanged?: boolean;
+  remoteChecked?: boolean;
+  remoteChecking?: boolean;
+  remoteError?: string | null;
+  onCheckRemote?: () => void;
 }
 
 function changeLabel(change: WorkingTreeChange): string {
@@ -85,7 +92,7 @@ function CommitPreviewDialog({ changes, onClose }: CommitPreviewProps) {
   );
 }
 
-export function WorkingTreePanel({ changes, loading = false, error = null, notice = null, committing = false, onCommit }: Props) {
+export function WorkingTreePanel({ changes, loading = false, error = null, notice = null, committing = false, onCommit, remoteChanges = [], remoteHeadChanged = false, remoteChecked = false, remoteChecking = false, remoteError = null, onCheckRemote }: Props) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const added = changes.filter(change => change.kind === 'added').length;
   const modified = changes.filter(change => change.kind === 'modified' || (change.kind === 'renamed' && change.modifiedAfterRename)).length;
@@ -98,6 +105,7 @@ export function WorkingTreePanel({ changes, loading = false, error = null, notic
         <div className="working-tree-heading">
           <strong>Зміни Git</strong>
           <div className="working-tree-actions">
+            {onCheckRemote && <button type="button" className="working-tree-preview-button" disabled={remoteChecking || committing} onClick={onCheckRemote}>{remoteChecking ? 'Перевірка…' : 'Перевірити GitHub'}</button>}
             <span className={changes.length ? 'working-tree-count has-changes' : 'working-tree-count'} aria-label={`Кількість змін: ${changes.length}`}>{changes.length}</span>
             {changes.length > 0 && <>
               <button type="button" className="working-tree-preview-button" onClick={() => setPreviewOpen(true)}>Попередній перегляд коміту</button>
@@ -135,6 +143,34 @@ export function WorkingTreePanel({ changes, loading = false, error = null, notic
                   ))}
                 </ul>
               </>}
+        {remoteError && <p className="working-tree-message error" role="alert">{remoteError}</p>}
+        {remoteChecked && (
+          <section className="remote-changes" aria-label="Зміни на GitHub" data-testid="remote-changes">
+            <div className="remote-changes-heading">
+              <strong>Віддалені зміни</strong>
+              <span className={remoteChanges.length ? 'working-tree-count has-changes' : 'working-tree-count'}>{remoteChanges.length}</span>
+            </div>
+            <p className="working-tree-message">Перевірка лише читає GitHub. Локальні файли не перезаписуються.</p>
+            {remoteHeadChanged && remoteChanges.length === 0 && <p className="working-tree-message">Гілка має новий коміт, але склад файлів не змінився.</p>}
+            {!remoteHeadChanged && remoteChanges.length === 0 && <p className="working-tree-message">Віддалені файли відповідають останньому імпортованому знімку.</p>}
+            {remoteChanges.length > 0 && (
+              <ul className="working-tree-list">
+                {remoteChanges.map(change => (
+                  <li key={change.id} className={`working-tree-item remote-${change.kind}`}>
+                    <span className="working-tree-icon" aria-hidden="true">
+                      {change.kind === 'added' ? <FilePlus2 size={13} /> : change.kind === 'modified' ? <Pencil size={13} /> : <Trash2 size={13} />}
+                    </span>
+                    <span className="working-tree-entry">
+                      <span className="working-tree-label">{change.kind === 'added' ? 'Додано на GitHub' : change.kind === 'modified' ? 'Змінено на GitHub' : 'Видалено на GitHub'}</span>
+                      <span className="working-tree-path" title={change.path}>{change.path}</span>
+                      {change.conflictsWithLocal && <span className="remote-conflict-label">Конфлікт із локальними змінами</span>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
       </section>
       {previewOpen && <CommitPreviewDialog changes={changes} onClose={() => setPreviewOpen(false)} />}
     </>

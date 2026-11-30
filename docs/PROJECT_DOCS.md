@@ -25,7 +25,7 @@ Desktop/laptop is the primary work environment. Mobile is intended mainly for qu
 - DocumentSource separates editor/document operations from storage and remote transport.
 - WorkspaceFileSystem defines repository-scoped file and folder operations.
 - Local-first behavior: typing, autosave and file operations do not create GitHub commits.
-- The local workspace foundation is complete. GitHub OAuth handlers, a GitHub REST/Git Data transport adapter, public sign-in entry point, repository/branch picker and initial remote snapshot import into IndexedDB are implemented. The active repository can be switched in the workspace; remote Git actions remain staged work.
+- The local workspace foundation is complete. GitHub OAuth handlers, a GitHub REST/Git Data transport adapter, public sign-in entry point, repository/branch picker and initial remote snapshot import into IndexedDB are implemented. The active repository can be switched in the workspace. Imported repository changes are reviewed in Working Tree and published only through an explicit single-commit action; a separate read-only GitHub check detects remote tree changes without refreshing or overwriting local data.
 - Keep exactly three editor modes: Source, Live (side-by-side editable Source and rendered Preview with bidirectional synchronized scrolling), and Preview. There is no separate inline-formatting Live mode.
 - Per-tab CodeMirror state is retained so text, selection and undo history do not cross-contaminate documents.
 - Tabs remain globally open. Inactive-repository tabs remain locally editable; remote operations are disabled until that repository is explicitly active.

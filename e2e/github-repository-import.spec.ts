@@ -4,6 +4,11 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   const markdown = '# Remote README\n\nLoaded from GitHub.';
   const markdownBytes = Buffer.from(markdown, 'utf8');
   const binaryBytes = Buffer.from([0, 1, 2, 255]);
+  let remoteHead = 'remote-head';
+  let remoteFiles = [
+    { path: 'README.md', type: 'blob', sha: 'readme-blob', size: markdownBytes.length, mode: '100644' },
+    { path: 'assets/data.bin', type: 'blob', sha: 'binary-blob', size: binaryBytes.length, mode: '100644' },
+  ];
   await page.addInitScript(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-token'));
   const gitWrites: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
   await page.route('https://api.github.com/**', async route => {
@@ -29,14 +34,11 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
     } else if (url.pathname === '/repos/owner/notes/branches') {
       await fulfillJson([{ name: 'main', commit: { sha: 'remote-head' } }]);
     } else if (url.pathname === '/repos/owner/notes/git/ref/heads/main') {
-      await fulfillJson({ object: { sha: 'remote-head' } });
-    } else if (url.pathname === '/repos/owner/notes/git/commits/remote-head') {
+      await fulfillJson({ object: { sha: remoteHead } });
+    } else if (url.pathname === `/repos/owner/notes/git/commits/${remoteHead}`) {
       await fulfillJson({ tree: { sha: 'remote-tree' } });
     } else if (url.pathname === '/repos/owner/notes/git/trees/remote-tree') {
-      await fulfillJson({ tree: [
-        { path: 'README.md', type: 'blob', sha: 'readme-blob', size: markdownBytes.length, mode: '100644' },
-        { path: 'assets/data.bin', type: 'blob', sha: 'binary-blob', size: binaryBytes.length, mode: '100644' },
-      ] });
+      await fulfillJson({ tree: remoteFiles });
     } else if (url.pathname === '/repos/owner/notes/git/blobs/readme-blob') {
       await fulfillJson({ encoding: 'base64', content: markdownBytes.toString('base64'), size: markdownBytes.length });
     } else if (url.pathname === '/repos/owner/notes/git/blobs/binary-blob') {
@@ -126,6 +128,27 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   await expect(firstPreview).toContainText('README.md');
   await expect(firstPreview).toContainText('GitHub і віддалений репозиторій не змінюються');
   await firstPreview.getByRole('button', { name: 'Закрити', exact: true }).click();
+
+  remoteHead = 'remote-head-2';
+  remoteFiles = [
+    { path: 'README.md', type: 'blob', sha: 'readme-blob-remote', size: markdownBytes.length + 8, mode: '100644' },
+    { path: 'assets/data.bin', type: 'blob', sha: 'binary-blob', size: binaryBytes.length, mode: '100644' },
+    { path: 'remote-only.md', type: 'blob', sha: 'remote-only-blob', size: 12, mode: '100644' },
+  ];
+  const writesBeforeRemoteCheck = gitWrites.length;
+  await page.getByRole('button', { name: 'Перевірити GitHub' }).click();
+  const remoteChanges = page.getByTestId('remote-changes');
+  await expect(remoteChanges).toContainText('Змінено на GitHub');
+  await expect(remoteChanges).toContainText('README.md');
+  await expect(remoteChanges).toContainText('Конфлікт із локальними змінами');
+  await expect(remoteChanges).toContainText('Додано на GitHub');
+  await expect(remoteChanges).toContainText('remote-only.md');
+  expect(gitWrites).toHaveLength(writesBeforeRemoteCheck);
+  remoteHead = 'remote-head';
+  remoteFiles = [
+    { path: 'README.md', type: 'blob', sha: 'readme-blob', size: markdownBytes.length, mode: '100644' },
+    { path: 'assets/data.bin', type: 'blob', sha: 'binary-blob', size: binaryBytes.length, mode: '100644' },
+  ];
 
   await repositorySelect.selectOption('local-workspace');
   await expect(page.getByRole('button', { name: localNote!.path.split('/').at(-1)!, exact: true })).toBeVisible();
