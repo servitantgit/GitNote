@@ -82,7 +82,8 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
       const request = tx.objectStore('notes').getAll();
       tx.oncomplete = () => resolve(request.result
         .filter((item: { repositoryId: string; path: string }) => item.repositoryId === 'owner/notes' && ['README.md', 'second.md'].includes(item.path))
-        .map((item: { path: string; content: string; syncState: string }) => ({ path: item.path, content: item.content, syncState: item.syncState })));
+        .map((item: { path: string; content: string; syncState: string }) => ({ path: item.path, content: item.content, syncState: item.syncState }))
+        .sort((left, right) => left.path.localeCompare(right.path)));
       tx.onerror = () => reject(tx.error);
     });
     db.close();
