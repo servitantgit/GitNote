@@ -91,7 +91,7 @@ Note attachments are stored as Blob records in `noteAttachments`, keyed by the p
 
 ## Planned boundaries
 
-- `git-engine`: repository-scoped durable operation journal, document-source integration, remote loading, conflict review and explicit UI workflows. The GitHub HTTP/Git Data transport, server-side OAuth handlers, landing-page sign-in entry, tab-scoped token capture, repository/branch registration and initial branch snapshot import are implemented. Remote refresh, Working Tree, explicit Commit, stale-branch review and conflict resolution are implemented. Commit history is read-only; branch switching remains planned.
+- `git-engine`: repository-scoped durable operation journal, document-source integration, remote loading, conflict review and explicit UI workflows. The GitHub HTTP/Git Data transport, server-side OAuth handlers, landing-page sign-in entry, tab-scoped token capture, repository/branch registration and initial branch snapshot import are implemented. Remote refresh, Working Tree, explicit Commit, stale-branch review and conflict resolution are implemented. Commit history is read-only; branch switching uses independent branch-scoped local workspace IDs.
 - `attachments`: note-scoped attachment lifecycle and format-handler registry. The initial local attachment manager and Blob storage are implemented; format-specific inline rendering and insertion into Markdown remain planned.
 - `documents`: format detection and the shared document-opening/capability contract live in `src/core/domain/document-format.ts` and `src/core/domain/document-opening.ts`; format-specific React adapters remain in `src/modules/documents`. The domain descriptor is independent of React, storage and transport.
 - `settings`: owns the Settings dialog and versioned user preferences. `help`: owns the static, in-app Help dialog and concise reference for workspace actions, Markdown modes, keyboard shortcuts and current storage boundaries. Persistent search indexing is implemented in the `searchDocuments` Dexie store; PDF text extraction/OCR remains outside the current search boundary.
@@ -136,11 +136,4 @@ workspace identity. Switching branches activates an existing branch workspace
 or imports a snapshot into a new one; it does not reuse another branch's
 document records or remote baseline.
 
-Dexie schema version 11 migrates legacy repository IDs to the branch selected
-in the saved workspace (falling back to the default branch). The migration
-re-keys drafts, notes, binary documents, VFS nodes and remote baseline records,
-then updates repository registrations, tabs and the active repository in the
-saved workspace snapshot. Document IDs, attachment ownership, Blob contents,
-paths, base SHAs, Git modes, sync states and timestamps are preserved. The
-local-only workspace is not migrated. Search index records remain valid because
-they are keyed by stable document IDs.
+Branch isolation is established when a workspace is created or selected: each branch receives a stable ID in the form `github:<owner>/<repository>#<encoded-branch>`. Notes, binary files, VFS nodes and remote baselines are stored under that ID from the outset. Switching branches activates its existing workspace or imports that branch into a new workspace; it does not rewrite records from another branch. The local-only workspace remains separate. Dexie schema version 11 is retained for compatibility with preview builds but adds no branch-related stores, indexes or data migration.

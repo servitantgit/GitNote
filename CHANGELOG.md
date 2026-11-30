@@ -6,7 +6,7 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
-- Isolate GitHub local workspace data by repository branch; migrate existing records safely to branch-scoped IDs with additive Dexie schema v11.
+- Isolate GitHub local workspace data by repository branch using distinct branch-scoped workspace IDs; no existing document records are rewritten.
 
 - Added read-only, paginated GitHub commit history for the active repository branch.
 - When a branch changes during commit preparation, Commit is refused and GitNotes opens the remote-change review without overwriting local work.
