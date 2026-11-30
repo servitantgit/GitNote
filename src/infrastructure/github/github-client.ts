@@ -40,6 +40,15 @@ export type GitHubTreeChange =
   | { path: string; action: 'reuse'; blobSha: string; mode?: '100644' | '100755' }
   | { path: string; action: 'delete' };
 
+export interface GitHubCommitSummary {
+  sha: string;
+  htmlUrl: string;
+  message: string;
+  authorName: string;
+  authorLogin: string | null;
+  authoredAt: string | null;
+}
+
 export interface GitHubCommitResult {
   sha: string;
   url: string;
@@ -188,6 +197,36 @@ export class GitHubClient {
       throw new Error('GitHub returned a blob that is not base64 encoded.');
     }
     return { contentBase64: blob.content.replace(/\s/g, ''), size: blob.size ?? 0 };
+  }
+
+  async listRepositoryCommits(branch: string, page = 1): Promise<GitHubCommitSummary[]> {
+    if (!branch.trim()) throw new Error('A branch is required to load commit history.');
+    if (!Number.isInteger(page) || page < 1 || page > 100) throw new Error('Commit history page must be an integer between 1 and 100.');
+    const query = new URLSearchParams({ sha: branch, per_page: '30', page: String(page) });
+    const payload = await (await this.request(`${this.repositoryPath()}/commits?${query}`)).json() as Array<{
+      sha?: string;
+      html_url?: string;
+      commit?: {
+        message?: string;
+        author?: { name?: string | null; date?: string | null } | null;
+        committer?: { name?: string | null; date?: string | null } | null;
+      };
+      author?: { login?: string | null } | null;
+    }>;
+    if (!Array.isArray(payload)) throw new Error('GitHub returned an invalid commit history.');
+    return payload.map(item => {
+      if (typeof item.sha !== 'string' || !item.sha || typeof item.commit?.message !== 'string') {
+        throw new Error('GitHub returned an incomplete commit history entry.');
+      }
+      return {
+        sha: item.sha,
+        htmlUrl: typeof item.html_url === 'string' ? item.html_url : '',
+        message: item.commit.message,
+        authorName: item.commit.author?.name || item.commit.committer?.name || item.author?.login || 'GitHub',
+        authorLogin: item.author?.login ?? null,
+        authoredAt: item.commit.author?.date ?? item.commit.committer?.date ?? null,
+      };
+    });
   }
 
   async createBlob(contentBase64: string): Promise<string> {

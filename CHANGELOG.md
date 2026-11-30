@@ -5,6 +5,9 @@
 All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
+
+- Added read-only, paginated GitHub commit history for the active repository branch.
+- When a branch changes during commit preparation, Commit is refused and GitNotes opens the remote-change review without overwriting local work.
 - Add explicit conflict resolution for remote GitHub changes: keep local content by rebasing its base SHA, or accept the remote version after confirmation; advance the stored branch HEAD only after all remote changes are resolved.
 - Add explicit GitHub refresh that downloads a stable branch snapshot and transactionally applies non-conflicting additions, modifications and deletions; preserve overlapping local content, mark it as conflicted and keep the refresh read-only on GitHub.
 - Keep unresolved conflict records visible in Working Tree even when their local base SHA remains unchanged, preventing a subsequent refresh from overwriting them.

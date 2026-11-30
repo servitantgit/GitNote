@@ -44,6 +44,13 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
       await json({ tree: { sha: treeSha } });
     } else if (url.pathname === `/repos/owner/notes/git/trees/${treeSha}`) {
       await json({ tree: files });
+    } else if (url.pathname === '/repos/owner/notes/commits') {
+      await json([{
+        sha: 'history-commit',
+        html_url: 'https://github.com/owner/notes/commit/history-commit',
+        commit: { message: 'Initial repository snapshot', author: { name: 'Test Author', date: '2026-11-30T12:00:00Z' } },
+        author: { login: 'owner' },
+      }]);
     } else if (url.pathname.startsWith('/repos/owner/notes/git/blobs/')) {
       const sha = url.pathname.split('/').at(-1)!;
       const value = contents[sha];
@@ -184,5 +191,12 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
     expect.objectContaining({ path: 'remote-only.md', sha: 'added-v1' }),
   ]));
   await expect(page.getByTestId('remote-changes')).toContainText('0');
+  await page.getByRole('button', { name: 'Історія', exact: true }).click();
+  const history = page.getByRole('dialog', { name: 'Історія комітів' });
+  await expect(history).toContainText('owner/notes · main');
+  await expect(history).toContainText('Initial repository snapshot');
+  await expect(history).toContainText('Test Author');
+  await history.getByRole('button', { name: 'Закрити історію комітів' }).click();
+  await expect(history).toBeHidden();
   expect(remoteWrites).toEqual([]);
 });

@@ -21,6 +21,7 @@ import { resolveLocalWorkspaceImage } from '../infrastructure/storage/local-work
 import { parentWorkspacePath, validateWorkspaceName, workspacePathName, type WorkspaceFileNode } from '../core/domain/workspace-file-system';
 import { WorkspaceFileTree } from '../modules/workspace/WorkspaceFileTree';
 import { WorkingTreePanel } from '../modules/workspace/WorkingTreePanel';
+import { CommitHistoryDialog } from '../modules/workspace/CommitHistoryDialog';
 import { readWorkingTree } from '../infrastructure/storage/local-working-tree';
 import { inspectRemoteRepository } from '../infrastructure/github/remote-repository-inspection';
 import type { WorkingTreeChange } from '../core/domain/working-tree';
@@ -34,7 +35,7 @@ import { downloadDocument } from '../modules/documents/document-download';
 import { printMarkdownDocument } from '../modules/documents/markdown-print';
 import { WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType, type WorkspaceSnapshot } from '../core/domain/workspace';
 import { GitHubConnectionDialog, type GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
-import { GitHubClient } from '../infrastructure/github/github-client';
+import { GitHubClient, GitHubConflictError } from '../infrastructure/github/github-client';
 import { downloadGitHubRepositoryFile, downloadGitHubRepositoryFiles, importGitHubRepository } from '../infrastructure/github/github-repository-loader';
 import { commitWorkingTree } from '../infrastructure/github/commit-working-tree';
 import { readGitHubAccessToken } from '../infrastructure/github/github-session';
@@ -101,6 +102,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [githubConnectionOpen, setGithubConnectionOpen] = useState(false);
+  const [commitHistoryOpen, setCommitHistoryOpen] = useState(false);
   const [workspaceDialog, setWorkspaceDialog] = useState<WorkspaceActionDialogRequest | null>(null);
   const [attachmentsNoteId, setAttachmentsNoteId] = useState<string | null>(null);
   const [notes, setNotes] = useState<DocumentRecord[]>([]);
@@ -868,7 +870,12 @@ export function App() {
       setWorkingTreeError(null);
       setStorageError(null);
     } catch (error) {
-      setWorkingTreeError(error instanceof Error ? error.message : 'Не вдалося створити коміт.');
+      if (error instanceof GitHubConflictError) {
+        setWorkingTreeError('Гілка GitHub змінилася під час створення коміту. Локальні зміни збережені. Завантажую огляд віддалених змін.');
+        await checkRemoteRepository();
+      } else {
+        setWorkingTreeError(error instanceof Error ? error.message : 'Не вдалося створити коміт.');
+      }
     } finally {
       setWorkingTreeCommitting(false);
     }
@@ -1162,7 +1169,7 @@ export function App() {
             onDelete={node => void deleteTreeNode(node)}
             disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting}
           />
-          {isRemoteRepository && <WorkingTreePanel changes={workingTreeChanges} loading={workingTreeLoading} error={workingTreeError} notice={workingTreeNotice} committing={workingTreeCommitting} onCommit={() => void createWorkingTreeCommit()} remoteChanges={remoteInspection?.changes} remoteHeadChanged={remoteInspection?.hasNewCommits} remoteChecked={Boolean(remoteInspection)} remoteChecking={remoteChecking} remoteError={remoteCheckError} onCheckRemote={() => void checkRemoteRepository()} onRefreshRemote={() => void refreshRemoteRepository()} onResolveRemoteChange={(change, resolution) => void resolveRemoteConflict(change, resolution)} resolvingRemoteChangeId={resolvingRemoteChangeId} />}
+          {isRemoteRepository && <WorkingTreePanel onShowHistory={() => setCommitHistoryOpen(true)} changes={workingTreeChanges} loading={workingTreeLoading} error={workingTreeError} notice={workingTreeNotice} committing={workingTreeCommitting} onCommit={() => void createWorkingTreeCommit()} remoteChanges={remoteInspection?.changes} remoteHeadChanged={remoteInspection?.hasNewCommits} remoteChecked={Boolean(remoteInspection)} remoteChecking={remoteChecking} remoteError={remoteCheckError} onCheckRemote={() => void checkRemoteRepository()} onRefreshRemote={() => void refreshRemoteRepository()} onResolveRemoteChange={(change, resolution) => void resolveRemoteConflict(change, resolution)} resolvingRemoteChangeId={resolvingRemoteChangeId} />}
           <div className="sidebar-footer"><span className="status-dot" />{isRemoteRepository ? 'Зміни зберігаються локально' : 'Лише локальне збереження'}</div>
         </aside>}
         <section className="document-area">
@@ -1241,6 +1248,13 @@ export function App() {
           </div>
         </section>
       </div>
+      {commitHistoryOpen && isRemoteRepository && <CommitHistoryDialog
+        owner={activeRepository.owner}
+        repository={activeRepository.name}
+        branch={activeRepository.selectedBranch ?? activeRepository.defaultBranch}
+        token={readGitHubAccessToken() ?? ''}
+        onClose={() => setCommitHistoryOpen(false)}
+      />}
       {githubConnectionOpen && <GitHubConnectionDialog connectedRepositories={(workspace?.repositories ?? []).filter(repository => repository.id !== LOCAL_REPOSITORY_ID)} onConnect={connectGitHubRepository} onClose={() => setGithubConnectionOpen(false)} />}
       {workspaceDialog && <WorkspaceActionDialog key={workspaceDialog.id} request={workspaceDialog} onResolve={resolveWorkspaceDialog} />}
       {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}

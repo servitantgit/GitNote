@@ -105,6 +105,38 @@ describe('GitHubClient', () => {
     expect(base64ToBytes(blob.contentBase64)).toEqual(new Uint8Array([0, 1, 2, 255]));
   });
 
+  it('loads read-only commit history for the selected branch with bounded pagination', async () => {
+    const fetcher = vi.fn().mockResolvedValue(response([{
+      sha: 'commit-sha',
+      html_url: 'https://github.com/owner/notes/commit/commit-sha',
+      commit: {
+        message: 'Add a note',
+        author: { name: 'Author', date: '2026-11-30T12:00:00Z' },
+        committer: { name: 'Committer', date: '2026-11-30T12:01:00Z' },
+      },
+      author: { login: 'owner' },
+    }]));
+    const client = new GitHubClient('token', 'owner', 'notes', fetcher);
+
+    await expect(client.listRepositoryCommits('feature/notes', 2)).resolves.toEqual([{
+      sha: 'commit-sha',
+      htmlUrl: 'https://github.com/owner/notes/commit/commit-sha',
+      message: 'Add a note',
+      authorName: 'Author',
+      authorLogin: 'owner',
+      authoredAt: '2026-11-30T12:00:00Z',
+    }]);
+    expect(String(fetcher.mock.calls[0][0])).toContain('/repos/owner/notes/commits?sha=feature%2Fnotes&per_page=30&page=2');
+    expect((fetcher.mock.calls[0][1] as RequestInit).method).toBeUndefined();
+  });
+
+  it('rejects invalid commit-history pagination before making a request', async () => {
+    const fetcher = vi.fn();
+    const client = new GitHubClient('token', 'owner', 'notes', fetcher);
+    await expect(client.listRepositoryCommits('main', 0)).rejects.toThrow('between 1 and 100');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it('creates one multi-file commit and refuses to update a branch that moved during preparation', async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(response({ object: { sha: 'head-1' } }))

@@ -12,6 +12,7 @@ interface Props {
   notice?: string | null;
   committing?: boolean;
   onCommit?: () => void;
+  onShowHistory?: () => void;
   remoteChanges?: RemoteRepositoryChange[];
   remoteHeadChanged?: boolean;
   remoteChecked?: boolean;
@@ -95,7 +96,7 @@ function CommitPreviewDialog({ changes, onClose }: CommitPreviewProps) {
   );
 }
 
-export function WorkingTreePanel({ changes, loading = false, error = null, notice = null, committing = false, onCommit, remoteChanges = [], remoteHeadChanged = false, remoteChecked = false, remoteChecking = false, remoteError = null, onCheckRemote, onRefreshRemote, onResolveRemoteChange, resolvingRemoteChangeId = null }: Props) {
+export function WorkingTreePanel({ changes, loading = false, error = null, notice = null, committing = false, onCommit, onShowHistory, remoteChanges = [], remoteHeadChanged = false, remoteChecked = false, remoteChecking = false, remoteError = null, onCheckRemote, onRefreshRemote, onResolveRemoteChange, resolvingRemoteChangeId = null }: Props) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const added = changes.filter(change => change.kind === 'added').length;
   const modified = changes.filter(change => change.kind === 'modified' || (change.kind === 'renamed' && change.modifiedAfterRename)).length;
@@ -108,6 +109,7 @@ export function WorkingTreePanel({ changes, loading = false, error = null, notic
         <div className="working-tree-heading">
           <strong>Зміни Git</strong>
           <div className="working-tree-actions">
+            {onShowHistory && <button type="button" className="working-tree-preview-button" disabled={committing} onClick={onShowHistory}>Історія</button>}
             {onCheckRemote && <button type="button" className="working-tree-preview-button" disabled={remoteChecking || committing} onClick={onCheckRemote}>{remoteChecking ? 'Перевірка…' : 'Перевірити GitHub'}</button>}
             {onRefreshRemote && (remoteChanges.some(change => !change.conflictsWithLocal) || (remoteHeadChanged && remoteChanges.length === 0)) && <button type="button" className="working-tree-preview-button" disabled={remoteChecking || committing} onClick={onRefreshRemote}>{remoteChecking ? 'Оновлення…' : 'Оновити без конфліктів'}</button>}
             <span className={changes.length ? 'working-tree-count has-changes' : 'working-tree-count'} aria-label={`Кількість змін: ${changes.length}`}>{changes.length}</span>

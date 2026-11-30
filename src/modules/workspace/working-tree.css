@@ -244,3 +244,69 @@
   color: var(--danger);
 }
 .remote-conflict-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+
+.commit-history-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgb(0 0 0 / 48%);
+}
+.commit-history-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(620px, 100%);
+  max-height: min(760px, calc(100dvh - 36px));
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 20px 60px rgb(0 0 0 / 24%);
+}
+.commit-history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.commit-history-header > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.commit-history-header strong { font-size: 14px; }
+.commit-history-header > div > span { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.commit-history-content { min-height: 0; padding: 14px 18px; overflow: auto; }
+.commit-history-notice, .commit-history-muted, .commit-history-error { margin: 0 0 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.commit-history-error { color: var(--danger); }
+.commit-history-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.commit-history-list li { display: flex; align-items: flex-start; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; }
+.commit-history-list li > svg { flex: none; margin-top: 2px; color: var(--muted); }
+.commit-history-entry { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; }
+.commit-history-entry strong { overflow-wrap: anywhere; font-size: 12px; font-weight: 600; }
+.commit-history-entry span { color: var(--muted); font-size: 11px; }
+.commit-history-entry code { color: var(--accent); font-size: 10px; }
+.commit-history-list a { display: grid; place-items: center; flex: none; color: var(--muted); }
+.commit-history-list a:hover { color: var(--accent); }
+.commit-history-more, .commit-history-footer button {
+  min-height: 33px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.commit-history-more { display: block; margin: 12px auto 0; }
+.commit-history-more:disabled { opacity: .55; cursor: wait; }
+.commit-history-footer { display: flex; justify-content: flex-end; padding: 12px 18px; border-top: 1px solid var(--border); }
+.commit-history-more:focus-visible, .commit-history-footer button:focus-visible, .commit-history-list a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 600px) {
+  .commit-history-dialog { border-radius: 12px; }
+  .commit-history-header, .commit-history-content { padding-left: 14px; padding-right: 14px; }
+}
