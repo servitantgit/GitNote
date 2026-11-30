@@ -114,5 +114,59 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   await expect(page.getByRole('button', { name: localNote!.path.split('/').at(-1)!, exact: true })).toBeVisible();
   await repositorySelect.selectOption('owner/notes');
   await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Дії: README.md' })).toBeDisabled();
+  const readmeActions = page.getByRole('button', { name: 'Дії: README.md' });
+  await expect(readmeActions).toBeEnabled();
+  await readmeActions.click();
+  await page.getByRole('menuitem', { name: 'Перейменувати' }).click();
+  await page.getByLabel('Нова назва').fill('README-renamed.md');
+  await page.getByRole('button', { name: 'Зберегти' }).click();
+  await expect(page.getByRole('button', { name: 'README-renamed.md', exact: true })).toBeVisible();
+
+  const renamedState = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('gitnote-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const result = await new Promise<{ notePaths: string[]; baselinePaths: string[] }>((resolve, reject) => {
+      const transaction = db.transaction(['notes', 'remoteFiles'], 'readonly');
+      const notes = transaction.objectStore('notes').getAll();
+      const baseline = transaction.objectStore('remoteFiles').getAll();
+      transaction.oncomplete = () => resolve({
+        notePaths: notes.result.filter((item: { repositoryId: string }) => item.repositoryId === 'owner/notes').map((item: { path: string }) => item.path),
+        baselinePaths: baseline.result.filter((item: { repositoryId: string }) => item.repositoryId === 'owner/notes').map((item: { path: string }) => item.path),
+      });
+      transaction.onerror = () => reject(transaction.error);
+    });
+    db.close();
+    return result;
+  });
+  expect(renamedState.notePaths).toContain('README-renamed.md');
+  expect(renamedState.baselinePaths).toContain('README.md');
+
+  await page.getByRole('button', { name: 'Дії: README-renamed.md' }).click();
+  await page.getByRole('menuitem', { name: 'Видалити' }).click();
+  await page.getByRole('button', { name: 'Видалити', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'README-renamed.md', exact: true })).toHaveCount(0);
+  const deletedState = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('gitnote-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const result = await new Promise<{ remoteNoteCount: number; baselinePaths: string[] }>((resolve, reject) => {
+      const transaction = db.transaction(['notes', 'remoteFiles'], 'readonly');
+      const notes = transaction.objectStore('notes').getAll();
+      const baseline = transaction.objectStore('remoteFiles').getAll();
+      transaction.oncomplete = () => resolve({
+        remoteNoteCount: notes.result.filter((item: { repositoryId: string }) => item.repositoryId === 'owner/notes').length,
+        baselinePaths: baseline.result.filter((item: { repositoryId: string }) => item.repositoryId === 'owner/notes').map((item: { path: string }) => item.path),
+      });
+      transaction.onerror = () => reject(transaction.error);
+    });
+    db.close();
+    return result;
+  });
+  expect(deletedState.remoteNoteCount).toBe(0);
+  expect(deletedState.baselinePaths).toContain('README.md');
 });

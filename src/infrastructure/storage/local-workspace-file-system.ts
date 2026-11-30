@@ -314,6 +314,9 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
           existingPaths,
         );
         if (updatedPath !== note.path || updatedContent !== note.content) {
+          if (updatedContent !== note.content && note.syncState !== 'conflict') {
+            note.syncState = note.baseSha ? 'dirty' : 'local';
+          }
           note.path = updatedPath;
           note.content = updatedContent;
           note.updatedAt = now;

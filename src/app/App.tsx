@@ -518,7 +518,6 @@ export function App() {
       if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
       saveTimer.current = null;
       saveSequence.current += 1;
-      if (activeRepositoryId !== LOCAL_REPOSITORY_ID) throw new Error('Видалення віддалених файлів стане доступним після реалізації Working Tree.');
       await workspaceFileSystem.remove(activeRepositoryId, node.path);
 
       for (const note of removedNotes) {
@@ -615,7 +614,6 @@ export function App() {
 
   const deleteActiveBinaryDocument = useCallback(async () => {
     if (!activeBinaryDocument) return;
-    if (activeBinaryDocument.repositoryId !== LOCAL_REPOSITORY_ID) { setStorageError('Видалення віддалених файлів стане доступним після реалізації Working Tree.'); return; }
     const confirmed = await requestWorkspaceConfirmation({ title: 'Видалити документ?', message: `«${activeBinaryDocument.title}» буде видалено з локального сховища.`, confirmLabel: 'Видалити', danger: true });
     if (!confirmed) return;
     try {
@@ -649,7 +647,6 @@ export function App() {
 
   const deleteActiveNote = useCallback(async () => {
     if (!activeNote) return;
-    if (activeNote.repositoryId !== LOCAL_REPOSITORY_ID) { setStorageError('Видалення віддалених файлів стане доступним після реалізації Working Tree.'); return; }
     const confirmed = await requestWorkspaceConfirmation({ title: 'Видалити нотатку?', message: `«${activeNote.title}» буде видалено з локального сховища.`, confirmLabel: 'Видалити', danger: true });
     if (!confirmed) return;
     try {
@@ -832,9 +829,9 @@ export function App() {
             onRename={node => void renameTreeNode(node)}
             onMove={(node, target) => void moveTreeNode(node, target)}
             onDelete={node => void deleteTreeNode(node)}
-            disabled={saveState === 'loading' || saveState === 'saving' || isRemoteRepository}
+            disabled={saveState === 'loading' || saveState === 'saving'}
           />
-          <div className="sidebar-footer"><span className="status-dot" />Лише локальне збереження</div>
+          <div className="sidebar-footer"><span className="status-dot" />{isRemoteRepository ? 'Зміни зберігаються локально' : 'Лише локальне збереження'}</div>
         </aside>}
         <section className="document-area">
           <div className="document-tabs" role="tablist" aria-label="Відкриті документи">
@@ -867,12 +864,12 @@ export function App() {
                 return { ...current, [activeBinaryDocument.id]: { ...state, printRequest: state.printRequest + 1 } };
               }) : undefined}
             />
-            <button className="icon-button delete-note-button" aria-label="Видалити документ" title="Видалити документ" onClick={() => void deleteActiveBinaryDocument()} disabled={activeBinaryDocument.repositoryId !== LOCAL_REPOSITORY_ID}><Trash2 size={16} /></button>
+            <button className="icon-button delete-note-button" aria-label="Видалити документ" title="Видалити документ" onClick={() => void deleteActiveBinaryDocument()}><Trash2 size={16} /></button>
           </div></div>}
           {activeNote && <div className="document-header"><div className="document-title-wrap"><div className="breadcrumb">Нотатки <span>/</span> {activeTabRepository?.name ?? 'Репозиторій'}</div><input className="document-title-input" aria-label="Назва нотатки" value={activeNote.title} onChange={event => updateActiveNote({ title: event.target.value })} placeholder="Без назви" /></div><div className="document-actions">
             <span className={`save-indicator ${saveState}`} title={storageError ?? saveLabel}>{saveState === 'saving' ? <LoaderCircle size={14} /> : saveState === 'error' ? <AlertCircle size={14} /> : <Check size={14} />}{saveLabel}</span>
             <DocumentActions onDownload={() => downloadDocument(new Blob([activeNote.content], { type: 'text/markdown;charset=utf-8' }), `${activeNote.title || 'Без назви'}.md`)} onPrint={() => { void printMarkdownDocument(activeNote.content, activeNote.title || 'Без назви').catch(error => setStorageError(error instanceof Error ? error.message : 'Не вдалося надрукувати нотатку.')); }} />
-            {!remoteAllowed && <span className="local-only-indicator" title="Віддалені Git-операції для цього репозиторію вимкнені"><LockKeyhole size={13} />Локально</span>}<button className="icon-button delete-note-button" aria-label="Видалити нотатку" title="Видалити нотатку" onClick={() => void deleteActiveNote()} disabled={activeNote.repositoryId !== LOCAL_REPOSITORY_ID}><Trash2 size={16} /></button><button className="attachment-button" type="button" aria-label="Вкладені файли" title="Керувати вкладеними файлами нотатки" onClick={() => setAttachmentsNoteId(activeNote.id)}><Paperclip size={16} />Вкладені файли</button>
+            {!remoteAllowed && <span className="local-only-indicator" title="Віддалені Git-операції для цього репозиторію вимкнені"><LockKeyhole size={13} />Локально</span>}<button className="icon-button delete-note-button" aria-label="Видалити нотатку" title="Видалити нотатку" onClick={() => void deleteActiveNote()}><Trash2 size={16} /></button><button className="attachment-button" type="button" aria-label="Вкладені файли" title="Керувати вкладеними файлами нотатки" onClick={() => setAttachmentsNoteId(activeNote.id)}><Paperclip size={16} />Вкладені файли</button>
           </div></div>}
           <div className="workspace-document-stack">
             {workspace?.tabs.filter(tab => workspaceTabDocumentType(tab) === 'binary').map(tab => {
