@@ -5,6 +5,7 @@
 All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
+- Add explicit conflict resolution for remote GitHub changes: keep local content by rebasing its base SHA, or accept the remote version after confirmation; advance the stored branch HEAD only after all remote changes are resolved.
 - Add explicit GitHub refresh that downloads a stable branch snapshot and transactionally applies non-conflicting additions, modifications and deletions; preserve overlapping local content, mark it as conflicted and keep the refresh read-only on GitHub.
 - Keep unresolved conflict records visible in Working Tree even when their local base SHA remains unchanged, preventing a subsequent refresh from overwriting them.
 - Add a read-only GitHub branch check that compares the current remote tree with the imported baseline and flags overlaps with local Working Tree changes; it does not download blobs, overwrite local data or update the baseline.

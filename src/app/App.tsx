@@ -16,6 +16,7 @@ import { WorkspaceActionDialog, type WorkspaceActionDialogRequest, type Workspac
 import type { BinaryDocumentRecord, DocumentRecord } from '../core/domain/document-source';
 import { binaryDocumentSource, documentSource } from '../infrastructure/storage/local-document-source';
 import { applyRemoteWorkspaceRefresh, workspaceFileSystem } from '../infrastructure/storage/local-workspace-file-system';
+import { resolveRemoteWorkspaceConflict } from '../infrastructure/storage/remote-workspace-conflicts';
 import { resolveLocalWorkspaceImage } from '../infrastructure/storage/local-workspace-image-resolver';
 import { parentWorkspacePath, validateWorkspaceName, workspacePathName, type WorkspaceFileNode } from '../core/domain/workspace-file-system';
 import { WorkspaceFileTree } from '../modules/workspace/WorkspaceFileTree';
@@ -23,7 +24,7 @@ import { WorkingTreePanel } from '../modules/workspace/WorkingTreePanel';
 import { readWorkingTree } from '../infrastructure/storage/local-working-tree';
 import { inspectRemoteRepository } from '../infrastructure/github/remote-repository-inspection';
 import type { WorkingTreeChange } from '../core/domain/working-tree';
-import type { RemoteRepositoryInspection } from '../core/domain/remote-repository';
+import type { RemoteConflictResolution, RemoteRepositoryChange, RemoteRepositoryInspection } from '../core/domain/remote-repository';
 import { getImportableDocumentExtensions, canImportDocument, resolveDocumentOpenTarget } from '../core/domain/document-opening';
 import { DocumentActions } from '../modules/documents/DocumentActions';
 import { NoteAttachmentsDialog } from '../modules/attachments/NoteAttachmentsDialog';
@@ -34,7 +35,7 @@ import { printMarkdownDocument } from '../modules/documents/markdown-print';
 import { WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType, type WorkspaceSnapshot } from '../core/domain/workspace';
 import { GitHubConnectionDialog, type GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
 import { GitHubClient } from '../infrastructure/github/github-client';
-import { downloadGitHubRepositoryFiles, importGitHubRepository } from '../infrastructure/github/github-repository-loader';
+import { downloadGitHubRepositoryFile, downloadGitHubRepositoryFiles, importGitHubRepository } from '../infrastructure/github/github-repository-loader';
 import { commitWorkingTree } from '../infrastructure/github/commit-working-tree';
 import { readGitHubAccessToken } from '../infrastructure/github/github-session';
 import './app.css';
@@ -111,6 +112,7 @@ export function App() {
   const [workingTreeNotice, setWorkingTreeNotice] = useState<string | null>(null);
   const [remoteInspection, setRemoteInspection] = useState<RemoteRepositoryInspection | null>(null);
   const [remoteChecking, setRemoteChecking] = useState(false);
+  const [resolvingRemoteChangeId, setResolvingRemoteChangeId] = useState<string | null>(null);
   const [remoteCheckError, setRemoteCheckError] = useState<string | null>(null);
   const [selectedFolderPath, setSelectedFolderPath] = useState('');
   const [binaryDocumentRecords, setBinaryDocumentRecords] = useState<Record<string, BinaryDocumentRecord>>({});
@@ -973,6 +975,122 @@ export function App() {
     }
   };
 
+  const resolveRemoteConflict = async (change: RemoteRepositoryChange, resolution: RemoteConflictResolution) => {
+    if (activeRepositoryId === LOCAL_REPOSITORY_ID || remoteChecking || !remoteInspection || !change.conflictsWithLocal) return;
+    if (resolution === 'take-remote') {
+      const confirmed = await requestWorkspaceConfirmation({
+        title: change.kind === 'deleted' ? 'Видалити локальну версію?' : 'Прийняти версію GitHub?',
+        message: change.kind === 'deleted'
+          ? `Видалити локальний файл «${change.path}» відповідно до GitHub?`
+          : `Замінити локальний файл «${change.path}» версією з GitHub?`,
+        details: 'Локальний вміст цього файлу буде втрачено. Дія змінює лише локальний робочий простір і не створює коміт.',
+        confirmLabel: change.kind === 'deleted' ? 'Видалити локальний файл' : 'Прийняти GitHub',
+        danger: true,
+      });
+      if (!confirmed) return;
+    }
+
+    setRemoteChecking(true);
+    setResolvingRemoteChangeId(change.id);
+    setRemoteCheckError(null);
+    try {
+      if (saveState === 'saving') throw new Error('Дочекайтеся завершення локального збереження.');
+      await flushPendingNoteSaves();
+      const unsavedBinary = Object.values(binaryDocumentRecords).some(document =>
+        document.repositoryId === activeRepositoryId && binaryUiState[document.id]?.dirty,
+      );
+      if (unsavedBinary) throw new Error('Спочатку збережіть відкриті Office або HTML-документи.');
+      const token = readGitHubAccessToken();
+      if (!token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
+      const branch = activeRepository.selectedBranch ?? activeRepository.defaultBranch;
+      const expectedHead = workspace?.repositories.find(repository => repository.id === activeRepositoryId)?.lastKnownHead ?? '';
+      const client = new GitHubClient(token, activeRepository.owner, activeRepository.name);
+      const snapshot = await client.getRepositorySnapshot(branch);
+      if (snapshot.headSha !== remoteInspection.headSha) {
+        throw new Error('Гілка GitHub змінилася після перевірки. Перевірте віддалені зміни ще раз.');
+      }
+      const remoteFile = await downloadGitHubRepositoryFile(client, snapshot, change.path);
+      if (change.kind === 'deleted' ? remoteFile !== null : remoteFile === null) {
+        throw new Error('Віддалений файл змінився після перевірки. Оновіть список конфліктів.');
+      }
+      const applied = await resolveRemoteWorkspaceConflict(activeRepositoryId, change, remoteFile, resolution);
+
+      const metadata = await documentSource.list();
+      const refreshedNotes = await Promise.all(metadata.map(async meta => ({ ...meta, ...await documentSource.read(meta.id) })));
+      const replacedNoteIds = refreshedNotes.filter(note => {
+        const previous = notes.find(item => item.id === note.id);
+        return previous && (previous.content !== note.content || previous.path !== note.path);
+      }).map(note => note.id);
+      for (const id of replacedNoteIds) {
+        editorStatesRef.current.delete(id);
+        scrollPositionsRef.current.delete(id);
+        dirtyNoteIds.current.delete(id);
+        dirtyTitleNoteIds.current.delete(id);
+      }
+      for (const id of applied.removedDocumentIds) {
+        editorStatesRef.current.delete(id);
+        scrollPositionsRef.current.delete(id);
+        dirtyNoteIds.current.delete(id);
+        dirtyTitleNoteIds.current.delete(id);
+        managerRef.current?.closeTab(`note:${id}`);
+        managerRef.current?.closeTab(`binary:${id}`);
+      }
+      setNotes(refreshedNotes);
+
+      const binaryMetadata = await binaryDocumentSource.list();
+      const refreshedBinaries = await Promise.all(binaryMetadata.map(item => binaryDocumentSource.read(item.id)));
+      setBinaryDocumentRecords(Object.fromEntries(refreshedBinaries.map(item => [item.id, item])));
+      setBinaryUiState(current => {
+        const next = { ...current };
+        for (const id of [...applied.updatedDocumentIds, ...applied.createdDocumentIds]) {
+          if (refreshedBinaries.some(document => document.id === id)) {
+            next[id] = { dirty: false, saveState: 'saved', printRequest: current[id]?.printRequest ?? 0, downloadRequest: current[id]?.downloadRequest ?? 0 };
+          }
+        }
+        for (const id of applied.removedDocumentIds) delete next[id];
+        return next;
+      });
+
+      const manager = managerRef.current;
+      if (manager) {
+        for (const note of refreshedNotes) {
+          if (applied.updatedDocumentIds.includes(note.id) && manager.getSnapshot().tabs.some(tab => tab.id === `note:${note.id}`)) {
+            manager.updateTab(`note:${note.id}`, { title: note.title || 'Без назви' });
+          }
+        }
+        for (const document of refreshedBinaries) {
+          if (applied.updatedDocumentIds.includes(document.id) && manager.getSnapshot().tabs.some(tab => tab.id === `binary:${document.id}`)) {
+            manager.updateTab(`binary:${document.id}`, { title: document.title });
+          }
+        }
+      }
+
+      await refreshFileNodes(activeRepositoryId);
+      const latestChanges = await readWorkingTree(activeRepositoryId, refreshedNotes);
+      let nextInspection = await inspectRemoteRepository(client, activeRepositoryId, branch, expectedHead, latestChanges);
+      if (nextInspection.changes.length === 0) {
+        if (manager) {
+          manager.registerRepository({ ...activeRepository, lastKnownHead: snapshot.headSha });
+          persistWorkspace(manager);
+        }
+        nextInspection = await inspectRemoteRepository(client, activeRepositoryId, branch, snapshot.headSha, latestChanges);
+      } else if (manager) {
+        persistWorkspace(manager);
+      }
+      setRemoteInspection(nextInspection);
+      setWorkingTreeNotice(resolution === 'keep-local'
+        ? `Локальну версію «${change.path}» залишено. Вона залишилася локальною зміною.`
+        : `Версію GitHub для «${change.path}» прийнято.`);
+      setWorkingTreeError(null);
+      setStorageError(null);
+    } catch (error) {
+      setRemoteCheckError(error instanceof Error ? error.message : 'Не вдалося розв’язати конфлікт.');
+    } finally {
+      setRemoteChecking(false);
+      setResolvingRemoteChangeId(null);
+    }
+  };
+
   const saveLabel = saveState === 'saving' ? 'Збереження…'
     : saveState === 'error' ? 'Помилка збереження'
       : saveState === 'loading' ? 'Завантаження…' : 'Збережено локально';
@@ -1044,7 +1162,7 @@ export function App() {
             onDelete={node => void deleteTreeNode(node)}
             disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting}
           />
-          {isRemoteRepository && <WorkingTreePanel changes={workingTreeChanges} loading={workingTreeLoading} error={workingTreeError} notice={workingTreeNotice} committing={workingTreeCommitting} onCommit={() => void createWorkingTreeCommit()} remoteChanges={remoteInspection?.changes} remoteHeadChanged={remoteInspection?.hasNewCommits} remoteChecked={Boolean(remoteInspection)} remoteChecking={remoteChecking} remoteError={remoteCheckError} onCheckRemote={() => void checkRemoteRepository()} onRefreshRemote={() => void refreshRemoteRepository()} />}
+          {isRemoteRepository && <WorkingTreePanel changes={workingTreeChanges} loading={workingTreeLoading} error={workingTreeError} notice={workingTreeNotice} committing={workingTreeCommitting} onCommit={() => void createWorkingTreeCommit()} remoteChanges={remoteInspection?.changes} remoteHeadChanged={remoteInspection?.hasNewCommits} remoteChecked={Boolean(remoteInspection)} remoteChecking={remoteChecking} remoteError={remoteCheckError} onCheckRemote={() => void checkRemoteRepository()} onRefreshRemote={() => void refreshRemoteRepository()} onResolveRemoteChange={(change, resolution) => void resolveRemoteConflict(change, resolution)} resolvingRemoteChangeId={resolvingRemoteChangeId} />}
           <div className="sidebar-footer"><span className="status-dot" />{isRemoteRepository ? 'Зміни зберігаються локально' : 'Лише локальне збереження'}</div>
         </aside>}
         <section className="document-area">

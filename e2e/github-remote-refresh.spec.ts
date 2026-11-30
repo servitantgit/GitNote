@@ -6,6 +6,8 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
     'clean-v1': '# Clean v1',
     'deleted-v1': '# Remove me',
     'readme-v2': '# Remote README v2',
+    'second-v1': '# Original second',
+    'second-v2': '# Remote second v2',
     'clean-v2': '# Clean v2',
     'added-v1': '# Added remotely',
   };
@@ -13,6 +15,7 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
   let treeSha = 'tree-1';
   let files = [
     { path: 'README.md', type: 'blob', sha: 'readme-v1', size: Buffer.byteLength(contents['readme-v1']), mode: '100644' },
+    { path: 'second.md', type: 'blob', sha: 'second-v1', size: Buffer.byteLength(contents['second-v1']), mode: '100644' },
     { path: 'clean.md', type: 'blob', sha: 'clean-v1', size: Buffer.byteLength(contents['clean-v1']), mode: '100644' },
     { path: 'deleted.md', type: 'blob', sha: 'deleted-v1', size: Buffer.byteLength(contents['deleted-v1']), mode: '100644' },
   ];
@@ -59,29 +62,35 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
   await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'README.md', exact: true }).click();
   await page.locator('.cm-content').fill('# Local edit retained');
+  await page.getByRole('button', { name: 'second.md', exact: true }).click();
+  await page.locator('.cm-content').fill('# Local second retained');
   await expect.poll(async () => page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('gitnote-local');
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    const note = await new Promise<{ content: string; syncState: string }>((resolve, reject) => {
+    const notes = await new Promise<Array<{ path: string; content: string; syncState: string }>>((resolve, reject) => {
       const tx = db.transaction('notes', 'readonly');
       const request = tx.objectStore('notes').getAll();
-      tx.oncomplete = () => {
-        const value = request.result.find((item: { repositoryId: string; path: string }) => item.repositoryId === 'owner/notes' && item.path === 'README.md');
-        resolve({ content: value.content, syncState: value.syncState });
-      };
+      tx.oncomplete = () => resolve(request.result
+        .filter((item: { repositoryId: string; path: string }) => item.repositoryId === 'owner/notes' && ['README.md', 'second.md'].includes(item.path))
+        .map((item: { path: string; content: string; syncState: string }) => ({ path: item.path, content: item.content, syncState: item.syncState })));
       tx.onerror = () => reject(tx.error);
     });
     db.close();
-    return note;
-  })).toEqual({ content: '# Local edit retained', syncState: 'dirty' });
+    return notes;
+  })).toEqual([
+    { path: 'README.md', content: '# Local edit retained', syncState: 'dirty' },
+    { path: 'second.md', content: '# Local second retained', syncState: 'dirty' },
+  ]);
+  await expect(page.getByText('Збережено локально', { exact: true })).toBeVisible();
 
   head = 'head-2';
   treeSha = 'tree-2';
   files = [
     { path: 'README.md', type: 'blob', sha: 'readme-v2', size: Buffer.byteLength(contents['readme-v2']), mode: '100644' },
+    { path: 'second.md', type: 'blob', sha: 'second-v2', size: Buffer.byteLength(contents['second-v2']), mode: '100644' },
     { path: 'clean.md', type: 'blob', sha: 'clean-v2', size: Buffer.byteLength(contents['clean-v2']), mode: '100644' },
     { path: 'remote-only.md', type: 'blob', sha: 'added-v1', size: Buffer.byteLength(contents['added-v1']), mode: '100644' },
   ];
@@ -93,7 +102,7 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
   await expect(panel).toContainText('deleted.md');
   await expect(panel).toContainText('remote-only.md');
   await page.getByRole('button', { name: 'Оновити без конфліктів' }).click();
-  await expect(page.getByTestId('working-tree-panel')).toContainText('Конфліктів: 1');
+  await expect(page.getByTestId('working-tree-panel')).toContainText('Конфліктів: 2');
 
   const state = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -117,6 +126,9 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
   expect(state.notes.find(note => note.path === 'README.md')).toMatchObject({
     content: '# Local edit retained', baseSha: 'readme-v1', syncState: 'conflict',
   });
+  expect(state.notes.find(note => note.path === 'second.md')).toMatchObject({
+    content: '# Local second retained', baseSha: 'second-v1', syncState: 'conflict',
+  });
   expect(state.notes.find(note => note.path === 'clean.md')).toMatchObject({
     content: '# Clean v2', baseSha: 'clean-v2', syncState: 'clean',
   });
@@ -130,5 +142,47 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
     expect.objectContaining({ path: 'remote-only.md', sha: 'added-v1' }),
   ]));
   expect(state.baseline.some(file => file.path === 'deleted.md')).toBe(false);
+
+  await page.getByRole('button', { name: 'Залишити локальну версію README.md' }).click();
+  await expect(page.getByTestId('remote-changes')).toContainText('second.md');
+  await page.getByRole('button', { name: 'Прийняти версію GitHub second.md' }).click();
+  const confirmDialog = page.getByRole('dialog');
+  await expect(confirmDialog).toContainText('Замінити локальний файл «second.md» версією з GitHub?');
+  await confirmDialog.getByRole('button', { name: 'Прийняти GitHub' }).click();
+  await expect(page.getByTestId('remote-changes')).toContainText('Віддалені файли відповідають останньому імпортованому знімку.');
+  await expect(page.getByRole('button', { name: 'Коміт', exact: true })).toBeEnabled();
+
+  const resolvedState = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('gitnote-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const result = await new Promise<{ notes: Array<{ path: string; content: string; baseSha?: string; syncState: string }>; baseline: Array<{ path: string; sha: string }> }>((resolve, reject) => {
+      const tx = db.transaction(['notes', 'remoteFiles'], 'readonly');
+      const notes = tx.objectStore('notes').getAll();
+      const baseline = tx.objectStore('remoteFiles').getAll();
+      tx.oncomplete = () => resolve({
+        notes: notes.result.filter((item: { repositoryId: string }) => item.repositoryId === 'owner/notes'),
+        baseline: baseline.result.filter((item: { repositoryId: string }) => item.repositoryId === 'owner/notes'),
+      });
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    return result;
+  });
+  expect(resolvedState.notes.find(note => note.path === 'README.md')).toMatchObject({
+    content: '# Local edit retained', baseSha: 'readme-v2', syncState: 'dirty',
+  });
+  expect(resolvedState.notes.find(note => note.path === 'second.md')).toMatchObject({
+    content: '# Remote second v2', baseSha: 'second-v2', syncState: 'clean',
+  });
+  expect(resolvedState.baseline).toEqual(expect.arrayContaining([
+    expect.objectContaining({ path: 'README.md', sha: 'readme-v2' }),
+    expect.objectContaining({ path: 'second.md', sha: 'second-v2' }),
+    expect.objectContaining({ path: 'clean.md', sha: 'clean-v2' }),
+    expect.objectContaining({ path: 'remote-only.md', sha: 'added-v1' }),
+  ]));
+  await expect(page.getByTestId('remote-changes')).toContainText('0');
   expect(remoteWrites).toEqual([]);
 });

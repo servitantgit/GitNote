@@ -218,3 +218,29 @@
   font-size: 10px;
   font-weight: 600;
 }
+
+.remote-conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+}
+.remote-conflict-actions button {
+  min-height: 25px;
+  padding: 3px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.remote-conflict-actions button:hover:not(:disabled) { border-color: var(--accent); }
+.remote-conflict-actions button:disabled { opacity: .55; cursor: not-allowed; }
+.remote-conflict-actions .remote-conflict-take {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+  color: var(--danger);
+}
+.remote-conflict-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

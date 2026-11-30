@@ -8,6 +8,8 @@ export interface RemoteRepositoryFile {
 
 export type RemoteRepositoryChangeKind = 'added' | 'modified' | 'deleted';
 
+export type RemoteConflictResolution = 'keep-local' | 'take-remote';
+
 export interface RemoteRepositoryChange {
   id: string;
   kind: RemoteRepositoryChangeKind;

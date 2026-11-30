@@ -1,6 +1,6 @@
 import { detectDocumentFormat } from '../../core/domain/document-format';
 import { base64ToBytes } from './github-client';
-import type { GitHubClient } from './github-client';
+import type { GitHubClient, GitHubFile } from './github-client';
 import { importRemoteWorkspaceFiles, type RemoteWorkspaceImportFile } from '../storage/local-workspace-file-system';
 
 const MIME_TYPES: Record<string, string> = {
@@ -17,6 +17,38 @@ function mediaTypeForPath(path: string): string {
   return MIME_TYPES[extension] ?? detectDocumentFormat(path).mimeType ?? 'application/octet-stream';
 }
 
+export async function downloadGitHubRepositoryFile(
+  client: GitHubClient,
+  snapshot: { headSha: string; files: GitHubFile[] },
+  path: string,
+): Promise<RemoteWorkspaceImportFile | null> {
+  const file = snapshot.files.find(item => item.path === path);
+  if (!file) return null;
+  if (file.mode !== '100644' && file.mode !== '100755') {
+    throw new Error(`Unsupported Git file mode for "${file.path}". Symbolic links are not imported as regular files.`);
+  }
+  const blob = await client.getBlobBase64(file.sha);
+  if (file.size > 0 && blob.size !== file.size) {
+    throw new Error(`GitHub returned an unexpected size for "${file.path}".`);
+  }
+  if (detectDocumentFormat(file.path).id === 'markdown') {
+    let content: string;
+    try {
+      content = new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes(blob.contentBase64));
+    } catch {
+      throw new Error(`Markdown file "${file.path}" is not valid UTF-8. Import was stopped.`);
+    }
+    return { path: file.path, sha: file.sha, mode: file.mode, kind: 'note', content };
+  }
+  const bytes = base64ToBytes(blob.contentBase64);
+  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  const mediaType = mediaTypeForPath(file.path);
+  return {
+    path: file.path, sha: file.sha, mode: file.mode, kind: 'binary',
+    content: new Blob([buffer], { type: mediaType }), mediaType,
+  };
+}
+
 export async function downloadGitHubRepositoryFiles(
   client: GitHubClient,
   branch: string,
@@ -24,27 +56,8 @@ export async function downloadGitHubRepositoryFiles(
   const snapshot = await client.getRepositorySnapshot(branch);
   const files: RemoteWorkspaceImportFile[] = [];
   for (const file of snapshot.files) {
-    if (file.mode !== '100644' && file.mode !== '100755') {
-      throw new Error(`Unsupported Git file mode for "${file.path}". Symbolic links are not imported as regular files.`);
-    }
-    const blob = await client.getBlobBase64(file.sha);
-    if (file.size > 0 && blob.size !== file.size) {
-      throw new Error(`GitHub returned an unexpected size for "${file.path}".`);
-    }
-    if (detectDocumentFormat(file.path).id === 'markdown') {
-      let content: string;
-      try {
-        content = new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes(blob.contentBase64));
-      } catch {
-        throw new Error(`Markdown file "${file.path}" is not valid UTF-8. Import was stopped.`);
-      }
-      files.push({ path: file.path, sha: file.sha, mode: file.mode, kind: 'note', content });
-    } else {
-      const bytes = base64ToBytes(blob.contentBase64);
-      const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-      const mediaType = mediaTypeForPath(file.path);
-      files.push({ path: file.path, sha: file.sha, mode: file.mode, kind: 'binary', content: new Blob([buffer], { type: mediaType }), mediaType });
-    }
+    const downloaded = await downloadGitHubRepositoryFile(client, snapshot, file.path);
+    if (downloaded) files.push(downloaded);
   }
   return { headSha: snapshot.headSha, files };
 }

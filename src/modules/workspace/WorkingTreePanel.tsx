@@ -1,7 +1,7 @@
 import { useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { ArrowRightLeft, FilePlus2, Pencil, Trash2, X } from 'lucide-react';
 import type { WorkingTreeChange } from '../../core/domain/working-tree';
-import type { RemoteRepositoryChange } from '../../core/domain/remote-repository';
+import type { RemoteConflictResolution, RemoteRepositoryChange } from '../../core/domain/remote-repository';
 import { useModalDialog } from '../../shared/ui/use-modal-dialog';
 import './working-tree.css';
 
@@ -19,6 +19,8 @@ interface Props {
   remoteError?: string | null;
   onCheckRemote?: () => void;
   onRefreshRemote?: () => void;
+  onResolveRemoteChange?: (change: RemoteRepositoryChange, resolution: RemoteConflictResolution) => void;
+  resolvingRemoteChangeId?: string | null;
 }
 
 function changeLabel(change: WorkingTreeChange): string {
@@ -93,7 +95,7 @@ function CommitPreviewDialog({ changes, onClose }: CommitPreviewProps) {
   );
 }
 
-export function WorkingTreePanel({ changes, loading = false, error = null, notice = null, committing = false, onCommit, remoteChanges = [], remoteHeadChanged = false, remoteChecked = false, remoteChecking = false, remoteError = null, onCheckRemote, onRefreshRemote }: Props) {
+export function WorkingTreePanel({ changes, loading = false, error = null, notice = null, committing = false, onCommit, remoteChanges = [], remoteHeadChanged = false, remoteChecked = false, remoteChecking = false, remoteError = null, onCheckRemote, onRefreshRemote, onResolveRemoteChange, resolvingRemoteChangeId = null }: Props) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const added = changes.filter(change => change.kind === 'added').length;
   const modified = changes.filter(change => change.kind === 'modified' || (change.kind === 'renamed' && change.modifiedAfterRename)).length;
@@ -165,7 +167,21 @@ export function WorkingTreePanel({ changes, loading = false, error = null, notic
                     <span className="working-tree-entry">
                       <span className="working-tree-label">{change.kind === 'added' ? 'Додано на GitHub' : change.kind === 'modified' ? 'Змінено на GitHub' : 'Видалено на GitHub'}</span>
                       <span className="working-tree-path" title={change.path}>{change.path}</span>
-                      {change.conflictsWithLocal && <span className="remote-conflict-label">Конфлікт із локальними змінами</span>}
+                      {change.conflictsWithLocal && <>
+                        <span className="remote-conflict-label">Конфлікт із локальними змінами</span>
+                        {onResolveRemoteChange && <span className="remote-conflict-actions">
+                          <button type="button" className="remote-conflict-keep" aria-label={`Залишити локальну версію ${change.path}`}
+                            disabled={remoteChecking || committing || Boolean(resolvingRemoteChangeId)}
+                            onClick={() => onResolveRemoteChange(change, 'keep-local')}>
+                            {resolvingRemoteChangeId === change.id ? 'Обробка…' : 'Залишити локальну'}
+                          </button>
+                          <button type="button" className="remote-conflict-take" aria-label={`Прийняти версію GitHub ${change.path}`}
+                            disabled={remoteChecking || committing || Boolean(resolvingRemoteChangeId)}
+                            onClick={() => onResolveRemoteChange(change, 'take-remote')}>
+                            {resolvingRemoteChangeId === change.id ? 'Обробка…' : 'Прийняти GitHub'}
+                          </button>
+                        </span>}
+                      </>}
                     </span>
                   </li>
                 ))}
