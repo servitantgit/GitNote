@@ -116,7 +116,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   await expect(firstPreview).toContainText('Оновити');
   await expect(firstPreview).toContainText('README.md');
   await expect(firstPreview).toContainText('GitHub і віддалений репозиторій не змінюються');
-  await firstPreview.getByRole('button', { name: 'Закрити' }).click();
+  await firstPreview.getByRole('button', { name: 'Закрити', exact: true }).click();
 
   await repositorySelect.selectOption('local-workspace');
   await expect(page.getByRole('button', { name: localNote!.path.split('/').at(-1)!, exact: true })).toBeVisible();
@@ -137,7 +137,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   await expect(renamePreview).toContainText('README.md');
   await expect(renamePreview).toContainText('README-renamed.md');
   await expect(renamePreview).toContainText('Новий вміст буде записано за новим шляхом');
-  await renamePreview.getByRole('button', { name: 'Закрити' }).click();
+  await renamePreview.getByRole('button', { name: 'Закрити', exact: true }).click();
 
   const renamedState = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -192,5 +192,5 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   const deletePreview = page.getByRole('dialog', { name: 'Попередній перегляд коміту' });
   await expect(deletePreview).toContainText('Видалити');
   await expect(deletePreview).toContainText('README.md');
-  await deletePreview.getByRole('button', { name: 'Закрити' }).click();
+  await deletePreview.getByRole('button', { name: 'Закрити', exact: true }).click();
 });
