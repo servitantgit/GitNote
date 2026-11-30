@@ -115,7 +115,7 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
     return result;
   });
   expect(state.notes.find(note => note.path === 'README.md')).toMatchObject({
-    content: '# Local edit retained\n', baseSha: 'readme-v1', syncState: 'conflict',
+    content: '# Local edit retained', baseSha: 'readme-v1', syncState: 'conflict',
   });
   expect(state.notes.find(note => note.path === 'clean.md')).toMatchObject({
     content: '# Clean v2', baseSha: 'clean-v2', syncState: 'clean',
