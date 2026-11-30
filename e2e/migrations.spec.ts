@@ -85,13 +85,66 @@ async function seedLegacyDatabase(
   }), { databaseName, version, data });
 }
 
+async function seedVersionTenDatabase(page: Page, data: {
+  workspace: Record<string, unknown>;
+  notes: Array<Record<string, unknown>>;
+  draft: Record<string, unknown>;
+  fileNodes: Array<Record<string, unknown>>;
+  binaryDocuments: Array<Record<string, unknown>>;
+  remoteFiles: Array<Record<string, unknown>>;
+}) {
+  await page.route('**/__playwright_seed__', route => route.fulfill({
+    status: 200, contentType: 'text/html', body: '<!doctype html><html><body></body></html>',
+  }));
+  await page.goto('/__playwright_seed__');
+  await page.evaluate(({ databaseName, data }) => new Promise<void>((resolve, reject) => {
+    const request = indexedDB.open(databaseName, 100);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      const drafts = db.createObjectStore('drafts', { keyPath: 'id' });
+      for (const index of ['repositoryId', 'path', 'updatedAt']) drafts.createIndex(index, index);
+      const notes = db.createObjectStore('notes', { keyPath: 'id' });
+      for (const index of ['repositoryId', 'title', 'createdAt', 'updatedAt', 'path', 'syncState']) notes.createIndex(index, index);
+      const workspaces = db.createObjectStore('workspaces', { keyPath: 'id' });
+      workspaces.createIndex('updatedAt', 'updatedAt');
+      const nodes = db.createObjectStore('fileNodes', { keyPath: 'id' });
+      nodes.createIndex('repositoryId', 'repositoryId');
+      nodes.createIndex('[repositoryId+path]', ['repositoryId', 'path']);
+      nodes.createIndex('[repositoryId+parentPath]', ['repositoryId', 'parentPath']);
+      nodes.createIndex('[repositoryId+kind]', ['repositoryId', 'kind']);
+      nodes.createIndex('documentId', 'documentId');
+      const binaries = db.createObjectStore('binaryDocuments', { keyPath: 'id' });
+      for (const index of ['repositoryId', 'title', 'createdAt', 'updatedAt', 'path', 'syncState']) binaries.createIndex(index, index);
+      const search = db.createObjectStore('searchDocuments', { keyPath: 'id' });
+      search.createIndex('documentType', 'documentType');
+      search.createIndex('sourceUpdatedAt', 'sourceUpdatedAt');
+      search.createIndex('grams', 'grams', { multiEntry: true });
+      db.createObjectStore('settings', { keyPath: 'id' });
+      const attachments = db.createObjectStore('noteAttachments', { keyPath: 'id' });
+      attachments.createIndex('noteId', 'noteId');
+      attachments.createIndex('createdAt', 'createdAt');
+      const remoteFiles = db.createObjectStore('remoteFiles', { keyPath: 'id' });
+      for (const index of ['repositoryId', 'path', 'documentId']) remoteFiles.createIndex(index, index);
+      workspaces.add(data.workspace);
+      for (const note of data.notes) notes.add(note);
+      drafts.add(data.draft);
+      for (const node of data.fileNodes) nodes.add(node);
+      for (const document of data.binaryDocuments) binaries.add({
+        ...document, content: new Blob(['legacy branch binary'], { type: String(document.mediaType) }),
+      });
+      for (const file of data.remoteFiles) remoteFiles.add(file);
+    };
+    request.onsuccess = () => { request.result.close(); resolve(); };
+    request.onerror = () => reject(request.error);
+  }), { databaseName, data });
+}
 async function readDatabase(page: Page) {
   return page.evaluate(databaseName => new Promise<{
     nativeVersion: number;
     drafts: Array<Record<string, unknown>>;
     notes: Array<Record<string, unknown>>;
     nodes: Array<Record<string, unknown>>;
-    binaryDocuments: Array<{ id: string; title: string; mediaType: string; contentSize: number }>;
+    binaryDocuments: Array<{ id: string; repositoryId: string; title: string; mediaType: string; contentSize: number }>;
     remoteFiles: Array<Record<string, unknown>>;
     searchIndex?: { count: number; indexes: Array<{ name: string; multiEntry: boolean }> };
     workspace?: Record<string, unknown>;
@@ -106,7 +159,7 @@ async function readDatabase(page: Page) {
         drafts: Array<Record<string, unknown>>;
         notes: Array<Record<string, unknown>>;
         nodes: Array<Record<string, unknown>>;
-        binaryDocuments: Array<{ id: string; title: string; mediaType: string; contentSize: number }>;
+        binaryDocuments: Array<{ id: string; repositoryId: string; title: string; mediaType: string; contentSize: number }>;
         remoteFiles: Array<Record<string, unknown>>;
         searchIndex?: { count: number; indexes: Array<{ name: string; multiEntry: boolean }> };
         workspace?: Record<string, unknown>;
@@ -127,6 +180,7 @@ async function readDatabase(page: Page) {
       if (stores.includes('binaryDocuments')) transaction.objectStore('binaryDocuments').getAll().onsuccess = event => {
         result.binaryDocuments = ((event.target as IDBRequest).result as Array<Record<string, unknown>>).map(document => ({
           id: String(document.id),
+          repositoryId: String(document.repositoryId),
           title: String(document.title),
           mediaType: String(document.mediaType),
           contentSize: (document.content as Blob).size,
@@ -208,7 +262,7 @@ test('upgrades a version 6 database with search and remote baseline stores witho
   await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Version six note');
   const stored = await readDatabase(page);
-  expect(stored.nativeVersion).toBe(100);
+  expect(stored.nativeVersion).toBe(110);
   expect(stored.notes).toContainEqual(expect.objectContaining({
     id: noteId,
     content: 'Existing Markdown content must survive',
@@ -257,7 +311,7 @@ test('upgrades a version 1 database without losing existing drafts', async ({ pa
   await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
   const stored = await readDatabase(page);
-  expect(stored.nativeVersion).toBe(100);
+  expect(stored.nativeVersion).toBe(110);
   expect(stored.remoteFiles).toEqual([]);
   expect(stored.drafts).toContainEqual(expect.objectContaining({
     id: 'legacy-draft-v1',
@@ -394,4 +448,48 @@ test('upgrades version 4 paths safely, resolves duplicate paths and preserves sy
       documentId: note.id,
     }));
   }
+});
+
+test('migrates imported repository data into the selected branch workspace without losing local state', async ({ page }) => {
+  const legacyRepositoryId = 'owner/notes';
+  const branch = 'release/2026';
+  const branchWorkspaceId = 'github:owner/notes#release%2F2026';
+  const noteId = 'legacy-branch-note';
+  const binaryId = 'legacy-branch-binary';
+  const snapshot = {
+    repositories: [{ id: legacyRepositoryId, owner: 'owner', name: 'notes', defaultBranch: 'main', selectedBranch: branch, lastKnownHead: 'branch-head' }],
+    tabs: [{ id: `note:${noteId}`, repositoryId: legacyRepositoryId, branch, noteId, title: 'Branch note', openedAt: 900 }],
+    activeRepositoryId: legacyRepositoryId,
+    activeTabId: `note:${noteId}`,
+  };
+  await seedVersionTenDatabase(page, {
+    workspace: { id: 'default', snapshot, updatedAt: 900 },
+    notes: [{ id: noteId, repositoryId: legacyRepositoryId, title: 'Branch note', content: 'Keep this dirty content', path: 'Notes/branch.md', baseSha: 'note-base', baseMode: '100644', syncState: 'dirty', createdAt: 800, updatedAt: 900 }],
+    draft: { id: 'branch-draft', repositoryId: legacyRepositoryId, path: 'Notes/draft.md', content: 'Keep branch draft', updatedAt: 901 },
+    fileNodes: [
+      { id: 'branch-note-node', repositoryId: legacyRepositoryId, path: 'Notes/branch.md', parentPath: 'Notes', name: 'branch.md', kind: 'file', documentId: noteId, createdAt: 800, updatedAt: 900 },
+      { id: 'branch-binary-node', repositoryId: legacyRepositoryId, path: 'Documents/data.bin', parentPath: 'Documents', name: 'data.bin', kind: 'file', documentId: binaryId, createdAt: 810, updatedAt: 910 },
+    ],
+    binaryDocuments: [{ id: binaryId, repositoryId: legacyRepositoryId, title: 'data.bin', path: 'Documents/data.bin', mediaType: 'application/octet-stream', size: 20, baseSha: 'binary-base', baseMode: '100644', syncState: 'clean', createdAt: 810, updatedAt: 910 }],
+    remoteFiles: [{ id: `${legacyRepositoryId}:Notes/branch.md`, repositoryId: legacyRepositoryId, path: 'Notes/branch.md', sha: 'note-base', mode: '100644', documentId: noteId, kind: 'note' }, { id: `${legacyRepositoryId}:Documents/data.bin`, repositoryId: legacyRepositoryId, path: 'Documents/data.bin', sha: 'binary-base', mode: '100644', documentId: binaryId, kind: 'binary' }],
+  });
+  await page.goto('/app');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Branch note');
+  const stored = await readDatabase(page);
+  expect(stored.nativeVersion).toBe(110);
+  expect(stored.notes).toContainEqual(expect.objectContaining({ id: noteId, repositoryId: branchWorkspaceId, content: 'Keep this dirty content', syncState: 'dirty', baseSha: 'note-base' }));
+  expect(stored.drafts).toContainEqual(expect.objectContaining({ id: 'branch-draft', repositoryId: branchWorkspaceId, content: 'Keep branch draft' }));
+  expect(stored.nodes).toContainEqual(expect.objectContaining({ id: 'branch-note-node', repositoryId: branchWorkspaceId, path: 'Notes/branch.md' }));
+  expect(stored.nodes).toContainEqual(expect.objectContaining({ id: 'branch-binary-node', repositoryId: branchWorkspaceId, path: 'Documents/data.bin' }));
+  expect(stored.binaryDocuments).toContainEqual(expect.objectContaining({ id: binaryId, repositoryId: branchWorkspaceId, title: 'data.bin', contentSize: 20 }));
+  expect(stored.remoteFiles.some(file => file.repositoryId === legacyRepositoryId)).toBe(false);
+  expect(stored.remoteFiles).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: `${branchWorkspaceId}:Notes/branch.md`, repositoryId: branchWorkspaceId, sha: 'note-base', documentId: noteId }),
+    expect.objectContaining({ id: `${branchWorkspaceId}:Documents/data.bin`, repositoryId: branchWorkspaceId, sha: 'binary-base', documentId: binaryId }),
+  ]));
+  expect(stored.workspace?.snapshot).toMatchObject({
+    activeRepositoryId: branchWorkspaceId,
+    repositories: [expect.objectContaining({ id: branchWorkspaceId, selectedBranch: branch, lastKnownHead: 'branch-head' })],
+    tabs: [expect.objectContaining({ repositoryId: branchWorkspaceId, branch, noteId })],
+  });
 });

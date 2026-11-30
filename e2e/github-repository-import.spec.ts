@@ -61,7 +61,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   await page.getByRole('button', { name: 'Підключити й завантажити' }).click();
 
   const repositorySelect = page.getByLabel('Активний репозиторій');
-  await expect(repositorySelect).toHaveValue('owner/notes');
+  await expect(repositorySelect).toHaveValue('github:owner/notes#main');
   const readme = page.getByRole('button', { name: 'README.md', exact: true });
   await expect(readme).toBeVisible();
   await readme.click();
@@ -90,14 +90,14 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
     db.close();
     return result;
   });
-  expect(stored.notes.some(note => note.repositoryId === 'owner/notes' && note.path === 'README.md'
+  expect(stored.notes.some(note => note.repositoryId === 'github:owner/notes#main' && note.path === 'README.md'
     && note.baseSha === 'readme-blob' && note.baseMode === '100644' && note.syncState === 'clean' && note.content === markdown)).toBe(true);
-  expect(stored.binaries.some(file => file.repositoryId === 'owner/notes' && file.path === 'assets/data.bin'
+  expect(stored.binaries.some(file => file.repositoryId === 'github:owner/notes#main' && file.path === 'assets/data.bin'
     && file.baseSha === 'binary-blob' && file.baseMode === '100644' && file.syncState === 'clean' && file.size === 4)).toBe(true);
-  expect(stored.binaries.find(file => file.repositoryId === 'owner/notes' && file.path === 'assets/data.bin')?.bytes).toEqual([0, 1, 2, 255]);
+  expect(stored.binaries.find(file => file.repositoryId === 'github:owner/notes#main' && file.path === 'assets/data.bin')?.bytes).toEqual([0, 1, 2, 255]);
   expect(stored.remoteFiles).toEqual(expect.arrayContaining([
-    expect.objectContaining({ repositoryId: 'owner/notes', path: 'README.md', sha: 'readme-blob', mode: '100644', kind: 'note' }),
-    expect.objectContaining({ repositoryId: 'owner/notes', path: 'assets/data.bin', sha: 'binary-blob', mode: '100644', kind: 'binary' }),
+    expect.objectContaining({ repositoryId: 'github:owner/notes#main', path: 'README.md', sha: 'readme-blob', mode: '100644', kind: 'note' }),
+    expect.objectContaining({ repositoryId: 'github:owner/notes#main', path: 'assets/data.bin', sha: 'binary-blob', mode: '100644', kind: 'binary' }),
   ]));
   const localNote = stored.notes.find(note => note.repositoryId === 'local-workspace' && note.title === 'Моя перша нотатка');
   expect(localNote).toBeDefined();
@@ -112,7 +112,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
       const transaction = db.transaction('notes', 'readonly');
       const get = transaction.objectStore('notes').getAll();
       transaction.oncomplete = () => {
-        const note = get.result.find((item: { repositoryId: string; path: string }) => item.repositoryId === 'owner/notes' && item.path === 'README.md');
+        const note = get.result.find((item: { repositoryId: string; path: string }) => item.repositoryId === 'github:owner/notes#main' && item.path === 'README.md');
         resolve({ content: note.content, syncState: note.syncState });
       };
       transaction.onerror = () => reject(transaction.error);
@@ -152,7 +152,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
 
   await repositorySelect.selectOption('local-workspace');
   await expect(page.getByRole('button', { name: localNote!.path.split('/').at(-1)!, exact: true })).toBeVisible();
-  await repositorySelect.selectOption('owner/notes');
+  await repositorySelect.selectOption('github:owner/notes#main');
   await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
   const readmeActions = page.getByRole('button', { name: 'Дії: README.md' });
   await expect(readmeActions).toBeEnabled();
@@ -182,8 +182,8 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
       const notes = transaction.objectStore('notes').getAll();
       const baseline = transaction.objectStore('remoteFiles').getAll();
       transaction.oncomplete = () => resolve({
-        notePaths: notes.result.filter((item: { repositoryId: string }) => item.repositoryId === 'owner/notes').map((item: { path: string }) => item.path),
-        baselinePaths: baseline.result.filter((item: { repositoryId: string }) => item.repositoryId === 'owner/notes').map((item: { path: string }) => item.path),
+        notePaths: notes.result.filter((item: { repositoryId: string }) => item.repositoryId === 'github:owner/notes#main').map((item: { path: string }) => item.path),
+        baselinePaths: baseline.result.filter((item: { repositoryId: string }) => item.repositoryId === 'github:owner/notes#main').map((item: { path: string }) => item.path),
       });
       transaction.onerror = () => reject(transaction.error);
     });
@@ -208,8 +208,8 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
       const notes = transaction.objectStore('notes').getAll();
       const baseline = transaction.objectStore('remoteFiles').getAll();
       transaction.oncomplete = () => resolve({
-        remoteNoteCount: notes.result.filter((item: { repositoryId: string }) => item.repositoryId === 'owner/notes').length,
-        baselinePaths: baseline.result.filter((item: { repositoryId: string }) => item.repositoryId === 'owner/notes').map((item: { path: string }) => item.path),
+        remoteNoteCount: notes.result.filter((item: { repositoryId: string }) => item.repositoryId === 'github:owner/notes#main').length,
+        baselinePaths: baseline.result.filter((item: { repositoryId: string }) => item.repositoryId === 'github:owner/notes#main').map((item: { path: string }) => item.path),
       });
       transaction.onerror = () => reject(transaction.error);
     });
@@ -246,7 +246,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
     const paths = await new Promise<string[]>((resolve, reject) => {
       const transaction = db.transaction('remoteFiles', 'readonly');
       const request = transaction.objectStore('remoteFiles').getAll();
-      transaction.oncomplete = () => resolve(request.result.filter((item: { repositoryId: string }) => item.repositoryId === 'owner/notes').map((item: { path: string }) => item.path));
+      transaction.oncomplete = () => resolve(request.result.filter((item: { repositoryId: string }) => item.repositoryId === 'github:owner/notes#main').map((item: { path: string }) => item.path));
       transaction.onerror = () => reject(transaction.error);
     });
     db.close();

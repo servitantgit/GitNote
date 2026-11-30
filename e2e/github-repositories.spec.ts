@@ -56,3 +56,104 @@ test('lists GitHub repositories and imports the selected branch', async ({ page 
   await expect(connected).toContainText('develop');
   await expect(connected).toContainText('Зміни зберігаються локально. Коміти та перегляд/розв’язання конфліктів доступні в панелі «Зміни Git».');
 });
+
+
+test('keeps each imported branch in an independent local workspace', async ({ page }) => {
+  const branchData = {
+    main: { head: 'main-head', tree: 'main-tree', path: 'main.md', blob: 'main-blob', content: '# Main branch' },
+    develop: { head: 'develop-head', tree: 'develop-tree', path: 'develop.md', blob: 'develop-blob', content: '# Develop branch' },
+  };
+  const writes: string[] = [];
+  await page.addInitScript(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-token'));
+  await page.route('https://api.github.com/**', async route => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS',
+        'access-control-allow-headers': 'authorization, x-github-api-version, accept, content-type',
+      }});
+      return;
+    }
+    const fulfillJson = (json: unknown, status = 200) => route.fulfill({
+      status, json, headers: { 'access-control-allow-origin': '*' },
+    });
+    const url = new URL(route.request().url());
+    if (route.request().method() !== 'GET') writes.push(route.request().method() + ' ' + url.pathname);
+    if (url.pathname === '/user/repos') {
+      await fulfillJson([{
+        id: 42, name: 'notes', full_name: 'owner/notes', private: true,
+        description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' },
+      }]);
+    } else if (url.pathname === '/repos/owner/notes/branches') {
+      await fulfillJson([{ name: 'main', commit: { sha: 'main-head' } }, { name: 'develop', commit: { sha: 'develop-head' } }]);
+    } else {
+      const match = url.pathname.match(/^\/repos\/owner\/notes\/git\/(ref\/heads|commits|trees|blobs)\/(.+)$/);
+      if (!match) {
+        await fulfillJson({ message: 'Unexpected test endpoint: ' + url.pathname }, 404);
+        return;
+      }
+      const [, kind, value] = match;
+      const branch = value === 'main' || value === 'develop' ? value : null;
+      if (kind === 'ref/heads' && branch) {
+        await fulfillJson({ object: { sha: branchData[branch].head } });
+      } else if (kind === 'commits') {
+        const data = Object.values(branchData).find(item => item.head === value);
+        if (!data) { await fulfillJson({ message: 'Unknown commit' }, 404); return; }
+        await fulfillJson({ tree: { sha: data.tree } });
+      } else if (kind === 'trees') {
+        const data = Object.values(branchData).find(item => item.tree === value);
+        if (!data) { await fulfillJson({ message: 'Unknown tree' }, 404); return; }
+        await fulfillJson({ tree: [{ path: data.path, type: 'blob', sha: data.blob, size: Buffer.byteLength(data.content), mode: '100644' }] });
+      } else if (kind === 'blobs') {
+        const data = Object.values(branchData).find(item => item.blob === value);
+        if (!data) { await fulfillJson({ message: 'Unknown blob' }, 404); return; }
+        const content = Buffer.from(data.content).toString('base64');
+        await fulfillJson({ encoding: 'base64', content, size: Buffer.byteLength(data.content) });
+      } else {
+        await fulfillJson({ message: 'Unexpected test endpoint: ' + url.pathname }, 404);
+      }
+    }
+  });
+
+  await page.goto('/app');
+  const repositoryButton = page.getByRole('button', { name: 'Репозиторії GitHub', exact: true });
+  await repositoryButton.click();
+  await page.getByRole('button', { name: 'Підключити й завантажити' }).click();
+  const activeRepository = page.getByLabel('Активний репозиторій');
+  await expect(activeRepository).toHaveValue('github:owner/notes#main');
+  const mainFile = page.getByRole('button', { name: 'main.md', exact: true });
+  await expect(mainFile).toBeVisible();
+  await mainFile.click();
+  await expect(page.locator('.cm-content')).toContainText('Main branch');
+  await page.locator('.cm-content').fill('# Main branch local edit');
+  await expect.poll(async () => page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('gitnote-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const value = await new Promise<string>((resolve, reject) => {
+      const tx = db.transaction('notes', 'readonly');
+      const request = tx.objectStore('notes').getAll();
+      tx.oncomplete = () => resolve(request.result.find((item: { repositoryId: string }) => item.repositoryId === 'github:owner/notes#main')?.content ?? '');
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    return value;
+  })).toBe('# Main branch local edit\n');
+
+  await repositoryButton.click();
+  await page.getByLabel('Гілка').selectOption('develop');
+  await page.getByRole('button', { name: 'Підключити й завантажити' }).click();
+  await expect(activeRepository).toHaveValue('github:owner/notes#develop');
+  await expect(page.getByRole('button', { name: 'develop.md', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'main.md', exact: true })).toHaveCount(0);
+
+  await activeRepository.selectOption('github:owner/notes#main');
+  await expect(page.getByRole('button', { name: 'main.md', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'main.md', exact: true }).click();
+  await expect(page.locator('.cm-content')).toContainText('Main branch local edit');
+  await activeRepository.selectOption('github:owner/notes#develop');
+  await expect(page.getByRole('button', { name: 'develop.md', exact: true })).toBeVisible();
+  expect(writes).toEqual([]);
+});

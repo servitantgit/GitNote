@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie';
-import type { WorkspaceSnapshot } from '../../core/domain/workspace';
+import { githubBranchWorkspaceId, type WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { RemoteFileBaseline } from '../../core/domain/working-tree';
 import type { BinaryDocumentRecord, DocumentAttachmentRecord, DocumentRecord } from '../../core/domain/document-source';
 import { normalizeWorkspacePath, type WorkspaceFileNode } from '../../core/domain/workspace-file-system';
@@ -173,6 +173,60 @@ class GitNotesDatabase extends Dexie {
       workspaces: 'id, updatedAt', fileNodes: 'id, repositoryId, [repositoryId+path], [repositoryId+parentPath], [repositoryId+kind], documentId',
       binaryDocuments: 'id, repositoryId, title, createdAt, updatedAt, path, syncState', searchDocuments: 'id, documentType, sourceUpdatedAt, *grams',
       settings: 'id', noteAttachments: 'id, noteId, createdAt', remoteFiles: 'id, repositoryId, path, documentId',
+    });
+    this.version(11).stores({
+      drafts: 'id, repositoryId, path, updatedAt', notes: 'id, repositoryId, title, createdAt, updatedAt, path, syncState',
+      workspaces: 'id, updatedAt', fileNodes: 'id, repositoryId, [repositoryId+path], [repositoryId+parentPath], [repositoryId+kind], documentId',
+      binaryDocuments: 'id, repositoryId, title, createdAt, updatedAt, path, syncState', searchDocuments: 'id, documentType, sourceUpdatedAt, *grams',
+      settings: 'id', noteAttachments: 'id, noteId, createdAt', remoteFiles: 'id, repositoryId, path, documentId',
+    }).upgrade(async transaction => {
+      const workspaceTable = transaction.table('workspaces');
+      const storedWorkspace = await workspaceTable.get('default');
+      const snapshot = storedWorkspace?.snapshot as WorkspaceSnapshot | undefined;
+      if (!snapshot) return;
+
+      const repositoryIds = new Map<string, string>();
+      const repositories = snapshot.repositories.map(repository => {
+        if (repository.id === 'local-workspace' || !repository.owner || !repository.name) return repository;
+        const branch = repository.selectedBranch || repository.defaultBranch || 'main';
+        const branchWorkspaceId = githubBranchWorkspaceId(repository.owner, repository.name, branch);
+        repositoryIds.set(repository.id, branchWorkspaceId);
+        return { ...repository, id: branchWorkspaceId, selectedBranch: branch };
+      });
+      if (repositoryIds.size === 0) return;
+
+      for (const tableName of ['drafts', 'notes', 'binaryDocuments', 'fileNodes', 'remoteFiles']) {
+        const table = transaction.table(tableName);
+        const records = await table.toArray();
+        let changed = false;
+        const previousRemoteIds: string[] = [];
+        for (const record of records) {
+          const nextRepositoryId = repositoryIds.get(record.repositoryId);
+          if (!nextRepositoryId) continue;
+          if (tableName === 'remoteFiles') previousRemoteIds.push(record.id);
+          record.repositoryId = nextRepositoryId;
+          if (tableName === 'remoteFiles') record.id = `${nextRepositoryId}:${record.path}`;
+          changed = true;
+        }
+        if (changed) {
+          if (previousRemoteIds.length) await table.bulkDelete(previousRemoteIds);
+          await table.bulkPut(records);
+        }
+      }
+
+      const tabs = snapshot.tabs.map(tab => ({
+        ...tab,
+        repositoryId: repositoryIds.get(tab.repositoryId) ?? tab.repositoryId,
+      }));
+      const nextSnapshot: WorkspaceSnapshot = {
+        ...snapshot,
+        repositories,
+        tabs,
+        activeRepositoryId: snapshot.activeRepositoryId
+          ? repositoryIds.get(snapshot.activeRepositoryId) ?? snapshot.activeRepositoryId
+          : null,
+      };
+      await workspaceTable.put({ ...storedWorkspace, snapshot: nextSnapshot, updatedAt: Date.now() });
     });
   }
 }

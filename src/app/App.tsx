@@ -33,7 +33,7 @@ import { noteAttachmentStore } from '../infrastructure/storage/local-note-attach
 import { compressImage } from '../modules/attachments/image-compress';
 import { downloadDocument } from '../modules/documents/document-download';
 import { printMarkdownDocument } from '../modules/documents/markdown-print';
-import { WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType, type WorkspaceSnapshot } from '../core/domain/workspace';
+import { githubBranchWorkspaceId, WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType, type WorkspaceSnapshot } from '../core/domain/workspace';
 import { GitHubConnectionDialog, type GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
 import { GitHubClient, GitHubConflictError } from '../infrastructure/github/github-client';
 import { downloadGitHubRepositoryFile, downloadGitHubRepositoryFiles, importGitHubRepository } from '../infrastructure/github/github-repository-loader';
@@ -768,14 +768,10 @@ export function App() {
     const token = readGitHubAccessToken();
     if (!manager || !token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
     const repository = selection.repository;
-    const repositoryId = repository.full_name;
+    const repositoryId = githubBranchWorkspaceId(repository.owner.login, repository.name, selection.branch);
     const existing = manager.getSnapshot().repositories.find(item => item.id === repositoryId);
     let headSha = existing?.lastKnownHead;
-    if (headSha) {
-      if ((existing?.selectedBranch ?? existing?.defaultBranch) !== selection.branch) {
-        throw new Error('Ця гілка вже завантажена в робочий простір. Перемикання гілок стане доступним після реалізації безпечного Git Working Tree.');
-      }
-    } else {
+    if (!headSha) {
       const previousActiveRepositoryId = manager.getSnapshot().activeRepositoryId ?? LOCAL_REPOSITORY_ID;
       if (existing) manager.registerRepository({ ...existing, selectedBranch: selection.branch });
       else manager.registerRepository({

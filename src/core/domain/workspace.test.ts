@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType, type WorkspaceRepository, type WorkspaceTab } from './workspace';
+import { githubBranchWorkspaceId, WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType, type WorkspaceRepository, type WorkspaceTab } from './workspace';
 
 const repoA: WorkspaceRepository = { id: 'repo-a', owner: 'owner', name: 'notes-a', defaultBranch: 'main' };
 const repoB: WorkspaceRepository = { id: 'repo-b', owner: 'owner', name: 'notes-b', defaultBranch: 'develop' };
@@ -120,5 +120,16 @@ describe('format-neutral document tabs', () => {
   it('rejects reusing a tab ID for a different document type', () => {
     const workspace = new WorkspaceManager(); workspace.registerRepository(repoA); workspace.openTab(tabA);
     expect(() => workspace.openTab({ ...tabA, documentType: 'binary', documentId: 'note-a', noteId: undefined })).toThrow('cannot be reused');
+  });
+});
+
+describe('GitHub branch workspace identity', () => {
+  it('creates a stable, distinct local identity for each branch of the same repository', () => {
+    expect(githubBranchWorkspaceId('Owner', 'Notes', 'main')).toBe('github:owner/notes#main');
+    expect(githubBranchWorkspaceId('owner', 'notes', 'feature/attachments')).toBe('github:owner/notes#feature%2Fattachments');
+    expect(githubBranchWorkspaceId('owner', 'notes', 'main')).not.toBe(githubBranchWorkspaceId('owner', 'notes', 'develop'));
+  });
+  it('rejects incomplete GitHub branch identities', () => {
+    expect(() => githubBranchWorkspaceId('owner', 'notes', '')).toThrow('owner, repository and branch');
   });
 });
