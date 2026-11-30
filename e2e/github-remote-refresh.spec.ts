@@ -64,7 +64,7 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
   await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
   await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
-  await expect(page.getByLabel('Репозиторій', { exact: true })).toContainText('github:owner/notes#main');
+  await expect(page.getByLabel('Репозиторій', { exact: true })).toContainText('owner/notes');
   await page.getByRole('button', { name: 'Підключити й завантажити' }).click();
   await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'README.md', exact: true }).click();

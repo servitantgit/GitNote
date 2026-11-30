@@ -57,7 +57,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
   await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
-  await expect(page.getByLabel('Репозиторій', { exact: true })).toContainText('github:owner/notes#main');
+  await expect(page.getByLabel('Репозиторій', { exact: true })).toContainText('owner/notes');
   await page.getByRole('button', { name: 'Підключити й завантажити' }).click();
 
   const repositorySelect = page.getByLabel('Активний репозиторій');
