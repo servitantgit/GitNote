@@ -1,6 +1,6 @@
 # GitNotes project reference
 
-Last reviewed: 2026-11-30
+Last reviewed: 2026-12-01
 Authoritative branch: main
 Repository: https://github.com/servitantgit/GitNote
 Deployment: https://gitnotes.pages.dev/
@@ -11,7 +11,7 @@ This document records the repository's current implementation and approved direc
 
 GitNotes is a local-first, multi-format workspace inspired by OneNote Online, combined with Git version control and storage in user-owned GitHub repositories. It is not a Markdown-first editor, a collaborative Google Docs clone, an Obsidian graph or a code IDE. Markdown is one supported format among several.
 
-The intended workspace covers structured notes and pages plus format-appropriate handling of Office documents (DOCX, XLSX, PPTX), PDF, HTML and other file types. The product must not force all content through the Markdown editor: each format needs an appropriate viewer and, where in scope, editor. Exact per-format editing, conversion and export behavior remains to be specified; planned capabilities must not be described as implemented.
+The workspace provides format-appropriate handling for Markdown, HTML, DOCX, XLSX, PPTX, PDF and images. Markdown, HTML and Office files are editable; PDF and images are read-only. Other regular files imported from GitHub are retained as binary Blobs and can be downloaded even when no viewer/editor exists. Local picker import, GitHub snapshot import, download and print behavior are specified in the format support matrix below. Cross-format conversion is not implemented.
 
 Desktop/laptop is the primary work environment. Mobile is intended mainly for quick notes and reading. MD-Editor is a separate existing product; do not modify its repository or deployment as part of GitNotes work.
 
@@ -25,7 +25,7 @@ Desktop/laptop is the primary work environment. Mobile is intended mainly for qu
 - DocumentSource separates editor/document operations from storage and remote transport.
 - WorkspaceFileSystem defines repository-scoped file and folder operations.
 - Local-first behavior: typing, autosave and file operations do not create GitHub commits.
-- The local workspace foundation is complete. GitHub OAuth handlers, a GitHub REST/Git Data transport adapter, public sign-in entry point, repository/branch picker and initial remote snapshot import into IndexedDB are implemented. The active repository can be switched in the workspace. Imported repository changes are reviewed in Working Tree and published only through an explicit single-commit action; a separate read-only GitHub check detects remote tree changes without refreshing or overwriting local data.
+- The local workspace and GitHub integration are implemented. GitHub OAuth handlers, REST/Git Data transport, repository/branch picker and branch-isolated snapshot import are present. Working Tree review, commit preview, explicit atomic Commit, read-only commit history, safe remote refresh and explicit conflict resolution are implemented. Commit publishes directly to the active branch; there is no separate Push action. Local changes are never published automatically.
 - Keep exactly three editor modes: Source, Live (side-by-side editable Source and rendered Preview with bidirectional synchronized scrolling), and Preview. There is no separate inline-formatting Live mode.
 - Per-tab CodeMirror state is retained so text, selection and undo history do not cross-contaminate documents.
 - Tabs remain globally open. Inactive-repository tabs remain locally editable; remote operations are disabled until that repository is explicitly active.

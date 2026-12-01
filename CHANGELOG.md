@@ -6,6 +6,8 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
+- Align README, architecture and MD-Editor reference documentation with the implemented GitHub workflows, branch-isolated workspaces, file-tree operations, attachments and current format/search limitations.
+
 - Clarify the per-format import policy: local file-picker allowlist versus full regular-file GitHub snapshots, preserved unsupported blobs, download-only export and no cross-format conversion.
 
 - Serialize explicit GitHub commit pipelines across tabs, pause at least one second between mutative REST requests, share rate-limit cooldowns across tabs, and convert non-fast-forward branch updates into explicit conflicts without automatic retries or overwriting newer remote changes.

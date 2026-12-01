@@ -6,7 +6,7 @@ GitNotes is a local-first, multi-format workspace inspired by OneNote Online, wi
 
 ## Product direction
 
-GitNotes aims to combine a OneNote Online-style workspace for organizing notes and documents with Git version history and user-owned repository storage. It is not a Markdown-first editor. Different formats are intended to use appropriate viewing and editing experiences: Office documents (DOCX, XLSX, PPTX), PDF, HTML, Markdown and additional file types. Exact editing, conversion and export capabilities are defined per format and are not all implemented yet.
+GitNotes combines a OneNote Online-style workspace for notes and documents with Git version history in user-owned GitHub repositories. It is not a Markdown-first editor. Markdown, HTML, DOCX, XLSX and PPTX have editing experiences; PDF and images are read-only; other imported repository files are preserved as downloadable binaries. The exact local-import, GitHub-import, download and print behavior is documented in [the format support matrix](docs/PROJECT_DOCS.md#current-importexport-behavior). GitNotes does not currently convert files between formats.
 
 ## Current foundation
 
@@ -23,11 +23,13 @@ GitNotes aims to combine a OneNote Online-style workspace for organizing notes a
 - Global document tabs with close/select behavior.
 - Workspace repository registrations, active repository context and open tabs persist in IndexedDB.
 - Selecting a tab does not activate remote access for its repository; remote operations require explicit repository activation.
-- A public landing page at `/` provides GitHub sign-in and direct access to the workspace at `/app`. OAuth uses Cloudflare Pages Functions. The authenticated workspace can download one selected GitHub branch into repository-scoped IndexedDB notes and binary documents, then switch the active file tree between local and imported repositories. Remote changes remain local; Working Tree, branch refresh/switch, Commit and Push are not implemented.
+- A public landing page at `/` provides GitHub sign-in and direct access to `/app`. OAuth uses Cloudflare Pages Functions and requires a separately configured GitHub OAuth App plus `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in Cloudflare Pages. The workspace can import GitHub branch snapshots into branch-isolated IndexedDB workspaces. Working Tree review, commit preview, explicit atomic Commit, read-only commit history, safe remote refresh and explicit conflict resolution are implemented. Commit publishes directly to the selected GitHub branch; there is no separate Push action. Local edits and file operations never sync automatically.
 - Browser-local DOCX, XLSX and PPTX viewing/editing through the office-engine source vendored directly in this repository; HTML has a dedicated adapter over the same local engine.
 - Read-only PDF viewing through the browser's native PDF renderer.
 - Shared Download and Print actions for Markdown and imported documents, delegated to each format's own rendering/print mechanism.
-- The office engine is built from local TypeScript source. GitNote does not depend on the upstream npm package or fetch the engine from GitHub at build time or runtime.
+- The office engine is built from local TypeScript source. GitNotes does not depend on the upstream npm package or fetch the engine from GitHub at build time or runtime.
+- The VFS file tree manages notes and binary files together, including folders, rename, move, drag-and-drop and recursive deletion. Note-owned attachments are stored separately and cleaned up with their parent note.
+- Global search covers Markdown, DOCX, XLSX, PPTX, HTML and SVG. PDF text search/OCR is not implemented. See [the project reference](docs/PROJECT_DOCS.md) for detailed behavior and limitations.
 
 ## Vendored Office engine
 
@@ -40,7 +42,7 @@ This is intentional: the engine code needed by GitNote is part of this repositor
 The CI workflow runs three independent checks on every push to `main` and every pull request:
 
 - **Unit tests:** Vitest tests for domain logic and editor helpers.
-- **Browser tests:** Playwright end-to-end tests in Chromium for application startup, note creation, autosave and reload persistence, editor modes, Markdown toolbar actions and note deletion.
+- **Browser tests:** Playwright end-to-end tests in Chromium for editor modes and synchronized scrolling, file-tree and attachment workflows, Office/HTML/PDF document handling, GitHub repository workflows, refresh/conflict resolution and persistence.
 - **Production build:** TypeScript project checks and Vite production build.
 
 Browser tests record screenshots and traces on failure. The CI job uploads the report and test artifacts for seven days.
@@ -64,4 +66,4 @@ npm run test:e2e
 
 ## Scope and data compatibility
 
-GitNotes keeps the existing IndexedDB database identifier `gitnote-local` so notes created by the earlier GitNote foundation remain available after the product rename. Local note and workspace operations do not create Git commits or make network requests.
+GitNotes keeps the IndexedDB database identifier `gitnote-local`; schema changes are additive and preserve existing local records. Typing, autosave and ordinary local file operations do not create Git commits or make network requests. GitHub API requests occur only for explicit repository, refresh, history and Commit actions.

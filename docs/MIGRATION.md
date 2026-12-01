@@ -1,28 +1,35 @@
-# MD-Editor to GitNotes: migration notes
+# MD-Editor reference and GitNotes implementation boundary
 
-GitNotes is a separate application. MD-Editor must remain unchanged and continue to deploy independently.
+GitNotes is a separate application with its own repository, deployment, data model and release lifecycle. MD-Editor remains an independent reference project. Never modify its repository or deployment as part of GitNotes work.
 
-| Existing capability | GitNotes direction | Current state |
+The purpose of this document is to record which MD-Editor patterns are relevant to GitNotes and whether the corresponding GitNotes capability exists. It is not a promise to copy MD-Editor wholesale: inspect the current reference implementation, tests, dependencies, license and architectural fit before adapting any code.
+
+| Area | Relevant reference or decision | GitNotes status |
 | --- | --- | --- |
-| GitHub OAuth login | Reuse the proven server-side OAuth pattern after reviewing its lifecycle; configure a separate OAuth application and callback. | Not implemented |
-| GitHub repository client | Reimplement behind an infrastructure adapter; keep secrets server-side. | Not implemented |
-| Autosave and draft store | Preserve local-first behavior with IndexedDB/Dexie behind a document-source contract. | `DocumentSource` contract and IndexedDB implementation integrated; debounced autosave remains local-only |
-| Working Tree and batch commits | Expand into a repository-scoped operation journal supporting text and binary changes. | In-memory domain model remains; Git Data API can construct explicit atomic multi-file commits, but no durable staging/review workflow is connected |
-| Tabs and repository switching | Keep tabs globally open; inactive-repository tabs remain locally editable but cannot sync/commit/push. | Branch-scoped GitHub workspaces are implemented; each branch gets an independent local identity, with no rewrite of existing document records |
-| File operations | Stage create, rename, move, delete and attachment changes locally; commit explicit batches atomically. | Local VFS contract and IndexedDB adapter implemented for folders/files, rename, move and recursive delete; tree UI and remote Git operations remain future work |
-| EasyMDE / CodeMirror 5 | Replace with CodeMirror 6. | CodeMirror 6 integrated |
+| Markdown editor | Move to CodeMirror 6; preserve per-tab editor state and synchronized Source/Live/Preview behavior. | Implemented with exactly three modes and per-tab editor state. |
+| Local persistence | Keep editing independent from remote Git transport. | Implemented through `DocumentSource`, Dexie and the `gitnote-local` IndexedDB database. |
+| Attachments and images | Reuse proven image insertion/compression patterns where compatible; keep ownership explicit. | Note-owned Blob attachments, toolbar/clipboard/OS drag-and-drop insertion, Live/Preview rendering and transactional cleanup are implemented. Workspace image files remain ordinary VFS binary files. |
+| File tree and navigation | Use one repository-scoped hierarchy for notes and other files. | Implemented through the VFS with folder creation, rename, move, drag-and-drop and recursive deletion. |
+| Search | Search local workspace content without requiring GitHub requests. | Persistent local search covers Markdown, DOCX, XLSX, PPTX, HTML and SVG. PDF text extraction/OCR is not implemented. |
+| GitHub authentication | Use a separate GitHub OAuth App and keep the client secret server-side. | Cloudflare Pages OAuth handlers and the sign-in entry are implemented. Deployment still requires `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` secrets and a separately configured OAuth App. |
+| GitHub repositories | Keep transport behind an infrastructure adapter and bind operations to an explicit repository and branch. | Repository/branch picker, REST/Git Data adapter, branch snapshot import and branch-isolated local workspaces are implemented. |
+| Working Tree and commits | Keep local changes explicit and publish reviewed batches atomically. | Implemented: local Working Tree diff, commit preview, one explicit atomic Commit, stale-branch checks, safe refresh, explicit conflict resolution and read-only commit history. Commit publishes directly to GitHub; there is no separate Push action. |
+| Office/PDF/HTML | Use format-specific viewers/editors rather than forcing files through Markdown. | DOCX/XLSX/PPTX editing, HTML source editing with sandboxed preview, and read-only native PDF viewing are implemented. |
+| UI primitives | Prefer accessible, maintained dialogs, prompts, menus and other common controls. | GitNotes uses its shared accessible workspace action dialog and controlled popovers; inspect existing components before adding replacements. |
 
-## Implemented in the current foundation
+## Data and behavior boundaries
 
-- Local note creation, selection, renaming, deletion and debounced autosave.
-- Documents read and written through the transport-independent `DocumentSource` contract, currently backed only by IndexedDB/Dexie.
-- Repository-scoped local VFS with folder/file nodes, safe relative paths, and atomic rename/move path updates in IndexedDB.
-- Existing notes migrated into the local `Notes` folder without changing their document IDs.
-- Document metadata includes repository-relative path, base blob SHA and explicit local/clean/dirty/conflict state. Existing records are migrated to `local`.
-- Note-scoped attachments are stored as Blob records in `noteAttachments`, keyed by the parent note ID. The manager supports add/list/download/remove, and note/folder deletion cleans up owned files transactionally. Markdown images can be added by toolbar, clipboard paste or drag-and-drop; stable attachment IDs are rendered in Live/Preview through temporary object URLs.
-- Global open document tabs with selection and closing.
-- Workspace snapshot persistence, including repository and branch context.
-- Explicit separation of active tab and active repository for remote capability checks.
-- No GitHub API calls and no automatic commits.
+- GitNotes preserves the IndexedDB database name `gitnote-local`; schema upgrades are additive. Do not delete or recreate existing notes to simplify a change.
+- Local typing, autosave, rename, move and delete operations affect IndexedDB only. They do not create commits or silently synchronize with GitHub.
+- GitHub requests are made only through explicit repository, branch, history, refresh and Commit workflows. Commit is non-force and refuses stale/conflicting branch updates.
+- Tabs are global and retain repository/branch context. Switching the active repository does not silently change a tab's repository; inactive-repository tabs remain locally editable while remote operations are disabled.
+- Attachments belong to individual notes. Do not replace this with one shared global attachment directory.
+- Office engine source is vendored in `src/vendor/office-engine` under its MIT license. Do not add a runtime/npm dependency or remote download for the engine; updates are selective and manually reviewed.
+- Local file-picker import is an explicit allowlist. GitHub branch snapshot import preserves every regular Git blob, treating recognized Markdown paths as notes and other files as binary Blobs. Unsupported binary files can be downloaded unchanged; cross-format conversion is not implemented.
+- Symlinks and submodules are rejected. Git LFS pointer blobs are retained as ordinary Git blobs rather than dereferenced.
+- OAuth uses a separate app configuration. Token refresh/revocation and PKCE are not implemented; the current access token is tab-scoped in sessionStorage.
+- The current search index does not extract PDF text or perform OCR. Search-result navigation to a matched source range is currently supported for Markdown notes only.
 
-This document describes current scope. Planned capabilities are not represented as implemented.
+## Working rule
+
+Before reusing an MD-Editor capability, inspect its current implementation and tests. Adapt only the smallest relevant part, preserve GitNotes' own contracts and storage model, and keep MD-Editor untouched.
