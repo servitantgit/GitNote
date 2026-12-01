@@ -35,7 +35,7 @@ import { downloadDocument } from '../modules/documents/document-download';
 import { printMarkdownDocument } from '../modules/documents/markdown-print';
 import { githubBranchWorkspaceId, WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType, type WorkspaceSnapshot } from '../core/domain/workspace';
 import { GitHubConnectionDialog, type GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
-import { GitHubClient, GitHubConflictError } from '../infrastructure/github/github-client';
+import { GitHubClient, GitHubConflictError, GitHubRateLimitError } from '../infrastructure/github/github-client';
 import { downloadGitHubRepositoryFile, downloadGitHubRepositoryFiles, importGitHubRepository } from '../infrastructure/github/github-repository-loader';
 import { commitWorkingTree } from '../infrastructure/github/commit-working-tree';
 import { readGitHubAccessToken } from '../infrastructure/github/github-session';
@@ -866,6 +866,9 @@ export function App() {
       if (error instanceof GitHubConflictError) {
         setWorkingTreeError('Гілка GitHub змінилася під час створення коміту. Локальні зміни збережені. Завантажую огляд віддалених змін.');
         await checkRemoteRepository();
+      } else if (error instanceof GitHubRateLimitError) {
+        const seconds = Math.max(1, Math.ceil(error.retryAfterMs / 1000));
+        setWorkingTreeError(`GitHub обмежив частоту запитів. Повторіть коміт приблизно через ${seconds} с. Локальні зміни збережені.`);
       } else {
         setWorkingTreeError(error instanceof Error ? error.message : 'Не вдалося створити коміт.');
       }

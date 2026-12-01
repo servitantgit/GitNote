@@ -62,6 +62,50 @@ export class GitHubApiError extends Error {
   }
 }
 
+export class GitHubRateLimitError extends GitHubApiError {
+  constructor(message: string, status: number, endpoint: string, readonly retryAfterMs: number) {
+    super(message, status, endpoint);
+    this.name = 'GitHubRateLimitError';
+  }
+}
+
+const fallbackMutationQueues = new Map<string, Promise<unknown>>();
+
+async function withRepositoryMutationLock<T>(name: string, operation: () => Promise<T>): Promise<T> {
+  if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+    return navigator.locks.request(name, { mode: 'exclusive' }, operation);
+  }
+
+  const previous = fallbackMutationQueues.get(name) ?? Promise.resolve();
+  const current = previous.catch(() => undefined).then(operation);
+  fallbackMutationQueues.set(name, current);
+  try {
+    return await current;
+  } finally {
+    if (fallbackMutationQueues.get(name) === current) fallbackMutationQueues.delete(name);
+  }
+}
+
+function rateLimitDelay(response: Response, message: string): number | null {
+  const limited = response.status === 429 || (response.status === 403 && (
+    response.headers.get('x-ratelimit-remaining') === '0'
+    || /rate limit|abuse detection/i.test(message)
+  ));
+  if (!limited) return null;
+
+  const retryAfter = response.headers.get('retry-after');
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+    if (Number.isFinite(seconds) && seconds >= 0) return Math.max(1000, seconds * 1000);
+    const dateDelay = Date.parse(retryAfter) - Date.now();
+    if (Number.isFinite(dateDelay) && dateDelay > 0) return dateDelay;
+  }
+
+  const reset = Number(response.headers.get('x-ratelimit-reset'));
+  if (Number.isFinite(reset) && reset > 0) return Math.max(1000, reset * 1000 - Date.now());
+  return 60_000;
+}
+
 export class GitHubConflictError extends Error {
   constructor(readonly branch: string, readonly expectedSha: string, readonly actualSha: string) {
     super(`Branch "${branch}" changed on GitHub. Review the remote changes before committing again.`);
@@ -111,6 +155,8 @@ export class GitHubClient {
       } catch {
         // Keep the status-based message for non-JSON responses.
       }
+      const retryAfterMs = rateLimitDelay(response, message);
+      if (retryAfterMs !== null) throw new GitHubRateLimitError(message, response.status, path, retryAfterMs);
       throw new GitHubApiError(message, response.status, path);
     }
     return response;
@@ -266,7 +312,7 @@ export class GitHubClient {
     });
   }
 
-  /** Creates one commit for a complete batch. It never force-pushes or auto-syncs. */
+  /** Serializes one complete commit pipeline per repository branch. */
   async commitChanges(
     branch: string,
     message: string,
@@ -274,6 +320,21 @@ export class GitHubClient {
     expectedHead?: string,
   ): Promise<GitHubCommitResult> {
     validateCommitBatch(branch, message, changes);
+    const lockName = this.mutationLockName(branch);
+    return withRepositoryMutationLock(lockName, () => this.commitChangesUnlocked(branch, message, changes, expectedHead));
+  }
+
+  private mutationLockName(branch: string): string {
+    if (!this.owner || !this.repository) throw new Error('A repository must be selected for this operation.');
+    return `gitnotes:github-mutation:${this.owner.toLowerCase()}/${this.repository.toLowerCase()}#${encodeURIComponent(branch)}`;
+  }
+
+  private async commitChangesUnlocked(
+    branch: string,
+    message: string,
+    changes: GitHubTreeChange[],
+    expectedHead?: string,
+  ): Promise<GitHubCommitResult> {
     const parentSha = await this.getBranchHead(branch);
     if (expectedHead && parentSha !== expectedHead) throw new GitHubConflictError(branch, expectedHead, parentSha);
 
@@ -297,7 +358,19 @@ export class GitHubClient {
     const commit = await this.createCommit(message, treeSha, parentSha);
     const latestHead = await this.getBranchHead(branch);
     if (latestHead !== parentSha) throw new GitHubConflictError(branch, parentSha, latestHead);
-    await this.updateBranch(branch, commit.sha);
+    try {
+      await this.updateBranch(branch, commit.sha);
+    } catch (error) {
+      if (error instanceof GitHubApiError && (error.status === 409 || error.status === 422)) {
+        try {
+          const actualHead = await this.getBranchHead(branch);
+          if (actualHead !== parentSha) throw new GitHubConflictError(branch, parentSha, actualHead);
+        } catch (headError) {
+          if (headError instanceof GitHubConflictError) throw headError;
+        }
+      }
+      throw error;
+    }
     return { ...commit, files: entries.map(entry => ({ path: entry.path, sha: entry.sha })) };
   }
 }

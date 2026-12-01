@@ -6,6 +6,8 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
+- Serialize explicit GitHub commit pipelines per repository/branch, surface primary/secondary rate-limit retry delays without automatic retries, and convert non-fast-forward branch updates into explicit conflicts rather than overwriting newer remote changes.
+
 - Isolate GitHub local workspace data by repository branch using distinct branch-scoped workspace IDs; no existing document records are rewritten.
 
 - Added read-only, paginated GitHub commit history for the active repository branch.

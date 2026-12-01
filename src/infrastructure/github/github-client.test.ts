@@ -3,13 +3,14 @@ import {
   GitHubClient,
   GitHubConflictError,
   GitHubApiError,
+  GitHubRateLimitError,
   base64ToBytes,
   blobToBase64,
   utf8ToBase64,
 } from './github-client';
 
-function response(payload: unknown, status = 200): Response {
-  return new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json' } });
+function response(payload: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -216,6 +217,89 @@ describe('GitHubClient', () => {
       { path: 'a.md', action: 'delete' },
     ])).rejects.toThrow('duplicate path');
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('reports primary and secondary GitHub rate limits with a retry delay', async () => {
+    const primary = new GitHubClient('token', 'owner', 'notes', vi.fn().mockResolvedValue(
+      response({ message: 'API rate limit exceeded' }, 403, {
+        'x-ratelimit-remaining': '0',
+        'x-ratelimit-reset': String(Math.ceil((Date.now() + 5000) / 1000)),
+      }),
+    ));
+    await expect(primary.getRepository()).rejects.toMatchObject({
+      name: 'GitHubRateLimitError',
+      status: 403,
+      retryAfterMs: expect.any(Number),
+    } satisfies Partial<GitHubRateLimitError>);
+
+    const secondary = new GitHubClient('token', 'owner', 'notes', vi.fn().mockResolvedValue(
+      response({ message: 'You have exceeded a secondary rate limit.' }, 429, { 'retry-after': '3' }),
+    ));
+    await expect(secondary.getRepository()).rejects.toMatchObject({
+      name: 'GitHubRateLimitError',
+      status: 429,
+      retryAfterMs: 3000,
+    });
+  });
+
+  it('serializes commits for the same repository branch and rejects the queued stale commit', async () => {
+    let head = 'head-1';
+    let blobCount = 0;
+    let treeCount = 0;
+    let commitCount = 0;
+    const calls: Array<{ path: string; method: string }> = [];
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = new URL(String(input));
+      const method = init.method ?? 'GET';
+      calls.push({ path: url.pathname, method });
+      if (url.pathname.endsWith('/git/ref/heads/main')) return response({ object: { sha: head } });
+      if (url.pathname.endsWith('/git/commits/head-1') && method === 'GET') return response({ tree: { sha: 'base-tree' } });
+      if (url.pathname.endsWith('/git/blobs') && method === 'POST') return response({ sha: `blob-${++blobCount}` });
+      if (url.pathname.endsWith('/git/trees') && method === 'POST') return response({ sha: `tree-${++treeCount}` });
+      if (url.pathname.endsWith('/git/commits') && method === 'POST') return response({ sha: `commit-${++commitCount}` });
+      if (url.pathname.endsWith('/git/refs/heads/main') && method === 'PATCH') {
+        head = (JSON.parse(String(init.body)) as { sha: string }).sha;
+        return response({});
+      }
+      throw new Error(`Unexpected GitHub request: ${method} ${url.pathname}`);
+    });
+    const first = new GitHubClient('token', 'owner', 'notes', fetcher);
+    const second = new GitHubClient('token', 'owner', 'notes', fetcher);
+    const changes = [{ path: 'one.md', action: 'write' as const, contentBase64: 'MQ==' }];
+
+    const results = await Promise.allSettled([
+      first.commitChanges('main', 'First', changes, 'head-1'),
+      second.commitChanges('main', 'Second', [{ path: 'two.md', action: 'write', contentBase64: 'Mg==' }], 'head-1'),
+    ]);
+
+    expect(results[0].status).toBe('fulfilled');
+    expect(results[1].status).toBe('rejected');
+    if (results[1].status === 'rejected') expect(results[1].reason).toBeInstanceOf(GitHubConflictError);
+    expect(calls.filter(call => call.method === 'PATCH' && call.path.endsWith('/git/refs/heads/main'))).toHaveLength(1);
+    expect(calls.filter(call => call.method === 'POST' && call.path.endsWith('/git/commits'))).toHaveLength(1);
+  });
+
+  it('converts a non-fast-forward branch update into a conflict instead of overwriting remote changes', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(response({ object: { sha: 'head-1' } }))
+      .mockResolvedValueOnce(response({ tree: { sha: 'base-tree' } }))
+      .mockResolvedValueOnce(response({ sha: 'new-tree' }))
+      .mockResolvedValueOnce(response({ sha: 'new-commit' }))
+      .mockResolvedValueOnce(response({ object: { sha: 'head-1' } }))
+      .mockResolvedValueOnce(response({ message: 'Update is not a fast forward' }, 422))
+      .mockResolvedValueOnce(response({ object: { sha: 'remote-new-head' } }));
+    const client = new GitHubClient('token', 'owner', 'notes', fetcher);
+
+    await expect(client.commitChanges('main', 'Save batch', [
+      { path: 'Notes/a.md', action: 'write', contentBase64: 'YQ==' },
+    ], 'head-1')).rejects.toMatchObject({
+      name: 'GitHubConflictError',
+      branch: 'main',
+      expectedSha: 'head-1',
+      actualSha: 'remote-new-head',
+    });
+    expect(fetcher.mock.calls.some(call => (call[1] as RequestInit)?.method === 'PATCH')).toBe(true);
+    expect(fetcher.mock.calls.filter(call => String(call[0]).endsWith('/git/refs/heads/main'))).toHaveLength(1);
   });
 
   it('surfaces GitHub status and endpoint for API failures', async () => {
