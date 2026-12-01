@@ -43,9 +43,21 @@ describe('document import capabilities', () => {
     expect(canImportDocument('note.md')).toBe(true);
     expect(canImportDocument('page.html')).toBe(true);
     expect(canImportDocument('page.htm')).toBe(false);
+    expect(canImportDocument('note.markdown')).toBe(false);
+    expect(canImportDocument('note.mdown')).toBe(false);
+    expect(canImportDocument('note.mkd')).toBe(false);
     expect(canImportDocument('sheet.csv')).toBe(false);
     expect(canImportDocument('movie.mp4')).toBe(false);
     expect(canImportDocument('archive.zip')).toBe(false);
+  });
+
+  it('recognizes format aliases without implicitly allowing them in the local picker', () => {
+    for (const name of ['note.markdown', 'note.mdown', 'note.mkd']) {
+      expect(resolveDocumentOpenTarget(name).format.id).toBe('markdown');
+      expect(canImportDocument(name)).toBe(false);
+    }
+    expect(resolveDocumentOpenTarget('page.htm').format.id).toBe('html');
+    expect(canImportDocument('page.htm')).toBe(false);
   });
 
   it('keeps the file-picker extension list aligned with import handlers', () => {

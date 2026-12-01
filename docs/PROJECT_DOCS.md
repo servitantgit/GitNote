@@ -151,7 +151,7 @@ Desktop/laptop is the primary work environment. Mobile is intended mainly for qu
 - [x] Persistent IndexedDB search index using per-document extracted text and a multi-entry bigram/trigram index for exact substring candidate selection and prefix/typo fallback.
 - [x] Navigate from global search results to matching Markdown source ranges and highlight the available occurrences.
 - [x] Backlinks panel for local Markdown links to other notes in the same repository. It uses Lezer link nodes and VFS-relative path resolution; it does not create a persistent index.
-- [ ] Hide only GitNotes-owned marker files; keep user dotfiles visible.
+- [ ] Define and hide exact GitNotes-owned marker files only if GitNotes starts generating them. The current app creates no marker files, so the VFS tree applies no hidden-file filter and keeps user dotfiles visible.
 
 ### Stage 3: images and attachments
 
@@ -178,7 +178,7 @@ The goal is format-appropriate experiences within one workspace, not a single Ma
 - [x] HTML source editing with an interactive sandboxed iframe preview. The iframe has an opaque origin, allows scripts, forms and modal APIs (needed for page dialogs and printing), denies same-origin access, nested frames, plugins, workers and popups/top-level navigation. HTTP(S) resources and network requests are permitted for interactive pages; relative URLs use a non-application base host. External page code can still transmit its content to network destinations allowed by CSP.
 - [x] Filename/MIME format detection and format-specific viewer dispatch for supported Office, PDF, HTML and image documents. Detected but unsupported formats use an explicit unsupported viewer and are not silently routed through Office.
 - [x] Lazy-load the Office, HTML, PDF and image viewers with React lazy imports; each viewer chunk is requested only when a document of that format is opened.
-- [ ] Complete and document the per-format import/export policy, including conversion behavior and unsupported formats.
+- [x] Complete and document the per-format import/export policy, including the distinction between local file-picker imports and GitHub snapshot imports, download behavior, printing and the absence of format conversion.
 
 ### Stage 5: GitHub integration
 
@@ -207,16 +207,22 @@ Only after editor and local workspace foundations are ready:
 
 Current import/export behavior is deliberately conservative:
 
-| Format | Import | View/edit | Export | Print |
-| --- | --- | --- | --- | --- |
-| Markdown (`.md`) | Yes | Markdown editor | Current Markdown content as a file | Sanitized print rendering |
-| HTML (`.html`) | Yes | Source editing plus sandboxed preview | Current HTML Blob | Preview print bridge |
-| DOCX / XLSX / PPTX | Yes | Vendored Office editor | Current saved/original format Blob | Office engine |
-| PDF | Yes | Read-only native browser viewer | Original PDF Blob | Browser PDF print |
-| Supported images | Yes | Image viewer, read-only | Original image Blob | Not currently exposed |
-| Text, CSV, audio, video, archives and unknown formats | No dedicated import | Unsupported fallback | Original file only when already present in the workspace | Not supported |
+| Format | Local file-picker import | GitHub branch snapshot | View/edit | Download/export | Print |
+| --- | --- | --- | --- | --- | --- |
+| Markdown (`.md`) | Yes | Imported as an editable note | Markdown editor | Current Markdown content as a file | Sanitized print rendering |
+| Markdown aliases (`.markdown`, `.mdown`, `.mkd`) | No | Imported as editable notes | Markdown editor | Current Markdown content as a file | Sanitized print rendering |
+| HTML (`.html`) | Yes | Imported as a binary document | Source editing plus sandboxed preview | Current HTML Blob | Preview print bridge |
+| HTML alias (`.htm`) | No | Imported as a binary document | Source editing plus sandboxed preview | Current HTML Blob | Preview print bridge |
+| DOCX / XLSX / PPTX | Yes | Imported as binary documents | Vendored Office editor | Current saved/original format Blob | Office engine |
+| PDF | Yes | Imported as a binary document | Read-only native browser viewer | Original PDF Blob | Browser PDF print |
+| Supported images (SVG, PNG, JPEG, GIF, WebP, AVIF, BMP, ICO) | Yes | Imported as binary documents | Image viewer, read-only | Original image Blob | Not currently exposed |
+| Text, CSV/TSV, audio, video, archives, legacy Office/OpenDocument and unknown formats | No | Imported as binary documents | Unsupported fallback | Original file Blob | Not supported |
 
-“Export” currently means downloading the current or original file, never conversion to another format. CSV/plain-text and legacy Office/OpenDocument imports remain disabled until conversion can update both file bytes and VFS extension/path atomically. The viewer modules for Office, HTML, PDF and images are dynamically imported on demand; once opened, a tab keeps its viewer mounted to preserve its in-memory state. Hiding only GitNotes-owned marker files remains planned; arbitrary user dotfiles must remain visible.
+The local file picker uses the explicit import allowlist in `src/core/domain/document-opening.ts`; format detection is intentionally broader than local import support. For example, `.htm` and Markdown aliases are recognized when opening files but are not accepted by the local picker. GitHub branch snapshot import is broader: every regular Git blob is retained as a binary Blob except recognized Markdown paths, which are decoded as UTF-8 notes. Git symlinks and submodules are rejected. This allows unsupported or unknown files to remain in the workspace and be downloaded unchanged without pretending that GitNotes can edit or preview them.
+
+“Export” currently means downloading the current saved content or original file, never converting to another format. Markdown exports its current text; HTML and Office export their current saved Blob; PDF and images export their original Blob; unsupported formats export the original Blob when present. There is no cross-format conversion. CSV/plain-text, legacy Office and OpenDocument files are not accepted by the local file picker and have no dedicated viewer/editor; if they arrive through a GitHub snapshot, they remain downloadable binary files. The viewer modules for Office, HTML, PDF and images are dynamically imported on demand; once opened, a tab keeps its viewer mounted to preserve its in-memory state.
+
+GitNotes currently creates no marker files for folder preservation or other internal purposes. The file tree therefore does not hide `.gitkeep`, arbitrary dotfiles or any other filename by convention. If a future feature introduces a GitNotes-owned marker, it must define an exact marker identity and hide only that identity, never all dotfiles.
 - Legacy Office/OpenDocument, CSV and plain-text conversion imports are intentionally not exposed until converted output names/extensions can be updated atomically in the VFS. PDF is read-only and relies on browser-native PDF support. Audio, video and archive formats are detected but do not yet have dedicated viewers or import support.
 - The VFS rewrites local inline Markdown link and image destinations when notes or referenced workspace files/folders are renamed or moved. The Backlinks panel lists other local Markdown notes that link to the active note through parsed Markdown links. Wiki links, HTML links and external URLs are not treated as workspace backlinks. Global search persists extracted text and bigrams/trigrams in IndexedDB and checks source timestamps before reusing cached entries; Markdown content is also compared directly to avoid stale results if a timestamp is reused. Exact substring matches take priority; only when none exist does search try token prefixes and small spelling differences. Fuzzy matching requires every query word to match and is limited to short edit distances; it does not provide stemming or semantic search. Queries shorter than two characters scan all indexed text. PDF content is not indexed because the native browser PDF viewer does not expose its text layer to the application. In-document match navigation is currently limited to Markdown notes; Office, HTML and PDF results only open their respective document surfaces.
 - Attachments are stored as note-owned Blobs in `noteAttachments`. The manager supports adding, listing, downloading and removing files; deleting a note or a folder containing notes removes the owned attachments transactionally. Workspace image files remain separate binary documents in their chosen VFS folders. Markdown local-image resolution supports relative and root-relative paths, and local inline Markdown image/link destinations are rewritten on workspace relocation. External Markdown images load from HTTP(S) URLs with `referrerpolicy="no-referrer"`; protocol-relative URLs are upgraded to HTTPS. Other URL schemes, malformed hosts and credential-bearing URLs are blocked in Preview. This reduces referrer leakage but does not hide the viewer's IP address from the image host. Rendered Markdown image resizing and its context menu are implemented; removing an image reference from the note does not delete its note-owned attachment.

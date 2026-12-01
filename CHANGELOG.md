@@ -6,6 +6,8 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
+- Clarify the per-format import policy: local file-picker allowlist versus full regular-file GitHub snapshots, preserved unsupported blobs, download-only export and no cross-format conversion.
+
 - Serialize explicit GitHub commit pipelines across tabs, pause at least one second between mutative REST requests, share rate-limit cooldowns across tabs, and convert non-fast-forward branch updates into explicit conflicts without automatic retries or overwriting newer remote changes.
 
 - Isolate GitHub local workspace data by repository branch using distinct branch-scoped workspace IDs; no existing document records are rewritten.

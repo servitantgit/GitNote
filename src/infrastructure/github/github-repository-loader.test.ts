@@ -46,6 +46,34 @@ describe('downloadGitHubRepositoryFiles', () => {
     expect(image.content.type).toBe('image/png');
   });
 
+  it('imports Markdown aliases as notes and preserves HTML aliases and unknown files as binary Blobs', async () => {
+    const markdown = '# Remote Markdown alias';
+    const html = '<h1>Legacy HTML</h1>';
+    const unknown = new Uint8Array([7, 8, 9]);
+    const api = client({
+      headSha: 'head-sha',
+      files: [
+        { path: 'Notes/readme.markdown', sha: 'markdown-sha', size: new TextEncoder().encode(markdown).length, mode: '100644' },
+        { path: 'legacy/page.htm', sha: 'html-sha', size: new TextEncoder().encode(html).length, mode: '100644' },
+        { path: 'misc/custom.unknownext', sha: 'unknown-sha', size: unknown.length, mode: '100644' },
+      ],
+    }, {
+      'markdown-sha': { contentBase64: base64(markdown), size: new TextEncoder().encode(markdown).length },
+      'html-sha': { contentBase64: base64(html), size: new TextEncoder().encode(html).length },
+      'unknown-sha': { contentBase64: base64(unknown), size: unknown.length },
+    });
+
+    const result = await downloadGitHubRepositoryFiles(api, 'main');
+
+    expect(result.files[0]).toMatchObject({ path: 'Notes/readme.markdown', kind: 'note', content: markdown });
+    expect(result.files[1]).toMatchObject({ path: 'legacy/page.htm', kind: 'binary', mediaType: 'text/html' });
+    expect(result.files[2]).toMatchObject({ path: 'misc/custom.unknownext', kind: 'binary', mediaType: 'application/octet-stream' });
+    for (const file of result.files.slice(1)) {
+      if (file.kind !== 'binary') throw new Error('Expected binary file.');
+      expect(file.content.size).toBeGreaterThan(0);
+    }
+  });
+
   it('stops the download when a Markdown blob is not valid UTF-8', async () => {
     const api = client({
       headSha: 'head-sha',
