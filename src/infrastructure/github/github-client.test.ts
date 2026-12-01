@@ -283,6 +283,7 @@ describe('GitHubClient', () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(response({ object: { sha: 'head-1' } }))
       .mockResolvedValueOnce(response({ tree: { sha: 'base-tree' } }))
+      .mockResolvedValueOnce(response({ sha: 'new-blob' }))
       .mockResolvedValueOnce(response({ sha: 'new-tree' }))
       .mockResolvedValueOnce(response({ sha: 'new-commit' }))
       .mockResolvedValueOnce(response({ object: { sha: 'head-1' } }))
