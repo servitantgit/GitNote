@@ -285,6 +285,7 @@ describe('GitHubClient', () => {
       status: 403,
       retryAfterMs: expect.any(Number),
     } satisfies Partial<GitHubRateLimitError>);
+    localStorage.removeItem('gitnotes:github-rate-limit-until');
 
     const secondary = new GitHubClient('token', 'owner', 'notes', vi.fn().mockResolvedValue(
       response({ message: 'You have exceeded a secondary rate limit.' }, 429, { 'retry-after': '3' }),
