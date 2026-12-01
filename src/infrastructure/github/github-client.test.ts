@@ -13,7 +13,16 @@ function response(payload: unknown, status = 200, headers: Record<string, string
   return new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  try {
+    localStorage.removeItem('gitnotes:github-mutation-last-at');
+    localStorage.removeItem('gitnotes:github-rate-limit-until');
+  } catch {
+    // Storage may be unavailable in the test environment.
+  }
+});
 
 describe('GitHubClient', () => {
   it('invokes the native fetch implementation with its global receiver', async () => {
@@ -217,6 +226,51 @@ describe('GitHubClient', () => {
       { path: 'a.md', action: 'delete' },
     ])).rejects.toThrow('duplicate path');
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('spaces GitHub mutation requests by at least one second', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-01T00:00:00Z'));
+    const mutationTimes: number[] = [];
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const method = init.method ?? 'GET';
+      if (method !== 'GET') mutationTimes.push(Date.now());
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith('/git/ref/heads/main')) return response({ object: { sha: 'head-1' } });
+      if (path.endsWith('/git/commits/head-1')) return response({ tree: { sha: 'base-tree' } });
+      if (path.endsWith('/git/blobs')) return response({ sha: 'blob-1' });
+      if (path.endsWith('/git/trees')) return response({ sha: 'tree-1' });
+      if (path.endsWith('/git/commits')) return response({ sha: 'commit-1' });
+      if (path.endsWith('/git/refs/heads/main')) return response({});
+      throw new Error(`Unexpected request: ${method} ${path}`);
+    });
+    const client = new GitHubClient('token', 'owner', 'notes', fetcher);
+    const commit = client.commitChanges('main', 'Rate limited batch', [
+      { path: 'one.md', action: 'write', contentBase64: 'MQ==' },
+    ], 'head-1');
+
+    await vi.runAllTimersAsync();
+    await expect(commit).resolves.toMatchObject({ sha: 'commit-1' });
+    expect(mutationTimes).toHaveLength(4);
+    expect(mutationTimes.slice(1).every((time, index) => time - mutationTimes[index] >= 1000)).toBe(true);
+  });
+
+  it('blocks further mutations until the GitHub rate-limit cooldown expires', async () => {
+    const limitedFetcher = vi.fn()
+      .mockResolvedValueOnce(response({ object: { sha: 'head-1' } }))
+      .mockResolvedValueOnce(response({ tree: { sha: 'base-tree' } }))
+      .mockResolvedValueOnce(response({ message: 'You have exceeded a secondary rate limit.' }, 429, { 'retry-after': '5' }));
+    const limited = new GitHubClient('token', 'owner', 'notes', limitedFetcher);
+    await expect(limited.commitChanges('main', 'Limited batch', [
+      { path: 'one.md', action: 'write', contentBase64: 'MQ==' },
+    ], 'head-1')).rejects.toBeInstanceOf(GitHubRateLimitError);
+
+    const blockedFetcher = vi.fn();
+    const blocked = new GitHubClient('token', 'owner', 'notes', blockedFetcher);
+    await expect(blocked.commitChanges('main', 'Retry too early', [
+      { path: 'two.md', action: 'write', contentBase64: 'Mg==' },
+    ], 'head-1')).rejects.toBeInstanceOf(GitHubRateLimitError);
+    expect(blockedFetcher).not.toHaveBeenCalled();
   });
 
   it('reports primary and secondary GitHub rate limits with a retry delay', async () => {

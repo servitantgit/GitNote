@@ -70,6 +70,43 @@ export class GitHubRateLimitError extends GitHubApiError {
 }
 
 const fallbackMutationQueues = new Map<string, Promise<unknown>>();
+const GITHUB_MUTATION_LOCK = 'gitnotes:github-mutation';
+const MUTATION_LAST_AT_KEY = 'gitnotes:github-mutation-last-at';
+const RATE_LIMIT_UNTIL_KEY = 'gitnotes:github-rate-limit-until';
+const MIN_MUTATION_INTERVAL_MS = 1000;
+
+function readSharedTimestamp(key: string): number {
+  try {
+    const value = Number(globalThis.localStorage?.getItem(key));
+    return Number.isFinite(value) ? value : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeSharedTimestamp(key: string, value: number): void {
+  try {
+    globalThis.localStorage?.setItem(key, String(value));
+  } catch {
+    // The in-memory queue and Web Lock still serialize this tab's mutations.
+  }
+}
+
+async function waitForMutationSlot(): Promise<void> {
+  const lastMutationAt = readSharedTimestamp(MUTATION_LAST_AT_KEY);
+  const waitMs = Math.max(0, MIN_MUTATION_INTERVAL_MS - (Date.now() - lastMutationAt));
+  if (waitMs > 0) await new Promise(resolve => setTimeout(resolve, waitMs));
+  writeSharedTimestamp(MUTATION_LAST_AT_KEY, Date.now());
+}
+
+function recordRateLimitCooldown(retryAfterMs: number): void {
+  const until = Math.max(readSharedTimestamp(RATE_LIMIT_UNTIL_KEY), Date.now() + retryAfterMs);
+  writeSharedTimestamp(RATE_LIMIT_UNTIL_KEY, until);
+}
+
+function activeRateLimitCooldown(): number {
+  return Math.max(0, readSharedTimestamp(RATE_LIMIT_UNTIL_KEY) - Date.now());
+}
 
 async function withRepositoryMutationLock<T>(name: string, operation: () => Promise<T>): Promise<T> {
   if (typeof navigator !== 'undefined' && navigator.locks?.request) {
@@ -137,6 +174,15 @@ export class GitHubClient {
   }
 
   private async request(path: string, init: RequestInit = {}): Promise<Response> {
+    const method = (init.method ?? 'GET').toUpperCase();
+    if (method === 'POST' || method === 'PATCH' || method === 'PUT' || method === 'DELETE') {
+      const cooldownMs = activeRateLimitCooldown();
+      if (cooldownMs > 0) {
+        throw new GitHubRateLimitError('GitHub rate limit is still active.', 429, path, cooldownMs);
+      }
+      await waitForMutationSlot();
+    }
+
     const response = await this.fetcher(`${API_BASE}${path}`, {
       ...init,
       headers: {
@@ -156,7 +202,10 @@ export class GitHubClient {
         // Keep the status-based message for non-JSON responses.
       }
       const retryAfterMs = rateLimitDelay(response, message);
-      if (retryAfterMs !== null) throw new GitHubRateLimitError(message, response.status, path, retryAfterMs);
+      if (retryAfterMs !== null) {
+        recordRateLimitCooldown(retryAfterMs);
+        throw new GitHubRateLimitError(message, response.status, path, retryAfterMs);
+      }
       throw new GitHubApiError(message, response.status, path);
     }
     return response;
@@ -275,7 +324,7 @@ export class GitHubClient {
     });
   }
 
-  async createBlob(contentBase64: string): Promise<string> {
+  private async createBlob(contentBase64: string): Promise<string> {
     const result = await (await this.request(`${this.repositoryPath()}/git/blobs`, {
       method: 'POST',
       body: JSON.stringify({ content: contentBase64, encoding: 'base64' }),
@@ -284,7 +333,7 @@ export class GitHubClient {
     return result.sha;
   }
 
-  async createTree(baseTreeSha: string, changes: Array<{ path: string; mode: '100644' | '100755'; sha: string | null }>): Promise<string> {
+  private async createTree(baseTreeSha: string, changes: Array<{ path: string; mode: '100644' | '100755'; sha: string | null }>): Promise<string> {
     const result = await (await this.request(`${this.repositoryPath()}/git/trees`, {
       method: 'POST',
       body: JSON.stringify({
@@ -296,7 +345,7 @@ export class GitHubClient {
     return result.sha;
   }
 
-  async createCommit(message: string, treeSha: string, parentSha: string): Promise<{ sha: string; url: string }> {
+  private async createCommit(message: string, treeSha: string, parentSha: string): Promise<{ sha: string; url: string }> {
     const result = await (await this.request(`${this.repositoryPath()}/git/commits`, {
       method: 'POST',
       body: JSON.stringify({ message, tree: treeSha, parents: [parentSha] }),
@@ -305,7 +354,7 @@ export class GitHubClient {
     return { sha: result.sha, url: result.html_url ?? '' };
   }
 
-  async updateBranch(branch: string, sha: string): Promise<void> {
+  private async updateBranch(branch: string, sha: string): Promise<void> {
     await this.request(`${this.repositoryPath()}/git/refs/heads/${encodeBranch(branch)}`, {
       method: 'PATCH',
       body: JSON.stringify({ sha, force: false }),
@@ -320,13 +369,7 @@ export class GitHubClient {
     expectedHead?: string,
   ): Promise<GitHubCommitResult> {
     validateCommitBatch(branch, message, changes);
-    const lockName = this.mutationLockName(branch);
-    return withRepositoryMutationLock(lockName, () => this.commitChangesUnlocked(branch, message, changes, expectedHead));
-  }
-
-  private mutationLockName(branch: string): string {
-    if (!this.owner || !this.repository) throw new Error('A repository must be selected for this operation.');
-    return `gitnotes:github-mutation:${this.owner.toLowerCase()}/${this.repository.toLowerCase()}#${encodeURIComponent(branch)}`;
+    return withRepositoryMutationLock(GITHUB_MUTATION_LOCK, () => this.commitChangesUnlocked(branch, message, changes, expectedHead));
   }
 
   private async commitChangesUnlocked(
