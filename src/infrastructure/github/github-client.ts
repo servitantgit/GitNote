@@ -174,12 +174,12 @@ export class GitHubClient {
   }
 
   private async request(path: string, init: RequestInit = {}): Promise<Response> {
+    const cooldownMs = activeRateLimitCooldown();
+    if (cooldownMs > 0) {
+      throw new GitHubRateLimitError('GitHub rate limit is still active.', 429, path, cooldownMs);
+    }
     const method = (init.method ?? 'GET').toUpperCase();
     if (method === 'POST' || method === 'PATCH' || method === 'PUT' || method === 'DELETE') {
-      const cooldownMs = activeRateLimitCooldown();
-      if (cooldownMs > 0) {
-        throw new GitHubRateLimitError('GitHub rate limit is still active.', 429, path, cooldownMs);
-      }
       await waitForMutationSlot();
     }
 
