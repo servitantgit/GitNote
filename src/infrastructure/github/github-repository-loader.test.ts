@@ -38,6 +38,10 @@ describe('downloadGitHubRepositoryFiles', () => {
     const result = await downloadGitHubRepositoryFiles(api, 'main');
 
     expect(result.headSha).toBe('head-sha');
+    expect(api.getRepositorySnapshot).toHaveBeenCalledWith('main');
+    expect(api.getBlobBase64).toHaveBeenNthCalledWith(1, 'markdown-sha');
+    expect(api.getBlobBase64).toHaveBeenNthCalledWith(2, 'image-sha');
+    expect(api.getBlobBase64).toHaveBeenCalledTimes(2);
     expect(result.files[0]).toMatchObject({ path: 'Notes/readme.md', sha: 'markdown-sha', kind: 'note', content: markdown });
     const image = result.files[1];
     expect(image).toMatchObject({ path: 'assets/image.png', sha: 'image-sha', kind: 'binary', mediaType: 'image/png' });

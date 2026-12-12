@@ -117,8 +117,9 @@ Desktop/laptop is the primary work environment. Mobile is intended mainly for qu
 
 ### Stage 6: remote-first GitHub workspace transition
 
-The approved target and diagnostic plan are maintained in `docs/Remote-first-workspace.md`. This is planned work, not an implemented capability. Current GitHub connection still downloads every regular blob into IndexedDB before the repository workspace is ready.
+The approved target and diagnostic plan are maintained in `docs/Remote-first-workspace.md`. Stage 0 (contract and baseline mapping) is complete: the connection, refresh, conflict, Working Tree and commit call paths plus current Dexie assumptions are documented. This is still planned work, not an implemented remote-first capability. Current GitHub connection still downloads every regular blob into IndexedDB before the repository workspace is ready.
 
+- [x] Stage 0: map current import/refresh/conflict/Working Tree/commit contracts and record source-derived API request scenarios. Live production request counts remain unmeasured.
 - [ ] Separate the complete remote file manifest (path, SHA, mode, size, type) from locally materialized document content.
 - [ ] Render the repository tree from metadata without downloading file bodies.
 - [ ] Fetch a file by path/SHA only when it is opened; reuse the local cache when its SHA matches.

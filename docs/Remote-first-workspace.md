@@ -1,8 +1,8 @@
 # Remote-first workspace: діагностика, порівняння та план переходу
 
-**Статус:** затверджений напрямок архітектури; реалізацію ще не розпочато.  
+**Статус:** етап 0 (контракти та baseline) завершено; етап 1 (remote manifest і дерево без blob bodies) наступний.  
 **Гілка:** `main`  
-**Базовий стан коду під час аналізу:** `39221a97c283c5b62ab3785dbaeb46f401b3a79e`  
+**Базовий стан коду під час аналізу:** `70b85f857bce9593fdb85bf2c647e87d36607a35`  
 **Еталон для порівняння:** окремий репозиторій [MD-Editor](https://github.com/servitantgit/MD-Editor). Його код і deployment не змінювати.
 
 Цей документ є постійним контекстом для наступних робіт. Перед зміною GitHub-архітектури перечитувати його, звіряти з актуальним `main`, оновлювати статус кожного етапу та записувати перевірені результати й невирішені питання.
@@ -71,6 +71,50 @@ GitHub є канонічним джерелом віддалених файлі�
 - Branch-isolated workspace IDs.
 - Локальні чернетки, note attachments, format-specific viewers/editors і локальне збереження змін.
 - Explicit conflict workflow, але змінити момент отримання remote body: тільки коли користувач приймає remote-версію або коли це потрібно для порівняння/редагування.
+
+### 2.4 Перевірена карта викликів і припущень (етап 0)
+
+**Підключення репозиторію**
+1. Обробник підключення в `src/app/App.tsx` перевіряє наявність `lastKnownHead`.
+2. Для нового branch workspace викликає `importGitHubRepository()`.
+3. `downloadGitHubRepositoryFiles()` викликає `getRepositorySnapshot()`, а потім у циклі для кожного `GitHubFile` викликає `downloadGitHubRepositoryFile()`.
+4. `downloadGitHubRepositoryFile()` запитує `getBlobBase64(file.sha)`; Markdown декодується як UTF-8, інші файли стають Blob.
+5. `importRemoteWorkspaceFiles()` атомарно створює папки, `fileNodes`, `notes`, `binaryDocuments` і `remoteFiles`.
+
+**Відкриття файлів**
+- `WorkspaceFileTree` передає file node в `onOpenFile`; відкриття далі ідентифікує локальний документ через `documentId`.
+- Після повного імпорту перше та повторне відкриття читають уже наявний IndexedDB документ/Blob. У поточному сценарії окремий blob GET на open не потрібен, бо тіло завантажено раніше.
+- `WorkspaceFileNode.documentId` типізований як optional, але remote file node у поточному імпорті завжди створюється з ним. Це лише формальна optional-типізація, не реалізований remote-only workflow.
+
+**Перевірка, refresh і конфлікти**
+- `inspectRemoteRepository()` отримує metadata snapshot і baseline з `remoteFiles`, а `compareRemoteRepository()` порівнює path/SHA/mode та перетини з локальними змінами; blob bodies не завантажуються.
+- `refreshRemoteRepository()` у `App.tsx` після inspection все одно викликає `downloadGitHubRepositoryFiles()` для всіх файлів, перевіряє HEAD, а тоді передає повний body snapshot в `applyRemoteWorkspaceRefresh()`. Після цього App повторно читає всі локальні notes і binaries.
+- `resolveRemoteConflict()` отримує свіжий metadata snapshot, але викликає `downloadGitHubRepositoryFile()` для конфліктного шляху перед resolver незалежно від Keep local / Take remote. Для Keep local це зайве завантаження body.
+- `resolveRemoteWorkspaceConflict()` транзакційно змінює IndexedDB; мережевий запит виконує App до виклику resolver.
+
+**Working Tree і Commit**
+- `readWorkingTree()` читає всі baseline, notes і binary records репозиторію. `buildWorkingTree()` зіставляє записи за `RemoteFileBaseline.documentId`; відсутність документа трактує як delete. Отже, clean remote-only file зараз неможливо відрізнити від локально видаленого.
+- `buildWorkingTreeCommitPlan()` вимагає локальний document для кожної add/modify/rename destination. Для unchanged rename повторно використовує baseline SHA, але через попередні кроки все одно очікується документ.
+- `commitWorkingTree()` завантажує з IndexedDB всі notes/binaries і baseline; нові/змінені файли стають blob writes, unchanged rename використовує blob SHA, delete видаляє tree entry. App виходить до GitHub викликів, якщо Working Tree порожній.
+- Git Data commit і non-force branch update залишаються атомарними/guarded механізмами; їх не потрібно замінювати під час lazy-loading переходу.
+
+**Поточна Dexie-модель**
+- DB: `gitnote-local`. Таблиці: `drafts`, `notes`, `workspaces`, `fileNodes`, `binaryDocuments`, `searchDocuments`, `settings`, `noteAttachments`, `remoteFiles`.
+- `fileNodes`: індекси `id`, `repositoryId`, `[repositoryId+path]`, `[repositoryId+parentPath]`, `[repositoryId+kind]`, `documentId`. Саме поле `documentId` optional у TS.
+- `remoteFiles`: індекси `id`, `repositoryId`, `path`, `documentId`; `RemoteFileBaseline.documentId` наразі required, поля size немає.
+- `notes` та `binaryDocuments` мають repository/path/syncState індекси. `searchDocuments` індексує локально матеріалізований текст, не remote manifest.
+
+**Очікувані GitHub API запити за поточним кодом (source-derived, не live network capture)**
+| Сценарій | Поточні GitHub API запити |
+|---|---|
+| Нове підключення гілки | GET branch ref → GET commit → GET recursive tree → по одному GET blob на кожен файл послідовно |
+| Перше відкриття Markdown / PDF / Office | 0 blob GET під час open: усі bodies уже завантажені на connect; локальне читання IndexedDB |
+| Повторне відкриття того самого файла | 0 blob GET; читання локального запису/кешу |
+| Refresh | GET branch ref → GET commit → GET recursive tree → GET blob для кожного файла, навіть якщо SHA не змінився |
+| Keep local / Take remote conflict | GET metadata snapshot → GET blob для одного конфліктного файла в обох режимах |
+| Commit без локальних змін | 0 GitHub API запитів з commit flow: App завершує дію до `commitWorkingTree()` |
+
+Ця таблиця описує виклики, виведені з поточного source code. Реальні мережеві лічильники production і часові вимірювання ще не зібрані; для цього потрібен окремий тестовий GitHub repository та авторизований сценарій.
 
 ## 3. Порівняння з MD-Editor
 
@@ -144,14 +188,14 @@ Working Tree повинен об'єднувати remote manifest і local overl
 
 ### Етап 0. Зафіксувати контракти та baseline
 
-- [ ] Звірити актуальний `main` і повторно прочитати цей документ.
-- [ ] Побудувати карту всіх викликів `importGitHubRepository`, `downloadGitHubRepositoryFiles`, `getRepositorySnapshot`, `applyRemoteWorkspaceRefresh`, conflict resolver і commit preparation.
-- [ ] Визначити поточні таблиці/індекси Dexie, domain contracts і всі місця, де припускається, що remote file має локальний document.
-- [ ] Зафіксувати API GitHub запитів на сценаріях: підключення, відкриття одного Markdown, відкриття одного PDF/Office, повторне відкриття, refresh, commit без змін.
-- [ ] Додати/уточнити тести, які демонструють поточну поведінку full import та задають цільові інваріанти.
-- [ ] Не змінювати runtime поведінку на цьому етапі.
+- [x] Звірити актуальний `main` і повторно прочитати цей документ.
+- [x] Побудувати карту викликів підключення, snapshot/blob download, refresh, conflict resolver, Working Tree та commit preparation.
+- [x] Визначити Dexie stores/indexes, domain contracts і залежності від локального document.
+- [x] Зафіксувати очікувану послідовність GitHub API запитів для connect/open/reopen/refresh/conflict/empty commit; відокремити source-derived очікування від ще не виконаного live capture.
+- [x] Уточнити characterization test, який перевіряє, що поточний full downloader запитує blob body кожного файла в порядку дерева.
+- [x] Не змінювати runtime поведінку на цьому етапі.
 
-Критерій завершення: є перевірена карта залежностей і набір тестових інваріантів; жодна реалізація ще не переписана.
+Критерій завершення: карта залежностей і API сценаріїв задокументовані, а поточна поведінка full import зафіксована тестом. Runtime реалізація не змінювалася.
 
 ### Етап 1. Remote manifest і дерево без blob bodies
 
@@ -291,11 +335,13 @@ Working Tree повинен об'єднувати remote manifest і local overl
 |---|---|---|---|
 | 2026-12-13 | GitNotes `39221a97c283c5b62ab3785dbaeb46f401b3a79e` | Перевірено loader, client, remote inspection, local workspace storage та docs | Підтверджено повний послідовний blob download під час initial import; remote inspection уже працює за metadata/SHA |
 | 2026-12-13 | MD-Editor `main` | Перевірено `js/app.js`, `js/tabs-session.js`, `js/search-sync.js` та GitHub client | Дерево завантажується окремо; файл завантажується при відкритті; SearchSync додатково індексує searchable text у фоні з concurrency 4 |
+| 2026-12-13 | GitNotes `70b85f857bce9593fdb85bf2c647e87d36607a35` | Завершено Stage 0 source review; додано characterization assertion у `github-repository-loader.test.ts` | Підтверджені call graph, обов'язковий зв'язок remote baseline з documentId та очікувані API сценарії. Live network capture не виконувався. Runtime без змін |
 
 ### Поточний статус
 
 - Архітектурний напрямок remote-first: **затверджений**.
-- Діагностика поточної реалізації: **виконана на рівні source review**.
+- Етап 0 (контракти та baseline): **завершений**.
+- Етап 1 (remote manifest і дерево без blob bodies): **наступний, реалізація ще не почата**.
 - Реальні вимірювання production network / часів: **ще не виконані**.
-- Перехід коду на lazy loading: **не розпочатий**.
-- CI для переходу: **не запускався, змін runtime-коду немає**.
+- Перехід коду на lazy loading: **ще не реалізований**.
+- Characterization test Stage 0: **додано; очікує CI для нового commit**.
