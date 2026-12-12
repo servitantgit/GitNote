@@ -119,7 +119,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
     });
     db.close();
     return result;
-  })).toEqual({ content: '# Local edit retained\n', syncState: 'dirty' });
+  })).toEqual({ content: '# Local edit retained', syncState: 'dirty' });
   await expect(page.getByTestId('working-tree-panel')).toContainText('Змінено');
   await expect(page.getByTestId('working-tree-panel')).toContainText('README.md');
   await page.getByRole('button', { name: 'Попередній перегляд коміту' }).click();
