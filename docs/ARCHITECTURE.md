@@ -2,11 +2,12 @@
 
 ## Principles
 
-1. Local-first editing: typing and ordinary note operations update local state/storage only.
-2. Git operations are explicit and separate from local persistence.
-3. Repository context is carried with every document/change. Remote operations must not depend on a mutable global repository pointer.
-4. Modules communicate through small contracts; do not introduce plugin infrastructure without a concrete need.
-5. UI styles are scoped by module, with shared tokens in `src/shared/styles`.
+1. Local staging: typing and ordinary note operations update local state/storage only; this does not require mirroring every remote repository blob locally.
+2. GitHub repository access is remote-first: load repository metadata/tree first and fetch file bodies on demand. IndexedDB is a working cache and staging area, not a mandatory full clone.
+3. Git operations are explicit and separate from local persistence.
+4. Repository context is carried with every document/change. Remote operations must not depend on a mutable global repository pointer.
+5. Modules communicate through small contracts; do not introduce plugin infrastructure without a concrete need.
+6. UI styles are scoped by module, with shared tokens in `src/shared/styles`.
 
 ## Current implementation
 

@@ -9,7 +9,7 @@ This document records the repository's current implementation and approved direc
 
 ## Product
 
-GitNotes is a local-first, multi-format workspace inspired by OneNote Online, combined with Git version control and storage in user-owned GitHub repositories. It is not a Markdown-first editor, a collaborative Google Docs clone, an Obsidian graph or a code IDE. Markdown is one supported format among several.
+GitNotes is a remote-first, multi-format browser workspace over user-owned GitHub repositories, inspired by OneNote Online and combined with explicit Git version control. The target model loads repository metadata and the file tree first, fetches file contents on demand, and uses IndexedDB as a local working cache and staging area rather than a mandatory full repository mirror. The current implementation still performs a full initial snapshot import; the transition is planned in `docs/Remote-first-workspace.md`. It is not a Markdown-first editor, a collaborative Google Docs clone, an Obsidian graph or a code IDE. Markdown is one supported format among several.
 
 The workspace provides format-appropriate handling for Markdown, HTML, DOCX, XLSX, PPTX, PDF and images. Markdown, HTML and Office files are editable; PDF and images are read-only. Other regular files imported from GitHub are retained as binary Blobs and can be downloaded even when no viewer/editor exists. Local picker import, GitHub snapshot import, download and print behavior are specified in the format support matrix below. Cross-format conversion is not implemented.
 
@@ -24,7 +24,7 @@ Desktop/laptop is the primary work environment. Mobile is intended mainly for qu
 - Vitest for unit tests and Playwright/Chromium for browser tests.
 - DocumentSource separates editor/document operations from storage and remote transport.
 - WorkspaceFileSystem defines repository-scoped file and folder operations.
-- Local-first behavior: typing, autosave and file operations do not create GitHub commits.
+- Local staging behavior: typing, autosave and file operations do not create GitHub commits. Approved target direction: GitHub is canonical for remote repository content; the browser loads tree metadata first and fetches file bodies on demand. IndexedDB retains cached files, drafts and staged local changes, not necessarily every remote blob.
 - The local workspace and GitHub integration are implemented. GitHub OAuth handlers, REST/Git Data transport, repository/branch picker and branch-isolated snapshot import are present. Working Tree review, commit preview, explicit atomic Commit, read-only commit history, safe remote refresh and explicit conflict resolution are implemented. Commit publishes directly to the active branch; there is no separate Push action. Local changes are never published automatically.
 - Keep exactly three editor modes: Source, Live (side-by-side editable Source and rendered Preview with bidirectional synchronized scrolling), and Preview. There is no separate inline-formatting Live mode.
 - Per-tab CodeMirror state is retained so text, selection and undo history do not cross-contaminate documents.
@@ -114,6 +114,19 @@ Desktop/laptop is the primary work environment. Mobile is intended mainly for qu
 - Do not mark a commit verified unless all three latest CI jobs pass.
 
 ## Roadmap and status
+
+### Stage 6: remote-first GitHub workspace transition
+
+The approved target and diagnostic plan are maintained in `docs/Remote-first-workspace.md`. This is planned work, not an implemented capability. Current GitHub connection still downloads every regular blob into IndexedDB before the repository workspace is ready.
+
+- [ ] Separate the complete remote file manifest (path, SHA, mode, size, type) from locally materialized document content.
+- [ ] Render the repository tree from metadata without downloading file bodies.
+- [ ] Fetch a file by path/SHA only when it is opened; reuse the local cache when its SHA matches.
+- [ ] Keep local edits, drafts, attachments and staged file operations in IndexedDB without requiring a complete remote clone.
+- [ ] Rework Working Tree, remote refresh, conflict resolution and Commit to operate correctly when unchanged remote files have metadata but no local Blob/document body.
+- [ ] Define lazy-loading, cache eviction/persistence, offline behavior, large-file and Git LFS policies.
+- [ ] Add regression, real-GitHub integration and large-repository performance coverage before considering the transition complete.
+
 
 ### Stage 0: local workspace/editor foundation
 
