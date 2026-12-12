@@ -182,6 +182,49 @@ Manifest має дозволяти побудувати дерево, вияви
 
 Working Tree повинен об'єднувати remote manifest і local overlay. Для unchanged remote entry досить path/SHA/mode; Blob не потрібен.
 
+## 4. Сумісність із MD-Editor (обов'язкова вимога)
+
+GitNotes є наступним етапом MD-Editor для роботи з GitHub workspace. Сумісність означає читання наявних файлів без конвертації або переписування їхнього вмісту лише заради відкриття. MD-Editor залишається окремим продуктом; його код і deployment не змінюються.
+
+### 4.1 Встановлені формати та conventions MD-Editor
+
+Перевірені реалізації MD-Editor на `main`:
+- Markdown-файли з GFM: headings, emphasis, lists, blockquotes, tables, fenced code, task lists, inline links та images.
+- Зображення зберігаються як звичайні файли GitHub repository, а не як GitNotes `attachment:UUID`. Markdown може посилатися на них відносними шляхами від папки нотатки або root-relative шляхами, наприклад `../Images/photo.png`, `./photo.png`, `/Images/shared.png`. Пробіли та special characters можуть бути URL-encoded.
+- Image resolver MD-Editor підтримує зовнішні HTTP(S)/protocol-relative image URLs та окремі віртуальні GitHub Actions badge paths.
+- MD-Editor розпізнає звичайні Markdown links та wiki-link syntax `[[target]]`, `[[path/to/note]]`, `[[target|alias]]`; відносні `./` і `../` wiki targets мають відносну семантику, інші wiki targets трактуються від repository root або як basename для fuzzy match.
+- Backlinks MD-Editor враховують обидва типи внутрішніх note links, ігнорують images, external links, anchors та code examples.
+- Мова fenced code визначається language tag після відкривального fence; невідомі tags залишаються звичайним code block.
+- Бінарні файли відкриваються окремим read-only viewer, а не як UTF-8 текст.
+
+### 4.2 Фактичний стан GitNotes на baseline `526ad467d94de7e173b49ccf3a85742acee208bc`
+
+| Можливість | Стан GitNotes | Вимога сумісності |
+|---|---|---|
+| Базовий Markdown/GFM | Підтримується через Marked | Зберігати source без конвертації; перевірити fixtures MD-Editor |
+| Relative/root-relative images у VFS | Локальний resolver уже підтримує ці шляхи | У remote-first отримувати remote-only image Blob за manifest SHA тільки при потребі; не копіювати в note attachments |
+| `attachment:UUID` | Підтримується як власний формат GitNotes | Зберегти окремо; не переписувати шляхи MD-Editor на цей формат |
+| Wiki links `[[...]]` | Є autocomplete trigger, який вставляє звичайний Markdown link; це не parser/rendering support для збережених wiki links | Навчити Preview, navigation і backlinks читати фактичний wiki-link syntax MD-Editor |
+| Backlinks | Наявний індекс локальних Markdown links | Додати wiki-link targets з тією ж path-resolution семантикою, що в MD-Editor |
+| Fenced code languages | Частина language tags підсвічується; невідомі залишаються plain code | Зберігати будь-який language tag і не пошкоджувати code source; розширювати parser лише за перевіреним списком MD-Editor |
+| Бінарні assets / документи | Форматні viewers залежать від локального Blob | Lazy-load відповідний Blob за remote manifest SHA при відкритті/preview |
+| GitHub Actions badge path | Спеціальна віртуальна обробка MD-Editor; еквівалент не підтверджений у GitNotes | Додати compatibility test і визначити безпечне відображення, не трактувати badge path як звичайний відсутній blob |
+
+Важлива різниця: GitNotes `[[` completion зараз є лише зручністю введення і вставляє стандартний Markdown link. Це не означає, що він уже читає збережені `[[wiki links]]` із MD-Editor.
+
+### 4.3 Обов'язкові acceptance criteria
+
+- Відкрити існуючий MD-Editor repository у GitNotes без повного blob download.
+- Відкрити Markdown note і відобразити relative/root-relative images, які ще не матеріалізовані локально; запитувати тільки потрібні image blobs і кешувати їх за SHA.
+- Зберегти original Markdown bytes/text, wiki syntax, aliases, URL-encoded paths і case-sensitive path semantics під час простого відкриття/перегляду.
+- Wiki links мають відкривати правильну note за path/basename rules MD-Editor; backlinks мають знаходити посилання з обох синтаксисів.
+- Code examples у fenced/inline code не повинні ставати links або images.
+- Перевірити note з декількома image references, однаковими назвами в різних папках, пробілами/дужками в назвах і root-relative assets.
+- Звичайні зовнішні links/images не повинні перетворюватися на локальні шляхи; зберегти GitNotes поточну політику безпечного зовнішнього image rendering.
+- Перевірити вкладення MD-Editor як звичайні repository files окремо від GitNotes note-owned `attachment:UUID`.
+- Не робити автоматичної конвертації або переписування source при імпорті, відкритті чи lazy materialization. Rewrite дозволений тільки як наслідок явної rename/move операції та має бути протестований.
+- Додати реальні fixture-файли/сценарії, що відтворюють conventions MD-Editor; тести мають перевіряти не тільки parser output, а й відкриття з remote-only manifest/cache.
+
 ## 5. План переходу
 
 Етапи виконувати послідовно, невеликими перевірюваними змінами. Не починати масовий рефакторинг. Після кожного етапу оновлювати цей документ, `docs/PROJECT_DOCS.md` та за потреби `docs/ARCHITECTURE.md`.
@@ -215,6 +258,7 @@ Working Tree повинен об'єднувати remote manifest і local overl
 - [ ] Захистити від race: файл/гілка може змінитися під час завантаження; відповідь має бути прив'язана до snapshot/branch і перевірена перед застосуванням.
 - [ ] Показувати loading/error/large-file стани для одного файла, не блокуючи дерево та інші вкладки.
 - [ ] Зберегти форматний dispatch Markdown/Office/HTML/PDF/image та відкриття невідомих файлів як download/fallback.
+- [ ] Виконати MD-Editor interoperability acceptance criteria з розділу 4: existing Markdown, wiki links, repository images, aliases, binary assets і source preservation.
 - [ ] Відновлення відкритих вкладок має lazy-load тільки вміст документів, потрібних цим вкладкам.
 
 Критерій завершення: відкриття репозиторію не завантажує blob-и; відкриття файла завантажує тільки його; повторне відкриття з незміненим SHA не робить зайвого blob-запиту.
@@ -283,6 +327,7 @@ Working Tree повинен об'єднувати remote manifest і local overl
 - [ ] Unit tests: manifest diff, missing local body, stale cache SHA, local overlay, rename/move/delete, commit plan.
 - [ ] IndexedDB integration: lazy materialization, restart, cache reuse, quota/error, migration з уже імпортованого full snapshot.
 - [ ] Playwright з GitHub API fixtures: tree-only connect, one-file fetch, repeated open cache hit, multi-format open, branch switch, refresh, conflict resolution, commit sparse cache.
+- [ ] Playwright interoperability fixtures, створені за conventions MD-Editor: relative/root images з remote-only cache, `[[target]]` / `[[target|alias]]`, backlinks, code examples, URL-encoded asset paths, note-owned GitNotes attachments vs repository assets.
 - [ ] Real GitHub integration на окремому тестовому репозиторії: connect, tree, open, edit, commit, external remote change, refresh, conflict, resolution.
 - [ ] Performance fixture з великою кількістю шляхів і сумарним розміром blobs у гігабайтах (без реального завантаження всіх blobs).
 - [ ] Переконатися, що перший екран залежить від розміру metadata tree, а не від сумарного розміру всіх файлів.
@@ -303,6 +348,7 @@ Working Tree повинен об'єднувати remote manifest і local overl
 - IndexedDB database name `gitnote-local` зберігається; migrations тільки additive та з тестами.
 - Note-owned attachments залишаються прив'язаними до нотатки; видалення/eviction не повинно залишати сироти або видаляти attachment-и dirty note.
 - Format-specific viewers/editors не повинні знати деталі GitHub transport.
+- GitNotes повинен відкривати Markdown-файли та repository assets, створені MD-Editor, без source conversion; wiki links і backlinks повинні зберігати їхню семантику.
 - MD-Editor залишається окремим продуктом і не змінюється.
 
 ## 7. Відомі ризики та рішення, які ще потрібно уточнити кодом/тестами
@@ -323,6 +369,7 @@ Working Tree повинен об'єднувати remote manifest і local overl
 - Підключення репозиторію не викликає Git Blob endpoint для кожного файла.
 - Дерево відображається до завантаження вмісту.
 - Відкриття файла завантажує лише потрібний Blob.
+- Markdown notes та assets, створені MD-Editor, коректно читаються, включно з wiki links/backlinks і віддаленими image references.
 - Повторне відкриття з тим самим SHA використовує кеш.
 - Working Tree, refresh і commit працюють, навіть якщо більшість remote blobs відсутні в IndexedDB.
 - Зміни користувача захищені від перезапису.
@@ -336,10 +383,12 @@ Working Tree повинен об'єднувати remote manifest і local overl
 | 2026-12-13 | GitNotes `39221a97c283c5b62ab3785dbaeb46f401b3a79e` | Перевірено loader, client, remote inspection, local workspace storage та docs | Підтверджено повний послідовний blob download під час initial import; remote inspection уже працює за metadata/SHA |
 | 2026-12-13 | MD-Editor `main` | Перевірено `js/app.js`, `js/tabs-session.js`, `js/search-sync.js` та GitHub client | Дерево завантажується окремо; файл завантажується при відкритті; SearchSync додатково індексує searchable text у фоні з concurrency 4 |
 | 2026-12-13 | GitNotes `70b85f857bce9593fdb85bf2c647e87d36607a35` | Завершено Stage 0 source review; додано characterization assertion у `github-repository-loader.test.ts` | Підтверджені call graph, обов'язковий зв'язок remote baseline з documentId та очікувані API сценарії. Live network capture не виконувався. Runtime без змін |
+| 2026-12-13 | MD-Editor + GitNotes `526ad467d94de7e173b49ccf3a85742acee208bc` | Додано interoperability contract | Зафіксовано підтримку repository images, wiki-link syntax/backlinks, source preservation, code fences та різницю між repository assets і GitNotes note-owned attachments. Runtime змін немає |
 
 ### Поточний статус
 
 - Архітектурний напрямок remote-first: **затверджений**.
+- Сумісність з MD-Editor: **обов'язкова acceptance вимога для етапів 2 і 8; gaps задокументовані**.
 - Етап 0 (контракти та baseline): **завершений**.
 - Етап 1 (remote manifest і дерево без blob bodies): **наступний, реалізація ще не почата**.
 - Реальні вимірювання production network / часів: **ще не виконані**.
