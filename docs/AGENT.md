@@ -23,8 +23,8 @@ These instructions are mandatory for every task in this repository.
 
 ## 3. Product decisions that must be preserved
 
-- GitNotes is a separate product from MD-Editor. Its direction is a local-first workspace for notes and documents with Git version control and user-owned GitHub repositories.
-- The intended product is a multi-format personal workspace: OneNote Online + Git, with support for notes, Office documents, PDF, HTML and other file types. It is not a Markdown-first editor, a Google Docs collaboration clone or an Obsidian knowledge-graph clone. Markdown is one supported document format, not the product's organizing principle.
+- GitNotes is a separate product from MD-Editor. Its direction is a remote-first browser workspace over user-owned GitHub repositories: load repository metadata/tree first, fetch file content on demand, and retain a local working cache plus staged edits. IndexedDB is not a mandatory full clone of every remote repository.
+- The intended product is a multi-format personal workspace: OneNote Online + Git, with support for notes, Office documents, PDF, HTML and other file types. It is not a Markdown-first editor, a Google Docs collaboration clone or an Obsidian knowledge-graph clone. Markdown is one supported document format, not the product's organizing principle. The approved repository access model is remote-first with lazy file-content loading; see `docs/Remote-first-workspace.md` for the diagnostic, migration plan and current status.
 - The workspace must provide format-appropriate viewers and editors rather than forcing every file through the Markdown editor. Office, PDF, HTML and other formats are part of the product direction; exact per-format editing, conversion and export capabilities must be specified separately and must not be implied before implementation.
 - Desktop/laptop is the primary work environment; mobile is mainly for quick notes and viewing.
 - CodeMirror 6 is the selected engine for the Markdown source editor, not a universal editor for every format. Do not reintroduce CodeMirror 5 APIs or unpinned CDN dependencies.
