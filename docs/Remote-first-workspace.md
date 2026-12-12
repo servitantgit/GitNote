@@ -225,6 +225,19 @@ GitNotes є наступним етапом MD-Editor для роботи з Git
 - Не робити автоматичної конвертації або переписування source при імпорті, відкритті чи lazy materialization. Rewrite дозволений тільки як наслідок явної rename/move операції та має бути протестований.
 - Додати реальні fixture-файли/сценарії, що відтворюють conventions MD-Editor; тести мають перевіряти не тільки parser output, а й відкриття з remote-only manifest/cache.
 
+### 4.4 Межа між legacy reader і native writer
+
+Сумісність із MD-Editor є **односторонньою**. GitNotes має читати підтримувані старі документи та assets, але не повинен відтворювати правила створення/запису MD-Editor.
+
+- Реалізувати окремий MD-Editor legacy reader/parser/adapter, який визначає та обробляє старі conventions, wiki links, aliases, backlinks і шляхи repository assets.
+- Native GitNotes writer може створювати нові документи за власними правилами, включно з власними metadata/format conventions. MD-Editor не зобов'язаний читати такі файли.
+- Не дублювати весь редактор: спільний Markdown rendering/parser можна використовувати там, де семантика збігається; legacy-specific parsing та asset resolution ізолювати.
+- Визначати legacy поведінку за вмістом/ознаками документа й repository context, не лише за розширенням `.md`.
+- При відкритті legacy файла не переписувати source. При редагуванні та збереженні не втрачати невідомі legacy-конструкції: якщо round-trip без втрат не забезпечується, зберігати оригінальний source або явно блокувати/попереджати про небезпечне перетворення.
+- Assets MD-Editor залишаються звичайними файлами repository; не перетворювати їх автоматично на GitNotes note-owned attachments.
+- Нові GitNotes файли не повинні отримувати legacy syntax/conventions лише заради зворотної сумісності.
+
+Отже, acceptance перевірки мають охоплювати legacy read/open/edit safety та native creation окремо. Перевіряти сумісність запису GitNotes → MD-Editor не потрібно.
 ## 5. План переходу
 
 Етапи виконувати послідовно, невеликими перевірюваними змінами. Не починати масовий рефакторинг. Після кожного етапу оновлювати цей документ, `docs/PROJECT_DOCS.md` та за потреби `docs/ARCHITECTURE.md`.
@@ -258,7 +271,7 @@ GitNotes є наступним етапом MD-Editor для роботи з Git
 - [ ] Захистити від race: файл/гілка може змінитися під час завантаження; відповідь має бути прив'язана до snapshot/branch і перевірена перед застосуванням.
 - [ ] Показувати loading/error/large-file стани для одного файла, не блокуючи дерево та інші вкладки.
 - [ ] Зберегти форматний dispatch Markdown/Office/HTML/PDF/image та відкриття невідомих файлів як download/fallback.
-- [ ] Виконати MD-Editor interoperability acceptance criteria з розділу 4: existing Markdown, wiki links, repository images, aliases, binary assets і source preservation.
+- [ ] Реалізувати окремий MD-Editor legacy reader/adapter за розділами 4.1–4.4; не переносити legacy write conventions у native GitNotes writer.
 - [ ] Відновлення відкритих вкладок має lazy-load тільки вміст документів, потрібних цим вкладкам.
 
 Критерій завершення: відкриття репозиторію не завантажує blob-и; відкриття файла завантажує тільки його; повторне відкриття з незміненим SHA не робить зайвого blob-запиту.
