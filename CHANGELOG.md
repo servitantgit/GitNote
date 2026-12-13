@@ -6,7 +6,7 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
-- Fix the remote-refresh Chromium scenario to explicitly resolve the local-versus-GitHub choice when initial document validation completes after editing begins; retain the local draft and continue verifying subsequent file opens and refresh conflict handling.
+- Fix remote-refresh Chromium test sequencing by awaiting the initial GitHub branch-validation request before editing README, then verifying no version-choice modal is pending before opening the next file.
 - When GitHub marks a recursive repository tree as truncated, traverse directory trees non-recursively to build a complete metadata snapshot without fetching blob contents; reject a truncated individual directory rather than accepting an incomplete tree. Covered by GitHub client regression tests.
 
 - Revalidate GitHub-backed documents when tabs are restored or files are reopened; fetch changed blobs on demand and ask before choosing between a pre-existing local draft and the remote version. Do not interrupt edits made after the current open request began when the remote baseline has not changed.
