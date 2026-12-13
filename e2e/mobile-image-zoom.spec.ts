@@ -153,7 +153,7 @@ test('keeps Markdown images rendered during mobile page zoom, pan and reset in L
     await cdp.send('Input.synthesizeScrollGesture', {
       ...gesturePoint,
       xDistance: 0,
-      yDistance: -120,
+      yDistance: 120,
       speed: 800,
       gestureSourceType: 'touch',
     });
