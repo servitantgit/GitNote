@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 async function createNoteFromMenu(page: import('@playwright/test').Page) {
-  const tabs = page.getByRole('tab');
+  const tabs = page.locator('.document-tabs [role="tab"]');
   const previousTabCount = await tabs.count();
   const trigger = page.locator('.create-menu > button[aria-label="Створити"]');
   await trigger.click();
@@ -36,6 +36,7 @@ test('keeps Markdown images rendered during mobile pinch, pan and reset in Live 
   }));
 
   await page.goto('/app');
+  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
   await createNoteFromMenu(page);
   await page.getByLabel('Назва нотатки').fill('Mobile image zoom');
   const content = [

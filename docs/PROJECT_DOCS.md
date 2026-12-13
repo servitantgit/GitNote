@@ -355,3 +355,10 @@ The remote-first flow uses a typed metadata-only contract in `src/core/domain/re
 - Playwright Chromium now emulates a 390×844 mobile viewport with two-touch input and exercises both Live and Preview. The scenario pinches an image, pans the zoomed viewport, restores the original scale, and verifies that the image remains connected, decoded and laid out throughout.
 - The test attaches screenshots at the zoomed and reset states and verifies that the Markdown source persisted in IndexedDB is unchanged.
 - This is automated Chromium mobile emulation, not a physical-device test. A real handset check remains separate acceptance evidence.
+
+
+### CI diagnostic: mobile image zoom test initialization
+
+- CI run 49077224614 on `ee44cbcdc305fe9f9e0bacca2041aa367f44efa5`: Unit tests and Production build passed; Chromium reported 91 passed and 1 failed.
+- The mobile image scenario captured the tab count before the application finished initializing. The unscoped `getByRole('tab')` also matched navigation tabs, so the helper expected one tab while the initialized workspace exposed five. Failure occurred during note creation, before image loading or any pinch/pan/reset gesture. This is a test setup race and selector-scope defect, not evidence of an image-rendering regression.
+- Correction: wait for the workspace note-title control before creating the test note and scope the count to `.document-tabs [role="tab"]`. Keep all pinch, pan, reset, image-integrity and source-preservation assertions unchanged.
