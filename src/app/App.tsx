@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EditorState } from '@codemirror/state';
 import type { DocumentScrollPosition } from '../modules/editor/navigation/scroll-position';
-import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, Trash2, X, LockKeyhole, FilePlus2, Plus, Github, Copy, RotateCcw, Save, Files, History, LogOut } from 'lucide-react';
+import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, PanelLeftOpen, Trash2, X, LockKeyhole, FilePlus2, Plus, Github, Copy, RotateCcw, Save, Files, History, LogOut } from 'lucide-react';
 import { WorkspaceCreateMenu } from '../modules/workspace/WorkspaceCreateMenu';
 import { createOfficeDocumentBlob, type OfficeDocumentKind } from '../modules/documents/create-office-document';
 import { EditorWorkspace } from '../modules/editor/EditorWorkspace';
@@ -142,6 +142,10 @@ export function App() {
   const githubPickerAutoOpenHandledRef = useRef(false);
   const activeTabElementRef = useRef<HTMLDivElement | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    const stored = Number(window.localStorage.getItem('gitnotes-sidebar-width'));
+    return Number.isFinite(stored) && stored >= 220 && stored <= 420 ? stored : 260;
+  });
   const [sidebarView, setSidebarView] = useState<'files' | 'git' | 'history'>('files');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchNavigation, setSearchNavigation] = useState<{ id: number; documentId: string; ranges: SearchMatchRange[] } | null>(null);
@@ -173,6 +177,10 @@ export function App() {
     if (value.defaultMode !== preferences.defaultMode) setMode(value.defaultMode);
     void settingsStore.save(value).catch(error => setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти налаштування.'));
   }, [preferences, sidebarOpen]);
+
+  useEffect(() => {
+    window.localStorage.setItem('gitnotes-sidebar-width', String(sidebarWidth));
+  }, [sidebarWidth]);
 
   const toggleSidebar = () => {
     const next = !sidebarOpen;
@@ -1824,7 +1832,7 @@ export function App() {
   return (
     <main className={"app-shell" + (preferences.density === "compact" ? " density-compact" : "")}>
       <header className="topbar">
-        <button className="icon-button mobile-toggle" aria-label="Перемкнути навігацію" onClick={toggleSidebar}><PanelLeftClose size={18} /></button>
+        <button className="icon-button mobile-toggle" aria-label="Перемкнути навігацію" title={sidebarOpen ? 'Згорнути бічну панель' : 'Розгорнути бічну панель'} onClick={toggleSidebar}>{sidebarOpen ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}</button>
         <div className="brand-mark">G</div><strong className="brand-name">GitNotes</strong>
         <label className="repo-indicator"><GitBranch size={15} /><select aria-label="Активний репозиторій" value={activeRepositoryId} onChange={event => {
           const repositoryId = event.target.value;
