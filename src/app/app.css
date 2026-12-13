@@ -616,3 +616,24 @@ html[data-theme="black"] .html-document-viewer .de-root {
     gap: 1px;
   }
 }
+
+
+/* Document-in-focus navigation: file tree, Git operations and history are separate contexts. */
+.sidebar { width: 236px; }
+.sidebar-context-tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:3px; flex:none; margin:0 0 14px; padding:3px; border:1px solid var(--border); border-radius:9px; background:var(--surface); }
+.sidebar-context-tabs button { display:flex; min-width:0; min-height:34px; align-items:center; justify-content:center; gap:6px; padding:5px 4px; border:0; border-radius:6px; background:transparent; color:var(--muted); font:inherit; font-size:11px; font-weight:600; cursor:pointer; }
+.sidebar-context-tabs button:hover { color:var(--text); background:var(--hover); }
+.sidebar-context-tabs button.active,.sidebar-context-tabs button[aria-selected="true"] { color:var(--accent); background:var(--accent-soft); }
+.sidebar-context-tabs button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.sidebar-context-count { min-width:17px; padding:1px 4px; border-radius:999px; background:var(--panel); color:var(--accent); font-size:9px; text-align:center; font-variant-numeric:tabular-nums; }
+.sidebar-context-panel { display:flex; flex:1; min-height:0; overflow:hidden; }
+.sidebar-context-panel .working-tree-panel { display:flex; flex:1; flex-direction:column; min-height:0; max-height:none; margin:0; padding:4px 2px 8px; border-top:0; overflow:auto; }
+.sidebar-context-panel .working-tree-heading { align-items:flex-start; flex-wrap:wrap; }
+.sidebar-context-panel .working-tree-actions { flex-wrap:wrap; }
+.sidebar-context-panel .working-tree-message { font-size:12px; }
+.sidebar-context-panel .working-tree-item { font-size:11px; }
+.sidebar-context-panel .working-tree-list { gap:8px; }
+.sidebar-context-panel .remote-changes { padding-bottom:12px; }
+@media (max-width:700px) { .sidebar { width:min(292px,88vw); } .sidebar-context-tabs { margin-bottom:12px; } }
+
+.sidebar-context-tabs.single-context { grid-template-columns: 1fr; }

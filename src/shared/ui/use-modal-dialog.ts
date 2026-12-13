@@ -10,10 +10,11 @@ const FOCUSABLE_SELECTOR = [
 ].join(',');
 
 /** Keeps keyboard focus inside a modal and restores it to the opener on close. */
-export function useModalDialog<T extends HTMLElement>() {
+export function useModalDialog<T extends HTMLElement>(enabled = true) {
   const dialogRef = useRef<T>(null);
 
   useEffect(() => {
+    if (!enabled) return;
     const dialog = dialogRef.current;
     if (!dialog) return;
 
@@ -55,7 +56,7 @@ export function useModalDialog<T extends HTMLElement>() {
       document.removeEventListener('keydown', keepFocusInside);
       if (previousFocus?.isConnected) previousFocus.focus();
     };
-  }, []);
+  }, [enabled]);
 
   return dialogRef;
 }

@@ -6,6 +6,8 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
+- Refocus the workspace around the active document: compact the sidebar and separate Files, Git Working Tree and read-only commit History into distinct navigation contexts. Keep Save/Discard with the active document and batch Commit in Git.
+
 - Add the master product roadmap in `docs/ROADMAP.md`, including the recovered decision chronology, implementation priorities and unresolved product questions.
 
 - Document the approved cloud-workspace boundary: cloud repository content is persistent, browser storage is temporary working cache, and logout must explicitly handle unsaved work then clear GitNotes-controlled account data without changing cloud repositories.

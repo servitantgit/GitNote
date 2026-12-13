@@ -9,12 +9,13 @@ interface Props {
   branch: string;
   token: string;
   onClose: () => void;
+  inline?: boolean;
 }
 
 const PAGE_SIZE = 30;
 
-export function CommitHistoryDialog({ owner, repository, branch, token, onClose }: Props) {
-  const dialogRef = useModalDialog<HTMLElement>();
+export function CommitHistoryDialog({ owner, repository, branch, token, onClose, inline = false }: Props) {
+  const dialogRef = useModalDialog<HTMLElement>(!inline);
   const client = useMemo(() => token ? new GitHubClient(token, owner, repository) : null, [token, owner, repository]);
   const [commits, setCommits] = useState<GitHubCommitSummary[]>([]);
   const [page, setPage] = useState(1);
@@ -70,41 +71,38 @@ export function CommitHistoryDialog({ owner, repository, branch, token, onClose 
     if (event.key === 'Escape') onClose();
   };
 
-  return (
-    <div className="commit-history-backdrop" onMouseDown={closeOnBackdrop} onKeyDown={handleKeyDown}>
-      <section ref={dialogRef} className="commit-history-dialog" role="dialog" aria-modal="true"
-        aria-labelledby="commit-history-title" tabIndex={-1}>
-        <header className="commit-history-header">
-          <div>
-            <strong id="commit-history-title">Історія комітів</strong>
-            <span>{owner}/{repository} · {branch}</span>
-          </div>
-          <button type="button" className="icon-button" aria-label="Закрити історію комітів" onClick={onClose}><X size={18} /></button>
-        </header>
-        <div className="commit-history-content">
-          <p className="commit-history-notice">Історія доступна лише для перегляду. Відкриття коміту не змінює локальні файли або GitHub.</p>
-          {loading ? <p role="status">Завантаження історії…</p>
-            : commits.length === 0 && !error ? <p className="commit-history-muted">У цій гілці ще немає комітів.</p>
-              : <ol className="commit-history-list">
-                {commits.map(commit => (
-                  <li key={commit.sha}>
-                    <GitCommit size={15} aria-hidden="true" />
-                    <div className="commit-history-entry">
-                      <strong>{commit.message.split('\n')[0]}</strong>
-                      <span>{commit.authorName}{commit.authoredAt ? ` · ${new Date(commit.authoredAt).toLocaleString('uk-UA')}` : ''}</span>
-                      <code>{commit.sha.slice(0, 7)}</code>
-                    </div>
-                    {commit.htmlUrl && <a href={commit.htmlUrl} target="_blank" rel="noreferrer" aria-label={`Відкрити коміт ${commit.sha.slice(0, 7)} на GitHub`}><ExternalLink size={14} /></a>}
-                  </li>
-                ))}
-              </ol>}
-          {error && <p className="commit-history-error" role="alert">{error}</p>}
-          {hasMore && <button type="button" className="commit-history-more" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? 'Завантаження…' : 'Завантажити ще'}</button>}
-        </div>
-        <footer className="commit-history-footer">
-          <button type="button" onClick={onClose}>Закрити</button>
-        </footer>
-      </section>
-    </div>
+  const surface = (
+    <section ref={dialogRef} className={`commit-history-dialog${inline ? ' commit-history-inline-surface' : ''}`}
+      role={inline ? 'region' : 'dialog'} aria-modal={inline ? undefined : true}
+      aria-labelledby="commit-history-title" tabIndex={-1}>
+      <header className="commit-history-header">
+        <div><strong id="commit-history-title">Історія комітів</strong><span>{owner}/{repository} · {branch}</span></div>
+        {!inline && <button type="button" className="icon-button" aria-label="Закрити історію комітів" onClick={onClose}><X size={18} /></button>}
+      </header>
+      <div className="commit-history-content">
+        <p className="commit-history-notice">Історія доступна лише для перегляду. Відкриття коміту не змінює локальні файли або GitHub.</p>
+        {loading ? <p role="status">Завантаження історії…</p>
+          : commits.length === 0 && !error ? <p className="commit-history-muted">У цій гілці ще немає комітів.</p>
+            : <ol className="commit-history-list">
+              {commits.map(commit => (
+                <li key={commit.sha}>
+                  <GitCommit size={15} aria-hidden="true" />
+                  <div className="commit-history-entry">
+                    <strong>{commit.message.split('\n')[0]}</strong>
+                    <span>{commit.authorName}{commit.authoredAt ? ` · ${new Date(commit.authoredAt).toLocaleString('uk-UA')}` : ''}</span>
+                    <code>{commit.sha.slice(0, 7)}</code>
+                  </div>
+                  {commit.htmlUrl && <a href={commit.htmlUrl} target="_blank" rel="noreferrer" aria-label={`Відкрити коміт ${commit.sha.slice(0, 7)} на GitHub`}><ExternalLink size={14} /></a>}
+                </li>
+              ))}
+            </ol>}
+        {error && <p className="commit-history-error" role="alert">{error}</p>}
+        {hasMore && <button type="button" className="commit-history-more" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? 'Завантаження…' : 'Завантажити ще'}</button>}
+      </div>
+      {!inline && <footer className="commit-history-footer"><button type="button" onClick={onClose}>Закрити</button></footer>}
+    </section>
   );
+  return inline
+    ? <div className="commit-history-inline">{surface}</div>
+    : <div className="commit-history-backdrop" onMouseDown={closeOnBackdrop} onKeyDown={handleKeyDown}>{surface}</div>;
 }

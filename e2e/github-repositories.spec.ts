@@ -165,3 +165,65 @@ test('keeps each connected branch in an independent local workspace', async ({ p
   await expect(page.getByRole('button', { name: 'develop.md', exact: true })).toBeVisible();
   expect(writes).toEqual([]);
 });
+
+
+test('Git and commit history open as separate sidebar contexts', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-token'));
+  await page.route('https://api.github.com/**', async route => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS',
+        'access-control-allow-headers': 'authorization, x-github-api-version, accept, content-type',
+      }});
+      return;
+    }
+    const url = new URL(route.request().url());
+    const fulfillJson = (json: unknown, status = 200) => route.fulfill({ status, json, headers: { 'access-control-allow-origin': '*' } });
+    if (url.pathname === '/user/repos') {
+      await fulfillJson([{ id: 42, name: 'notes', full_name: 'owner/notes', private: true, description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' } }]);
+    } else if (url.pathname === '/repos/owner/notes/branches') {
+      await fulfillJson([{ name: 'main', commit: { sha: 'head-sha' } }]);
+    } else if (url.pathname === '/repos/owner/notes/git/ref/heads/main') {
+      await fulfillJson({ object: { sha: 'head-sha' } });
+    } else if (url.pathname === '/repos/owner/notes/git/commits/head-sha') {
+      await fulfillJson({ tree: { sha: 'tree-sha' } });
+    } else if (url.pathname === '/repos/owner/notes/git/trees/tree-sha') {
+      await fulfillJson({ tree: [] });
+    } else if (url.pathname === '/repos/owner/notes/commits') {
+      await fulfillJson([{
+        sha: '1234567890abcdef',
+        html_url: 'https://github.com/owner/notes/commit/1234567890abcdef',
+        commit: { message: 'Initial workspace commit', author: { name: 'Test Author', date: '2026-12-13T10:00:00Z' } },
+      }]);
+    } else {
+      await fulfillJson({ message: 'Unexpected test endpoint: ' + url.pathname }, 404);
+    }
+  });
+
+  await page.goto('/app');
+  await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
+  await page.getByRole('button', { name: 'Підключити' }).click();
+  await expect(page.getByLabel('Активний репозиторій')).toHaveValue('github:owner/notes#main');
+
+  const files = page.getByRole('tab', { name: 'Файли' });
+  const git = page.getByRole('tab', { name: 'Git' });
+  const history = page.getByRole('tab', { name: 'Історія' });
+  await expect(files).toHaveAttribute('aria-selected', 'true');
+  await git.click();
+  await expect(git).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('working-tree-panel')).toBeVisible();
+  await expect(page.locator('.workspace-file-tree')).toHaveCount(0);
+
+  await history.click();
+  await expect(history).toHaveAttribute('aria-selected', 'true');
+  const historyPanel = page.getByRole('region', { name: 'Історія комітів' });
+  await expect(historyPanel).toBeVisible();
+  await expect(historyPanel).toContainText('Initial workspace commit');
+  await expect(page.getByTestId('working-tree-panel')).toHaveCount(0);
+
+  await files.click();
+  await expect(files).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.workspace-file-tree')).toBeVisible();
+  await expect(historyPanel).toHaveCount(0);
+});

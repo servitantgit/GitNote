@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EditorState } from '@codemirror/state';
 import type { DocumentScrollPosition } from '../modules/editor/navigation/scroll-position';
-import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, Trash2, Check, AlertCircle, LoaderCircle, X, LockKeyhole, FilePlus2, Plus, Github, Copy, RotateCcw, Save } from 'lucide-react';
+import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, Trash2, Check, AlertCircle, LoaderCircle, X, LockKeyhole, FilePlus2, Plus, Github, Copy, RotateCcw, Save, Files, History } from 'lucide-react';
 import { WorkspaceCreateMenu } from '../modules/workspace/WorkspaceCreateMenu';
 import { createOfficeDocumentBlob, type OfficeDocumentKind } from '../modules/documents/create-office-document';
 import { EditorWorkspace } from '../modules/editor/EditorWorkspace';
@@ -117,7 +117,6 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [githubConnectionOpen, setGithubConnectionOpen] = useState(false);
-  const [commitHistoryOpen, setCommitHistoryOpen] = useState(false);
   const [workspaceDialog, setWorkspaceDialog] = useState<WorkspaceActionDialogRequest | null>(null);
   const [attachmentsNoteId, setAttachmentsNoteId] = useState<string | null>(null);
   const [notes, setNotes] = useState<DocumentRecord[]>([]);
@@ -140,6 +139,7 @@ export function App() {
   const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
   const activeTabElementRef = useRef<HTMLDivElement | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarView, setSidebarView] = useState<'files' | 'git' | 'history'>('files');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchNavigation, setSearchNavigation] = useState<{ id: number; documentId: string; ranges: SearchMatchRange[] } | null>(null);
   const searchNavigationSequenceRef = useRef(0);
@@ -1723,6 +1723,7 @@ export function App() {
               const manager = managerRef.current;
               if (!manager) return;
               manager.activateRepository(repositoryId);
+              setSidebarView('files');
               setSelectedFolderPath('');
               await refreshFileNodes(repositoryId);
               persistWorkspace(manager);
@@ -1743,35 +1744,53 @@ export function App() {
       <div className="workspace">
         {sidebarOpen && <button type="button" className="sidebar-backdrop" aria-label="Закрити навігацію" onClick={toggleSidebar} />}
         {sidebarOpen && <aside className="sidebar">
-          <div className="sidebar-heading workspace-tree-heading">
-            <span>РОБОЧИЙ ПРОСТІР</span>
-            <div className="sidebar-tree-actions">
-              <WorkspaceCreateMenu onCreateNote={() => void createNote()} onCreateOffice={kind => void createOfficeDocument(kind)} disabled={saveState === 'loading'} />
-              <button className="icon-button" aria-label="Створити папку" title="Створити вкладену папку" onClick={() => void createFolder()} disabled={saveState === 'loading'}><FolderPlus size={16} /></button>
-              <button className="icon-button" aria-label="Імпортувати документ" title="Імпортувати файл в обрану папку" onClick={() => fileInputRef.current?.click()} disabled={saveState === 'loading'}><Upload size={16} /></button>
+          <nav className={`sidebar-context-tabs${isRemoteRepository ? "" : " single-context"}`} role="tablist" aria-label="Робочі контексти">
+            <button type="button" role="tab" aria-selected={sidebarView === 'files'} className={sidebarView === 'files' ? 'active' : ''} onClick={() => setSidebarView('files')}>
+              <Files size={15} /><span>Файли</span>
+            </button>
+            {isRemoteRepository && <>
+              <button type="button" role="tab" aria-selected={sidebarView === 'git'} className={sidebarView === 'git' ? 'active' : ''} onClick={() => setSidebarView('git')}>
+                <GitBranch size={15} /><span>Git</span>{workingTreeChanges.length > 0 && <span className="sidebar-context-count">{workingTreeChanges.length}</span>}
+              </button>
+              <button type="button" role="tab" aria-selected={sidebarView === 'history'} className={sidebarView === 'history' ? 'active' : ''} onClick={() => setSidebarView('history')}>
+                <History size={15} /><span>Історія</span>
+              </button>
+            </>}
+          </nav>
+          {sidebarView === 'files' && <>
+            <div className="sidebar-heading workspace-tree-heading">
+              <span>ФАЙЛИ</span>
+              <div className="sidebar-tree-actions">
+                <WorkspaceCreateMenu onCreateNote={() => void createNote()} onCreateOffice={kind => void createOfficeDocument(kind)} disabled={saveState === 'loading'} />
+                <button className="icon-button" aria-label="Створити папку" title="Створити вкладену папку" onClick={() => void createFolder()} disabled={saveState === 'loading'}><FolderPlus size={16} /></button>
+                <button className="icon-button" aria-label="Імпортувати документ" title="Імпортувати файл в обрану папку" onClick={() => fileInputRef.current?.click()} disabled={saveState === 'loading'}><Upload size={16} /></button>
+              </div>
             </div>
-          </div>
-          <input ref={fileInputRef} className="workspace-file-input" type="file" accept={IMPORT_ACCEPT} aria-label="Файл для імпорту"
-            onChange={event => {
-              const file = event.target.files?.[0];
-              event.target.value = '';
-              if (file) void importBinaryDocument(file);
-            }}
-          />
-          <WorkspaceFileTree
-            nodes={fileNodes}
-            selectedPath={selectedFolderPath}
-            activeDocumentId={activeTab ? workspaceTabDocumentId(activeTab) : null}
-            onSelectFolder={setSelectedFolderPath}
-            onOpenFile={openFileNode}
-            onRename={node => void renameTreeNode(node)}
-            onMove={(node, target) => void moveTreeNode(node, target)}
-            onDelete={node => void deleteTreeNode(node)}
-            disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting}
-            loadingPaths={remoteFileLoadingPaths}
-          />
-          {isRemoteRepository && <WorkingTreePanel onShowHistory={() => setCommitHistoryOpen(true)} changes={workingTreeChanges} loading={workingTreeLoading} error={workingTreeError} notice={workingTreeNotice} committing={workingTreeCommitting} onCommit={() => void createWorkingTreeCommit()} remoteChanges={remoteInspection?.changes} remoteHeadChanged={remoteInspection?.hasNewCommits} remoteChecked={Boolean(remoteInspection)} remoteChecking={remoteChecking} remoteError={remoteCheckError} onCheckRemote={() => void checkRemoteRepository()} onRefreshRemote={() => void refreshRemoteRepository()} onResolveRemoteChange={(change, resolution) => void resolveRemoteConflict(change, resolution)} resolvingRemoteChangeId={resolvingRemoteChangeId} />}
-          <div className="sidebar-footer"><span className="status-dot" />{isRemoteRepository ? 'Зміни зберігаються локально' : 'Лише локальне збереження'}</div>
+            <input ref={fileInputRef} className="workspace-file-input" type="file" accept={IMPORT_ACCEPT} aria-label="Файл для імпорту"
+              onChange={event => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (file) void importBinaryDocument(file);
+              }}
+            />
+            <WorkspaceFileTree
+              nodes={fileNodes}
+              selectedPath={selectedFolderPath}
+              activeDocumentId={activeTab ? workspaceTabDocumentId(activeTab) : null}
+              onSelectFolder={setSelectedFolderPath}
+              onOpenFile={openFileNode}
+              onRename={node => void renameTreeNode(node)}
+              onMove={(node, target) => void moveTreeNode(node, target)}
+              onDelete={node => void deleteTreeNode(node)}
+              disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting}
+              loadingPaths={remoteFileLoadingPaths}
+            />
+            <div className="sidebar-footer"><span className="status-dot" />{isRemoteRepository ? 'Зміни зберігаються локально' : 'Лише локальне збереження'}</div>
+          </>}
+          {sidebarView === 'git' && isRemoteRepository && <div className="sidebar-context-panel">
+            <WorkingTreePanel changes={workingTreeChanges} loading={workingTreeLoading} error={workingTreeError} notice={workingTreeNotice} committing={workingTreeCommitting} onCommit={() => void createWorkingTreeCommit()} remoteChanges={remoteInspection?.changes} remoteHeadChanged={remoteInspection?.hasNewCommits} remoteChecked={Boolean(remoteInspection)} remoteChecking={remoteChecking} remoteError={remoteCheckError} onCheckRemote={() => void checkRemoteRepository()} onRefreshRemote={() => void refreshRemoteRepository()} onResolveRemoteChange={(change, resolution) => void resolveRemoteConflict(change, resolution)} resolvingRemoteChangeId={resolvingRemoteChangeId} />
+          </div>}
+          {sidebarView === 'history' && isRemoteRepository && <CommitHistoryDialog inline owner={activeRepository.owner} repository={activeRepository.name} branch={activeRepository.selectedBranch ?? activeRepository.defaultBranch} token={readGitHubAccessToken() ?? ''} onClose={() => setSidebarView('files')} />}
         </aside>}
         <section className="document-area">
           <div className="document-tabs" role="tablist" aria-label="Відкриті документи">
@@ -1869,13 +1888,7 @@ export function App() {
           </div>
         </section>
       </div>
-      {commitHistoryOpen && isRemoteRepository && <CommitHistoryDialog
-        owner={activeRepository.owner}
-        repository={activeRepository.name}
-        branch={activeRepository.selectedBranch ?? activeRepository.defaultBranch}
-        token={readGitHubAccessToken() ?? ''}
-        onClose={() => setCommitHistoryOpen(false)}
-      />}
+
       {githubConnectionOpen && <GitHubConnectionDialog connectedRepositories={(workspace?.repositories ?? []).filter(repository => repository.id !== LOCAL_REPOSITORY_ID)} onConnect={connectGitHubRepository} onClose={() => setGithubConnectionOpen(false)} />}
       {workspaceDialog && <WorkspaceActionDialog key={workspaceDialog.id} request={workspaceDialog} onResolve={resolveWorkspaceDialog} />}
       {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}

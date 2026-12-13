@@ -41,7 +41,8 @@ test('desktop workspace presents a clear file navigation and document surface', 
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
 
   await expect(page.locator('.topbar')).toHaveCSS('height', '64px');
-  await expect(page.locator('.sidebar')).toHaveCSS('width', '264px');
+  await expect(page.locator('.sidebar')).toHaveCSS('width', '236px');
+  await expect(page.getByRole('tab', { name: 'Файли' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.document-tabs')).toBeVisible();
   await expect(page.locator('.editor-frame')).toHaveCSS('border-radius', '14px');
   await expect(page.locator('.workspace-file-tree')).toBeVisible();
@@ -299,4 +300,16 @@ test('mobile attachment icon keeps an explicit accessible name and opens its man
   await expect(attachments).toHaveAttribute('aria-label', 'Вкладені файли');
   await attachments.click();
   await expect(page.getByRole('dialog', { name: 'Вкладені файли' })).toBeVisible();
+});
+
+
+test('workspace keeps Files separate from Git and history contexts', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/app');
+  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Файли' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Git' })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Історія' })).toHaveCount(0);
+  await expect(page.locator('.workspace-file-tree')).toBeVisible();
+  await expect(page.locator('.document-area')).toBeVisible();
 });

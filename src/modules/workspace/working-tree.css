@@ -310,3 +310,9 @@
   .commit-history-dialog { border-radius: 12px; }
   .commit-history-header, .commit-history-content { padding-left: 14px; padding-right: 14px; }
 }
+
+.commit-history-inline { display:flex; flex:1; min-height:0; overflow:hidden; }
+.commit-history-inline-surface { width:100%; max-height:none; height:100%; border:0; border-radius:0; box-shadow:none; background:transparent; }
+.commit-history-inline .commit-history-header { padding:10px 4px 14px; }
+.commit-history-inline .commit-history-content { flex:1; padding:12px 4px; }
+.commit-history-inline .commit-history-list li { padding:9px 8px; }
