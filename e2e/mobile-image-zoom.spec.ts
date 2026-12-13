@@ -152,7 +152,7 @@ test('keeps Markdown images rendered during mobile page zoom in Live and Preview
       await cdp.send('Input.synthesizeScrollGesture', {
         ...gesturePoint,
         xDistance: 0,
-        yDistance: 120,
+        yDistance: -120,
         speed: 800,
         gestureSourceType: 'touch',
       });
