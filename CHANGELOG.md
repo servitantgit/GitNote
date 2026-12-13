@@ -6,8 +6,8 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
-- Revalidate GitHub-backed documents when tabs are restored or files are reopened; fetch changed blobs on demand and ask before choosing between dirty local and remote versions.
-- Add an explicit per-document Save action that commits only the selected document to the active GitHub branch; retain Working Tree Commit for reviewed multi-file changes.
+- Revalidate GitHub-backed documents when tabs are restored or files are reopened; fetch changed blobs on demand and ask before choosing between a pre-existing local draft and the remote version. Do not interrupt edits made after the current open request began when the remote baseline has not changed.
+- Add explicit per-document Save and Discard actions: Save commits only the selected document to the active GitHub branch; Discard fetches the current GitHub version and replaces local changes without publishing anything. Retain Working Tree Commit for reviewed multi-file changes.
 
 - Fix rendered Markdown internal navigation: same-origin GitNotes URLs and relative/root-relative file links open matching files in the current note's repository workspace, including URL-encoded nested paths. If the in-memory file tree is stale, refresh the repository-scoped VFS before reporting a missing file; do not let valid internal links fall through to the public sign-in route. Add a Chromium click-through regression scenario.
 

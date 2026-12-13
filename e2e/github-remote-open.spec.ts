@@ -97,6 +97,20 @@ test('refreshes an open GitHub note from the branch and offers local or remote c
   await choice.getByRole('button', { name: 'Відкрити локальну' }).click();
   await expect(page.locator('.cm-content')).toContainText('Local draft');
   const save = page.getByRole('button', { name: 'Save на GitHub' });
+  const discard = page.getByRole('button', { name: 'Discard локальні зміни' });
+  await expect(save).toBeEnabled();
+  await expect(discard).toBeEnabled();
+  await discard.click();
+  const discardDialog = page.getByRole('dialog', { name: 'Відкинути локальні зміни?' });
+  await expect(discardDialog).toBeVisible();
+  await discardDialog.getByRole('button', { name: 'Відкинути', exact: true }).click();
+  await expect(page.locator('.cm-content')).toContainText('Remote version three');
+  await expect(save).toBeDisabled();
+  await expect(discard).toBeDisabled();
+  expect(writes).toHaveLength(0);
+
+  await page.locator('.cm-content').fill('# Local draft saved after discard test');
+  await page.waitForTimeout(500);
   await expect(save).toBeEnabled();
   await save.click();
   await expect(page.getByTestId('working-tree-panel')).toContainText('Збережено на GitHub: saved-c');

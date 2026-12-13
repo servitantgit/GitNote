@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EditorState } from '@codemirror/state';
 import type { DocumentScrollPosition } from '../modules/editor/navigation/scroll-position';
-import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, Trash2, Check, AlertCircle, LoaderCircle, X, LockKeyhole, FilePlus2, Plus, Github, Copy, Save } from 'lucide-react';
+import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, Trash2, Check, AlertCircle, LoaderCircle, X, LockKeyhole, FilePlus2, Plus, Github, Copy, RotateCcw, Save } from 'lucide-react';
 import { WorkspaceCreateMenu } from '../modules/workspace/WorkspaceCreateMenu';
 import { createOfficeDocumentBlob, type OfficeDocumentKind } from '../modules/documents/create-office-document';
 import { EditorWorkspace } from '../modules/editor/EditorWorkspace';
@@ -139,7 +139,7 @@ export function App() {
   const scrollPositionsRef = useRef(new Map<string, DocumentScrollPosition>());
   const workspaceDialogResolverRef = useRef<((result: WorkspaceActionDialogResult) => void) | null>(null);
   const workspaceDialogSequenceRef = useRef(0);
-  const refreshRemoteDocumentRef = useRef<((documentId: string, documentType: 'note' | 'binary', repositoryId: string, branch: string, sequence: number) => Promise<void>) | null>(null);
+  const refreshRemoteDocumentRef = useRef<((documentId: string, documentType: 'note' | 'binary', repositoryId: string, branch: string, sequence: number, preferredChoice?: 'local' | 'remote') => Promise<void>) | null>(null);
   const remoteOpenSequenceRef = useRef(0);
   const startupRemoteTabRef = useRef<string | null>(null);
   const notesRef = useRef<DocumentRecord[]>([]);
@@ -496,6 +496,7 @@ export function App() {
     repositoryId: string,
     branch: string,
     sequence: number,
+    preferredChoice?: 'local' | 'remote',
   ) => {
     if (repositoryId === LOCAL_REPOSITORY_ID) return;
     try {
@@ -514,6 +515,10 @@ export function App() {
         record = await binaryDocumentSource.read(documentId);
       }
       if (!record.path) return;
+      const noteAtOpen = documentType === 'note' ? notesRef.current.find(note => note.id === documentId) : undefined;
+      const localDirtyAtOpen = record.syncState !== 'clean'
+        || (noteAtOpen ? dirtyNoteIds.current.has(documentId) || dirtyTitleNoteIds.current.has(documentId) : false)
+        || (documentType === 'binary' && Boolean(binaryUiState[documentId]?.dirty));
 
       const snapshot = await client.getRepositorySnapshot(branch);
       if (sequence !== remoteOpenSequenceRef.current) return;
@@ -534,7 +539,7 @@ export function App() {
       const remoteChanged = remoteFile
         ? remoteFile.sha !== baseSha || remoteFile.mode !== baseMode
         : Boolean(baseline || baseSha);
-      if (!remoteChanged && !localDirty) return;
+      if (!remoteChanged && !localDirtyAtOpen && preferredChoice !== 'remote') return;
       if (!remoteFile && !baseline && !baseSha) return;
 
       const change: RemoteRepositoryChange = {
@@ -550,9 +555,9 @@ export function App() {
         : null;
       if (sequence !== remoteOpenSequenceRef.current) return;
 
-      let choice: 'local' | 'remote' = 'remote';
-      if (localDirty) {
-        const selected = await requestWorkspaceVersionChoice({
+      let choice: 'local' | 'remote' = preferredChoice ?? 'remote';
+      if (localDirtyAtOpen || (remoteChanged && localDirty)) {
+        const selected = preferredChoice ?? await requestWorkspaceVersionChoice({
           title: 'Є локальна та віддалена версії',
           message: `Файл «${record.path}» має локальні дані, які відрізняються від GitHub.`,
           details: 'Оберіть, яку версію відкрити. Автоматичного об’єднання вмісту не буде.',
@@ -643,6 +648,30 @@ export function App() {
     }
   }, [binaryUiState, persistWorkspace, refreshFileNodes, requestWorkspaceVersionChoice, workspace]);
   refreshRemoteDocumentRef.current = refreshRemoteDocument;
+
+  const discardActiveDocument = useCallback(async (documentId: string, documentType: 'note' | 'binary') => {
+    const snapshot = managerRef.current?.getSnapshot();
+    const tab = snapshot?.tabs.find(item => workspaceTabDocumentId(item) === documentId);
+    const repository = snapshot?.repositories.find(item => item.id === tab?.repositoryId);
+    const record = documentType === 'note'
+      ? notesRef.current.find(note => note.id === documentId)
+      : binaryDocumentRecords[documentId];
+    if (!tab || !repository || repository.id === LOCAL_REPOSITORY_ID || !record?.path || !record.baseSha) return;
+    const hasLocalChanges = record.syncState !== 'clean'
+      || (documentType === 'note'
+        ? dirtyNoteIds.current.has(documentId) || dirtyTitleNoteIds.current.has(documentId)
+        : Boolean(binaryUiState[documentId]?.dirty));
+    if (!hasLocalChanges || workingTreeCommitting || saveState === 'saving') return;
+    const confirmed = await requestWorkspaceConfirmation({
+      title: 'Відкинути локальні зміни?',
+      message: `Локальні зміни файла «${record.path}» буде відкинуто. Завантажити актуальну версію з GitHub?`,
+      confirmLabel: 'Відкинути',
+      danger: true,
+    });
+    if (!confirmed) return;
+    const sequence = ++remoteOpenSequenceRef.current;
+    await refreshRemoteDocumentRef.current?.(documentId, documentType, repository.id, tab.branch, sequence, 'remote');
+  }, [binaryDocumentRecords, binaryUiState, requestWorkspaceConfirmation, saveState, workingTreeCommitting]);
 
   useEffect(() => {
     if (!workspace || saveState === 'loading' || !activeTab || activeTab.repositoryId === LOCAL_REPOSITORY_ID) return;
@@ -1553,7 +1582,10 @@ export function App() {
             })}
           </div>
           {activeBinaryDocument && activeBinaryUi && <div className="document-header binary-document-header" aria-label="Дії з документом"><div className="document-actions">
-            {activeBinaryDocument.repositoryId !== LOCAL_REPOSITORY_ID && <button type="button" className="document-save-button" aria-label="Save на GitHub" title="Зберегти цей файл на GitHub" disabled={activeBinaryDocument.syncState === 'clean' || activeBinaryUi.dirty || workingTreeCommitting || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void saveActiveDocumentToGitHub(activeBinaryDocument.id, 'binary')}><Save size={15} />Save</button>}
+            {activeBinaryDocument.repositoryId !== LOCAL_REPOSITORY_ID && <>
+              <button type="button" className="document-save-button" aria-label="Save на GitHub" title="Зберегти цей файл на GitHub" disabled={activeBinaryDocument.syncState === 'clean' || activeBinaryUi.dirty || workingTreeCommitting || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void saveActiveDocumentToGitHub(activeBinaryDocument.id, 'binary')}><Save size={15} />Save</button>
+              <button type="button" className="document-save-button document-discard-button" aria-label="Discard локальні зміни" title="Відкинути локальні зміни й завантажити версію з GitHub" disabled={(activeBinaryDocument.syncState === 'clean' && !activeBinaryUi.dirty) || !activeBinaryDocument.baseSha || activeBinaryUi.saveState === 'saving' || workingTreeCommitting || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void discardActiveDocument(activeBinaryDocument.id, 'binary')}><RotateCcw size={15} />Discard</button>
+            </>}
             <span className={`save-indicator ${activeBinaryUi.saveState}`} title={storageError ?? undefined}>{activeBinaryUi.saveState === 'saving' ? <LoaderCircle size={14} /> : activeBinaryUi.saveState === 'error' ? <AlertCircle size={14} /> : <Check size={14} />}{activeBinaryUi.saveState === 'saving' ? 'Збереження…' : activeBinaryUi.saveState === 'error' ? 'Помилка збереження' : activeBinaryUi.dirty ? 'Є незбережені зміни' : 'Збережено локально'}</span>
             <DocumentActions
               onDownload={activeBinaryHandler?.capabilities.export ? () => {
@@ -1574,7 +1606,10 @@ export function App() {
             <button className="icon-button delete-note-button" aria-label="Видалити документ" title="Видалити документ" onClick={() => void deleteActiveBinaryDocument()}><Trash2 size={16} /></button>
           </div></div>}
           {activeNote && <div className="document-header"><div className="document-title-wrap"><div className="breadcrumb">Нотатки <span>/</span> {activeTabRepository?.name ?? 'Репозиторій'}</div><input className="document-title-input" aria-label="Назва нотатки" value={activeNote.title} onChange={event => updateActiveNote({ title: event.target.value })} placeholder="Без назви" /></div><div className="document-actions">
-            {activeNote.repositoryId !== LOCAL_REPOSITORY_ID && <button type="button" className="document-save-button" aria-label="Save на GitHub" title="Зберегти цей файл на GitHub" disabled={activeNote.syncState === 'clean' || workingTreeCommitting || saveState === 'saving' || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void saveActiveDocumentToGitHub(activeNote.id, 'note')}><Save size={15} />Save</button>}
+            {activeNote.repositoryId !== LOCAL_REPOSITORY_ID && <>
+              <button type="button" className="document-save-button" aria-label="Save на GitHub" title="Зберегти цей файл на GitHub" disabled={activeNote.syncState === 'clean' || workingTreeCommitting || saveState === 'saving' || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void saveActiveDocumentToGitHub(activeNote.id, 'note')}><Save size={15} />Save</button>
+              <button type="button" className="document-save-button document-discard-button" aria-label="Discard локальні зміни" title="Відкинути локальні зміни й завантажити версію з GitHub" disabled={(activeNote.syncState === 'clean' && !dirtyNoteIds.current.has(activeNote.id) && !dirtyTitleNoteIds.current.has(activeNote.id)) || !activeNote.baseSha || workingTreeCommitting || saveState === 'saving' || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void discardActiveDocument(activeNote.id, 'note')}><RotateCcw size={15} />Discard</button>
+            </>}
             <span className={`save-indicator ${saveState}`} title={storageError ?? saveLabel}>{saveState === 'saving' ? <LoaderCircle size={14} /> : saveState === 'error' ? <AlertCircle size={14} /> : <Check size={14} />}{saveLabel}</span>
             <DocumentActions onDownload={() => downloadDocument(new Blob([activeNote.content], { type: 'text/markdown;charset=utf-8' }), `${activeNote.title || 'Без назви'}.md`)} onPrint={() => { void printMarkdownDocument(activeNote.content, activeNote.title || 'Без назви').catch(error => setStorageError(error instanceof Error ? error.message : 'Не вдалося надрукувати нотатку.')); }} />
             {!remoteAllowed && <span className="local-only-indicator" title="Віддалені Git-операції для цього репозиторію вимкнені"><LockKeyhole size={13} />Локально</span>}<button className="icon-button delete-note-button" aria-label="Видалити нотатку" title="Видалити нотатку" onClick={() => void deleteActiveNote()}><Trash2 size={16} /></button><button className="attachment-button" type="button" aria-label="Вкладені файли" title="Керувати вкладеними файлами нотатки" onClick={() => setAttachmentsNoteId(activeNote.id)}><Paperclip size={16} />Вкладені файли</button>

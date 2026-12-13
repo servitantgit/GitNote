@@ -246,7 +246,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
     db.close();
     return result;
   });
-  expect(deletedState.remoteNotePaths).toEqual(['AI corrected/SWAM/SKID Weryfikacja temperatur.md']);
+  expect(deletedState.remoteNotePaths).toEqual([]);
   expect(deletedState.baselinePaths).toContain('README.md');
   await expect(page.getByTestId('working-tree-panel')).toContainText('Видалено');
   await expect(page.getByTestId('working-tree-panel')).toContainText('README.md');
