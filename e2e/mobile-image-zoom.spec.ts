@@ -123,8 +123,8 @@ test('keeps Markdown images rendered during mobile page zoom, pan and reset in L
     expect(beforePan.previewScrollHeight).toBeGreaterThan(beforePan.previewClientHeight);
     // The image is the intended mobile pan target and can be the only content
     // intersecting the visual viewport in Live mode.
-    const imageBounds = await image.boundingBox();
-    if (!imageBounds) throw new Error(mode + ' image has no bounds during pan.');
+    const panImageBounds = await image.boundingBox();
+    if (!panImageBounds) throw new Error(mode + ' image has no bounds during pan.');
     const gesturePoint = await page.evaluate(bounds => {
       const viewport = window.visualViewport;
       if (!viewport) throw new Error('Visual viewport is unavailable during pan.');
@@ -142,7 +142,7 @@ test('keeps Markdown images rendered during mobile page zoom, pan and reset in L
         throw new Error('Visible image target does not leave room for an upward touch swipe.');
       }
       return { x, y };
-    }, imageBounds);
+    }, panImageBounds);
     if (gesturePoint.y <= 120) {
       throw new Error('Pan target is too close to the top edge for an upward touch swipe.');
     }
