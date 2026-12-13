@@ -46,11 +46,47 @@ test('desktop workspace presents a clear file navigation and document surface', 
   await expect(page.locator('.repo-indicator-name')).toHaveCount(0);
 
   await expect(page.locator('.topbar')).toHaveCSS('height', '64px');
-  await expect(page.locator('.sidebar')).toHaveCSS('width', '236px');
+  await expect(page.locator('.sidebar')).toHaveCSS('width', '260px');
   await expect(page.getByRole('tab', { name: 'Файли' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.document-tabs')).toBeVisible();
   await expect(page.locator('.editor-frame')).toHaveCSS('border-radius', '14px');
   await expect(page.locator('.workspace-file-tree')).toBeVisible();
+});
+
+
+test('desktop sidebar collapses, restores, resizes by dragging and remembers its width', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/app');
+  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+
+  const sidebar = page.locator('.sidebar');
+  const toggle = page.getByRole('button', { name: 'Перемкнути навігацію' });
+  await expect(sidebar).toHaveCSS('width', '260px');
+  await expect(toggle).toHaveAttribute('title', 'Згорнути бічну панель');
+
+  await toggle.click();
+  await expect(sidebar).toHaveCount(0);
+  await expect(toggle).toHaveAttribute('title', 'Розгорнути бічну панель');
+  await expect(page.locator('.document-area')).toBeVisible();
+
+  await toggle.click();
+  await expect(sidebar).toBeVisible();
+  const resizeHandle = page.getByRole('separator', { name: 'Змінити ширину бічної панелі' });
+  await expect(resizeHandle).toHaveAttribute('aria-valuenow', '260');
+  const handleBox = await resizeHandle.boundingBox();
+  expect(handleBox).not.toBeNull();
+  const startX = handleBox!.x + handleBox!.width / 2;
+  const centerY = handleBox!.y + handleBox!.height / 2;
+  await page.mouse.move(startX, centerY);
+  await page.mouse.down();
+  await page.mouse.move(startX + 90, centerY, { steps: 8 });
+  await page.mouse.up();
+
+  await expect(sidebar).toHaveCSS('width', '350px');
+  await expect(resizeHandle).toHaveAttribute('aria-valuenow', '350');
+  await page.reload();
+  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+  await expect(page.locator('.sidebar')).toHaveCSS('width', '350px');
 });
 
 test('mobile workspace keeps navigation controls available without horizontal page overflow', async ({ page }) => {
