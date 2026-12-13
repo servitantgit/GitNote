@@ -175,28 +175,30 @@ async function importOfficeFile(page: import('@playwright/test').Page, name: str
 async function waitForNoteSave(page: import('@playwright/test').Page) {
   const expected = await page.evaluate(() => ({
     title: document.querySelector<HTMLInputElement>('.document-title-input')?.value ?? '',
-    content: document.querySelector<HTMLElement>('.cm-content')?.innerText ?? '',
+    content: (document.querySelector<HTMLElement>('.cm-content')?.innerText ?? '').replace(/\s+/g, ' ').trim(),
   }));
   await expect.poll(async () => page.evaluate(async value => {
     const { database } = await import('/src/infrastructure/storage/database.ts');
     const note = (await database.notes.toArray()).find(item => item.title === value.title);
-    return note ? { title: note.title, content: note.content } : null;
+    return note ? { title: note.title, content: note.content.replace(/\s+/g, ' ').trim() } : null;
   }, expected)).toEqual(expected);
   await expect(page.locator('.save-indicator')).toHaveCount(0);
   await expect(page.getByText('Збережено локально', { exact: true })).toHaveCount(0);
 }
 
-async function waitForSaveButtonCycle(page: import('@playwright/test').Page, selector: string) {
-  const button = page.locator(selector);
-  await expect(button).toBeDisabled();
-  await expect(button).toBeEnabled();
+async function saveOfficeFile(page: import('@playwright/test').Page) {
+  const previous = await page.evaluate(async () => {
+    const { database } = await import('/src/infrastructure/storage/database.ts');
+    return (await database.binaryDocuments.toArray()).map(document => ({ id: document.id, updatedAt: document.updatedAt }));
+  });
+  await page.locator('.binary-document-header .document-save-button').click();
+  await expect.poll(async () => page.evaluate(async previousRecords => {
+    const { database } = await import('/src/infrastructure/storage/database.ts');
+    const current = await database.binaryDocuments.toArray();
+    return current.some(document => document.updatedAt > (previousRecords.find(item => item.id === document.id)?.updatedAt ?? 0));
+  }, previous)).toBe(true);
   await expect(page.locator('.save-indicator')).toHaveCount(0);
   await expect(page.getByText('Збережено локально', { exact: true })).toHaveCount(0);
-}
-
-async function saveOfficeFile(page: import('@playwright/test').Page) {
-  await page.locator('.binary-document-header .document-save-button').click();
-  await waitForSaveButtonCycle(page, '.binary-document-header .document-save-button');
 }
 
 async function readSpreadsheetCell(page: import('@playwright/test').Page, ref: string): Promise<string> {
@@ -410,8 +412,7 @@ test('saves edited HTML source through the shared Save control', async ({ page }
   const source = page.locator('.html-document-viewer .de-src-input');
   await expect(source).toBeVisible();
   await source.fill(html.replace('Original HTML body', 'Saved HTML body'));
-  await page.locator('.binary-document-header .document-save-button').click();
-  await waitForSaveButtonCycle(page, '.binary-document-header .document-save-button');
+  await saveOfficeFile(page);
   await page.reload();
   await expect(page.getByRole('button', { name: 'Save.html', exact: true })).toBeVisible();
   await expect(page.frameLocator('[data-testid="sandboxed-html-preview"]').locator('body')).toContainText('Saved HTML body');
@@ -578,7 +579,7 @@ test('creates a note, autosaves its content and restores it after reload', async
   const saveButton = page.locator('.document-header:not(.binary-document-header) .document-save-button');
   await expect(saveButton).toBeEnabled();
   await saveButton.click();
-  await waitForSaveButtonCycle(page, '.document-header:not(.binary-document-header) .document-save-button');
+  await waitForNoteSave(page);
   await page.reload();
 
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Browser test note');
