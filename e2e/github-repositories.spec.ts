@@ -284,9 +284,9 @@ test('shows MD-Editor-style modified markers only after a remote document is edi
   await expect(page.locator('.document-tab .tab-dirty-indicator')).toHaveCount(0);
 
   await page.locator('.cm-content').fill('# Edited locally');
-  // The filename marker must react to the editor's dirty state directly,
-  // not depend on the asynchronous Working Tree refresh.
-  await expect(file.locator('.file-tree-change-status')).toHaveText('M');
+  // Read immediately after the editor event: a delayed Working Tree refresh
+  // must not be able to hide a missing subscription to the note dirty state.
+  expect(await file.locator('.file-tree-change-status').textContent()).toBe('M');
   await expect(file.locator('.file-tree-name')).toHaveCSS('font-weight', '700');
   await expect(page.locator('.document-tab .tab-dirty-indicator')).toBeVisible();
 });
