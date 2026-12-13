@@ -29,6 +29,7 @@ import { Outline } from './Outline';
 import { Backlinks } from './Backlinks';
 import type { BacklinkItem } from './backlinks';
 import { createWorkspaceLinkCompletionSource, type WorkspaceLinkTarget } from './wiki-links';
+import { resolveLegacyWikiLinkTarget } from './legacy-markdown-links';
 import { renderMarkdown } from './markdown-preview';
 import { findTaskMarkers } from './task-markers';
 import { createImageWidthChange, findMarkdownImageRanges } from './image-interactions';
@@ -234,7 +235,8 @@ export function EditorWorkspace({
       }
       objectUrls.add(objectUrl);
       placeholders.set(placeholder, objectUrl);
-    }, target => resolveWorkspaceImage(notePath, target)).then(html => {
+    }, target => resolveWorkspaceImage(notePath, target),
+    target => resolveLegacyWikiLinkTarget(target, notePath, linkSuggestions)).then(html => {
       if (!active) return;
       let safeHtml = DOMPurify.sanitize(html, { ADD_ATTR: ['referrerpolicy'] });
       for (const [placeholder, objectUrl] of placeholders) safeHtml = safeHtml.replaceAll(placeholder, objectUrl);
@@ -244,7 +246,7 @@ export function EditorWorkspace({
       active = false;
       for (const objectUrl of objectUrls) URL.revokeObjectURL(objectUrl);
     };
-  }, [content, mode, documentId, notePath, resolveAttachment, resolveWorkspaceImage]);
+  }, [content, mode, documentId, notePath, resolveAttachment, resolveWorkspaceImage, linkSuggestions]);
   useEffect(() => {
     const preview = previewRef.current;
     if (!preview || rendered?.content !== content || (mode !== 'preview' && mode !== 'live')) return;

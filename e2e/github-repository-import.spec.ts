@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test('loads a GitHub repository tree and lazily materializes opened files without replacing local files', async ({ page }) => {
-  const markdown = '# Remote README\n\nLoaded from GitHub.\n\n[Open linked note](/AI%20corrected/SWAM/SKID%20Weryfikacja%20temperatur.md)\n\n[Missing linked note](/AI%20corrected/SWAM/NotFound.md)';
+  const markdown = '# Remote README\n\nLoaded from GitHub.\n\n[Open linked note](/AI%20corrected/SWAM/SKID%20Weryfikacja%20temperatur.md)\n\n[[AI corrected/SWAM/SKID Weryfikacja temperatur.md|Legacy wiki link]]\n\n[Missing linked note](/AI%20corrected/SWAM/NotFound.md)';
   const markdownBytes = Buffer.from(markdown, 'utf8');
   const linkedMarkdown = '# SKID Weryfikacja temperatur\n\nOpened from an internal Markdown link.';
   const linkedMarkdownBytes = Buffer.from(linkedMarkdown, 'utf8');
@@ -144,6 +144,12 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
   await page.getByRole('link', { name: 'Open linked note', exact: true }).click();
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('SKID Weryfikacja temperatur');
   await expect(page).toHaveURL(/\/app$/);
+  await page.getByRole('button', { name: 'README.md', exact: true }).click();
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('README');
+  await page.getByRole('tab', { name: 'Preview', exact: true }).click();
+  await page.getByRole('link', { name: 'Legacy wiki link', exact: true }).click();
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('SKID Weryfikacja temperatur');
+  expect(blobRequests).toHaveLength(3);
   await page.getByRole('button', { name: 'README.md', exact: true }).click();
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('README');
   await page.getByRole('tab', { name: 'Preview', exact: true }).click();

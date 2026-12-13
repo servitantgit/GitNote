@@ -1,6 +1,35 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeExternalImageUrl, renderMarkdown } from './markdown-preview';
 
+describe('MD-Editor legacy wiki links in Preview', () => {
+  it('renders aliases as internal Markdown links without changing source or code examples', async () => {
+    const fence = String.fromCharCode(96).repeat(3);
+    const marker = String.fromCharCode(96);
+    const source = [
+      '[[Notes/Target file.md|Open target]] and [[Missing note]]',
+      'Inline ' + marker + '[[Target file]]' + marker,
+      fence + 'md',
+      '[[Target file]]',
+      fence,
+    ].join('\n');
+    const html = await renderMarkdown(
+      source,
+      undefined,
+      undefined,
+      undefined,
+      target => target.startsWith('Notes/')
+        ? 'Notes/Target file.md'
+        : null,
+    );
+    expect(html).toContain('<a href="/Notes/Target%20file.md">Open target</a>');
+    expect(html).toContain('[[Missing note]]');
+    expect(html).toContain('<code>[[Target file]]</code>');
+    expect(html).toContain('<code class="language-md">[[Target file]]</code>');
+    expect(source).toContain('[[Notes/Target file.md|Open target]]');
+  });
+});
+
+
 describe('rendered Markdown code highlighting', () => {
   const fence = String.fromCharCode(96).repeat(3);
 

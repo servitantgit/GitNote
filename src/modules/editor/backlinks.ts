@@ -1,6 +1,11 @@
 import { markdownLanguage } from '@codemirror/lang-markdown';
 import type { DocumentRecord } from '../../core/domain/document-source';
 import { resolveWorkspaceAssetPath } from '../../core/domain/workspace-file-system';
+import {
+  extractLegacyWikiLinkTargets,
+  legacyWikiLinkMatchesPath,
+  normalizeLegacyWikiLinkTarget,
+} from './legacy-markdown-links';
 
 export interface BacklinkItem {
   id: string;
@@ -8,12 +13,18 @@ export interface BacklinkItem {
   path: string;
 }
 
-const parsedTargets = new WeakMap<DocumentRecord, ReadonlySet<string>>();
+interface LocalMarkdownReferences {
+  markdown: ReadonlySet<string>;
+  wiki: ReadonlySet<string>;
+}
 
-function getLocalMarkdownTargets(note: DocumentRecord): ReadonlySet<string> {
+const parsedTargets = new WeakMap<DocumentRecord, LocalMarkdownReferences>();
+
+function getLocalMarkdownTargets(note: DocumentRecord): LocalMarkdownReferences {
   const cached = parsedTargets.get(note);
   if (cached) return cached;
-  const targets = new Set<string>();
+  const markdown = new Set<string>();
+  const wiki = new Set<string>();
   if (note.path) {
     const tree = markdownLanguage.parser.parse(note.content);
     tree.iterate({
@@ -22,12 +33,17 @@ function getLocalMarkdownTargets(note: DocumentRecord): ReadonlySet<string> {
         const destination = node.node.getChild('URL');
         if (!destination) return;
         const target = resolveWorkspaceAssetPath(note.path!, note.content.slice(destination.from, destination.to));
-        if (target) targets.add(target);
+        if (target) markdown.add(target);
       },
     });
+    for (const rawTarget of extractLegacyWikiLinkTargets(note.content)) {
+      const target = normalizeLegacyWikiLinkTarget(rawTarget, note.path);
+      if (target) wiki.add(target);
+    }
   }
-  parsedTargets.set(note, targets);
-  return targets;
+  const references = { markdown, wiki };
+  parsedTargets.set(note, references);
+  return references;
 }
 
 /** Find other Markdown notes in the same repository that link to the target note. */
@@ -37,9 +53,12 @@ export function findBacklinks(
 ): BacklinkItem[] {
   if (!targetNote.path) return [];
   return notes
-    .filter(note => note.id !== targetNote.id
-      && note.repositoryId === targetNote.repositoryId
-      && getLocalMarkdownTargets(note).has(targetNote.path!))
+    .filter(note => {
+      if (note.id === targetNote.id || note.repositoryId !== targetNote.repositoryId || !note.path) return false;
+      const references = getLocalMarkdownTargets(note);
+      return references.markdown.has(targetNote.path!)
+        || [...references.wiki].some(target => legacyWikiLinkMatchesPath(target, targetNote.path!));
+    })
     .map(note => ({ id: note.id, title: note.title || 'Без назви', path: note.path! }))
     .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
 }

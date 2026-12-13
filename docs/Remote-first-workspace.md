@@ -211,27 +211,27 @@ GitNotes є наступним етапом MD-Editor для роботи з Git
 - Мова fenced code визначається language tag після відкривального fence; невідомі tags залишаються звичайним code block.
 - Бінарні файли відкриваються окремим read-only viewer, а не як UTF-8 текст.
 
-### 4.2 Фактичний стан GitNotes на baseline `526ad467d94de7e173b49ccf3a85742acee208bc`
+### 4.2 Фактичний стан GitNotes на `main` (2026-12-13)
 
 | Можливість | Стан GitNotes | Вимога сумісності |
 |---|---|---|
 | Базовий Markdown/GFM | Підтримується через Marked | Зберігати source без конвертації; перевірити fixtures MD-Editor |
 | Relative/root-relative images у VFS | Локальний resolver уже підтримує ці шляхи | У remote-first отримувати remote-only image Blob за manifest SHA тільки при потребі; не копіювати в note attachments |
 | `attachment:UUID` | Підтримується як власний формат GitNotes | Зберегти окремо; не переписувати шляхи MD-Editor на цей формат |
-| Wiki links `[[...]]` | Є autocomplete trigger, який вставляє звичайний Markdown link; це не parser/rendering support для збережених wiki links | Навчити Preview, navigation і backlinks читати фактичний wiki-link syntax MD-Editor |
-| Backlinks | Наявний індекс локальних Markdown links | Додати wiki-link targets з тією ж path-resolution семантикою, що в MD-Editor |
+| Wiki links `[[...]]` | Preview перетворює розв'язані legacy wiki links на внутрішні Markdown links лише для рендерингу; source не змінюється. Підтримано root/relative/basename, aliases і пропуск code spans/fences | Завершити remote-only indexing для посилань на ще не матеріалізовані нотатки |
+| Backlinks | Враховуються звичайні Markdown links і legacy wiki links для матеріалізованих нотаток; images/external/code пропускаються | Додати background Markdown indexing, щоб знаходити backlinks у remote-only нотатках без повного синхронного завантаження |
 | Fenced code languages | Частина language tags підсвічується; невідомі залишаються plain code | Зберігати будь-який language tag і не пошкоджувати code source; розширювати parser лише за перевіреним списком MD-Editor |
 | Бінарні assets / документи | Форматні viewers залежать від локального Blob | Lazy-load відповідний Blob за remote manifest SHA при відкритті/preview |
 | GitHub Actions badge path | Спеціальна віртуальна обробка MD-Editor; еквівалент не підтверджений у GitNotes | Додати compatibility test і визначити безпечне відображення, не трактувати badge path як звичайний відсутній blob |
 
-Важлива різниця: GitNotes `[[` completion зараз є лише зручністю введення і вставляє стандартний Markdown link. Це не означає, що він уже читає збережені `[[wiki links]]` із MD-Editor.
+Важлива різниця: GitNotes `[[` completion і далі вставляє стандартний Markdown link, але окремий legacy adapter уже читає збережені `[[wiki links]]` у Preview та backlinks. Перетворення існує тільки в rendered Preview; оригінальний Markdown source не переписується.
 
 ### 4.3 Обов'язкові acceptance criteria
 
 - Відкрити існуючий MD-Editor repository у GitNotes без повного blob download.
 - Відкрити Markdown note і відобразити relative/root-relative images, які ще не матеріалізовані локально; запитувати тільки потрібні image blobs і кешувати їх за SHA.
 - Зберегти original Markdown bytes/text, wiki syntax, aliases, URL-encoded paths і case-sensitive path semantics під час простого відкриття/перегляду.
-- Wiki links мають відкривати правильну note за path/basename rules MD-Editor; backlinks мають знаходити посилання з обох синтаксисів.
+- Wiki links відкривають правильну note за path/basename rules MD-Editor; backlinks знаходять обидва синтаксиси серед матеріалізованих нотаток. Remote-only notes потребують background indexing, який ще не реалізований.
 - Code examples у fenced/inline code не повинні ставати links або images.
 - Перевірити note з декількома image references, однаковими назвами в різних папках, пробілами/дужками в назвах і root-relative assets.
 - Звичайні зовнішні links/images не повинні перетворюватися на локальні шляхи; зберегти GitNotes поточну політику безпечного зовнішнього image rendering.
@@ -243,7 +243,7 @@ GitNotes є наступним етапом MD-Editor для роботи з Git
 
 Сумісність із MD-Editor є **односторонньою**. GitNotes має читати підтримувані старі документи та assets, але не повинен відтворювати правила створення/запису MD-Editor.
 
-- Реалізувати окремий MD-Editor legacy reader/parser/adapter, який визначає та обробляє старі conventions, wiki links, aliases, backlinks і шляхи repository assets.
+- Wiki-link Preview/navigation і backlinks parser для матеріалізованих нотаток реалізовані в окремому legacy adapter; remote-only image loading, raw HTML image resolution, GitHub Actions badges і background indexing залишаються відкритими.
 - Native GitNotes writer може створювати нові документи за власними правилами, включно з власними metadata/format conventions. MD-Editor не зобов'язаний читати такі файли.
 - Не дублювати весь редактор: спільний Markdown rendering/parser можна використовувати там, де семантика збігається; legacy-specific parsing та asset resolution ізолювати.
 - Визначати legacy поведінку за вмістом/ознаками документа й repository context, не лише за розширенням `.md`.
@@ -286,7 +286,9 @@ GitNotes є наступним етапом MD-Editor для роботи з Git
 - [x] Додати per-file loading state (spinner, aria-busy, disabled row), guard від дубльованих запитів та open-sequence захист від race між повільним і новим відкриттям.
 - [x] Перед завантаженням файлів понад 50 MiB показувати підтвердження; для понад 100 MiB пояснювати GitHub file-size policy. Поріг відповідає [офіційній документації GitHub про великі файли](https://docs.github.com/repositories/working-with-files/managing-large-files/about-large-files-on-github).
 - [x] Зберегти форматний dispatch Markdown/Office/HTML/PDF/image та fallback для інших файлів через чинний binary document handler.
-- [ ] Реалізувати окремий MD-Editor legacy reader/adapter за розділами 4.1–4.4; не переносити legacy write conventions у native GitNotes writer.
+- [x] Додати окремий legacy adapter для MD-Editor wiki links: Preview/navigation, aliases, root/relative/basename resolution і backlinks для матеріалізованих нотаток; source не переписується, code spans/fences пропускаються.
+- [ ] Додати lazy resolution remote-only relative/root-relative images і raw HTML `<img>`; repository assets залишаються звичайними файлами.
+- [ ] Додати background Markdown indexing за MD-Editor SearchSync pattern, щоб backlinks включали remote-only нотатки без повного синхронного завантаження.
 - [ ] Відновлення відкритих вкладок має lazy-load тільки вміст документів, потрібних цим вкладкам.
 
 Критерій завершення: відкриття репозиторію не завантажує blob-и; відкриття файла завантажує тільки його; повторне відкриття з незміненим SHA не робить зайвого blob-запиту.
@@ -355,7 +357,8 @@ GitNotes є наступним етапом MD-Editor для роботи з Git
 - [ ] Unit tests: manifest diff, missing local body, stale cache SHA, local overlay, rename/move/delete, commit plan.
 - [ ] IndexedDB integration: lazy materialization, restart, cache reuse, quota/error, migration з уже імпортованого full snapshot.
 - [ ] Playwright з GitHub API fixtures: tree-only connect, one-file fetch, repeated open cache hit, multi-format open, branch switch, refresh, conflict resolution, commit sparse cache.
-- [ ] Playwright interoperability fixtures, створені за conventions MD-Editor: relative/root images з remote-only cache, `[[target]]` / `[[target|alias]]`, backlinks, code examples, URL-encoded asset paths, note-owned GitNotes attachments vs repository assets.
+- [x] Playwright fixture для MD-Editor `[[path|alias]]`: Preview відкриває існуючу remote note без зміни source; unit tests охоплюють backlinks, root/relative/basename resolution і code examples.
+- [ ] Playwright fixtures для relative/root images із remote-only cache, raw HTML images, URL-encoded asset paths і різниці між note-owned GitNotes attachments та repository assets.
 - [ ] Real GitHub integration на окремому тестовому репозиторії: connect, tree, open, edit, commit, external remote change, refresh, conflict, resolution.
 - [ ] Performance fixture з великою кількістю шляхів і сумарним розміром blobs у гігабайтах (без реального завантаження всіх blobs).
 - [ ] Переконатися, що перший екран залежить від розміру metadata tree, а не від сумарного розміру всіх файлів.
@@ -397,7 +400,7 @@ GitNotes є наступним етапом MD-Editor для роботи з Git
 - Підключення репозиторію не викликає Git Blob endpoint для кожного файла.
 - Дерево відображається до завантаження вмісту.
 - Відкриття файла завантажує лише потрібний Blob.
-- Markdown notes та assets, створені MD-Editor, коректно читаються, включно з wiki links/backlinks і віддаленими image references.
+- MD-Editor wiki links/backlinks читаються для матеріалізованих нотаток; remote-only backlinks потребують background indexing. Remote image references ще не пройшли acceptance tests.
 - Повторне відкриття з тим самим SHA використовує кеш.
 - Working Tree, refresh і commit працюють, навіть якщо більшість remote blobs відсутні в IndexedDB.
 - Зміни користувача захищені від перезапису.
@@ -419,7 +422,7 @@ GitNotes є наступним етапом MD-Editor для роботи з Git
 - Сумісність з MD-Editor: **обов'язкова acceptance вимога для етапів 2 і 8; gaps задокументовані**.
 - Етап 0 (контракти та baseline): **завершений**.
 - Етап 1 (remote manifest і дерево без blob bodies): **завершений**; branch-scoped manifest зберігається в IndexedDB, VFS/tree показує remote-only nodes без порожніх локальних документів, початкове підключення не завантажує blob bodies.
-- Етап 2 (fetch-on-open): **частково завершений**; remote-only Markdown та binary nodes матеріалізуються при відкритті, повторне відкриття використовує кеш, per-file loading/race guard і large-file confirmation реалізовані. MD-Editor legacy interoperability adapter і lazy restore open tabs ще не завершені.
+- Етап 2 (fetch-on-open): **частково завершений**; remote-only Markdown та binary nodes матеріалізуються при відкритті, повторне відкриття використовує кеш, per-file loading/race guard і large-file confirmation реалізовані. MD-Editor wiki-link Preview/navigation і backlinks для матеріалізованих нотаток реалізовані; remote-only images/raw HTML та lazy restore open tabs залишаються.
 - Етапи 3–8: **не розпочаті**.
 - Реальні вимірювання production network / часів: **ще не виконані**.
 - Обмеження поточного проміжного стану: явний safe refresh досі завантажує повний blob snapshot; remote-only nodes не можна rename/move/delete до завершення manifest-based Working Tree overlay і sparse commit.
@@ -445,6 +448,8 @@ CI run `49064096554` on `ba06d8ef50907eb3b9cc6232fe065b15644354f7` passed Unit t
 | 2026-12-13 | GitNotes `4a76556ef517175e83aefe6ff71d907419de3127` | Stage 2: per-file loading and large-file confirmation | Added per-file spinner/aria-busy, duplicate-open guard, latest-open sequence and confirmation before downloading files over 50 MiB. E2E covers cancel-without-blob, concurrent opens and preservation of an unmaterialized file through commit. CI run `49069196149` passed Unit tests, Chromium and Production build. |
 
 | 2026-12-13 | GitNotes `659673b08941d049f2f709c5ae21e5b34fac2881` | CI regression diagnosis | CI run `49069490859` found two E2E issues: the remote-link fixture dropped a linked note from later mocked branch trees, falsely simulating its deletion; the branch-switch test edited a note before its initial remote validation completed, leaving a version-choice dialog over the repository picker. The next test correction retains the linked blob in each branch snapshot and waits for initial validation before editing. |
+
+| 2026-12-13 | GitNotes `cd2f9c49bd519a8de58d53115eee796825aa1124` | E2E fixture correction | Retained the linked remote Markdown file in mocked branch snapshots and waited for initial remote validation before editing in the branch-isolation test. CI run `49070227456` passed Unit tests, Chromium (90 tests) and Production build. |
 
 ### Implementation note: manifest-backed VFS and fetch-on-open
 

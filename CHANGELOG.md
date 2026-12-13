@@ -6,6 +6,8 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
+- Read MD-Editor legacy wiki links (`[[target]]`, `[[path/to/note]]`, `[[target|alias]]`) in Preview and Backlinks without rewriting Markdown source; resolve root/relative/basename targets and ignore code examples.
+
 - Align branch-switch and remote-link regression fixtures with lazy materialization: wait for initial remote validation before editing and retain linked remote files in mocked branch snapshots.
 
 - Add per-file remote fetch loading state, duplicate-open protection and latest-open race guard. Warn and require confirmation before downloading GitHub blobs larger than 50 MiB; canceling the warning sends no blob request.

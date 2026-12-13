@@ -4,6 +4,7 @@ import { marked, type Tokens } from 'marked';
 import { codeLanguages } from './code-languages';
 import { findTaskMarkers } from './task-markers';
 import { parseGitNoteImageTitle } from './image-interactions';
+import { rewriteLegacyWikiLinksForPreview } from './legacy-markdown-links';
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, character => ({
@@ -61,8 +62,12 @@ export async function renderMarkdown(
   resolveAttachment?: (id: string) => Promise<Blob>,
   onAttachmentUrl?: (placeholder: string, objectUrl: string) => void,
   resolveWorkspaceImage?: (target: string) => Promise<Blob | null>,
+  resolveWorkspaceWikiLink?: (target: string) => string | null,
 ): Promise<string> {
-  const tokens = marked.lexer(content, { gfm: true });
+  const renderedContent = resolveWorkspaceWikiLink
+    ? rewriteLegacyWikiLinksForPreview(content, resolveWorkspaceWikiLink)
+    : content;
+  const tokens = marked.lexer(renderedContent, { gfm: true });
   const pending = new Map<string, Promise<LanguageSupport>>();
   const attachmentTokens: Array<{ token: Tokens.Image; id: string }> = [];
   const workspaceImageTokens: Array<{ token: Tokens.Image; target: string }> = [];
