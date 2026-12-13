@@ -216,12 +216,14 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    const result = await new Promise<{ remoteNoteCount: number; baselinePaths: string[] }>((resolve, reject) => {
+    const result = await new Promise<{ remoteNotePaths: string[]; baselinePaths: string[] }>((resolve, reject) => {
       const transaction = db.transaction(['notes', 'remoteFiles'], 'readonly');
       const notes = transaction.objectStore('notes').getAll();
       const baseline = transaction.objectStore('remoteFiles').getAll();
       transaction.oncomplete = () => resolve({
-        remoteNoteCount: notes.result.filter((item: { repositoryId: string }) => item.repositoryId === 'github:owner/notes#main').length,
+        remoteNotePaths: notes.result
+          .filter((item: { repositoryId: string }) => item.repositoryId === 'github:owner/notes#main')
+          .map((item: { path: string }) => item.path),
         baselinePaths: baseline.result.filter((item: { repositoryId: string }) => item.repositoryId === 'github:owner/notes#main').map((item: { path: string }) => item.path),
       });
       transaction.onerror = () => reject(transaction.error);
@@ -229,7 +231,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
     db.close();
     return result;
   });
-  expect(deletedState.remoteNoteCount).toBe(0);
+  expect(deletedState.remoteNotePaths).toEqual(['AI corrected/SWAM/SKID Weryfikacja temperatur.md']);
   expect(deletedState.baselinePaths).toContain('README.md');
   await expect(page.getByTestId('working-tree-panel')).toContainText('Видалено');
   await expect(page.getByTestId('working-tree-panel')).toContainText('README.md');
