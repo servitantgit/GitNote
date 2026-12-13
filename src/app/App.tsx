@@ -525,14 +525,25 @@ export function App() {
 
       const snapshot = await client.getRepositorySnapshot(branch);
       if (sequence !== remoteOpenSequenceRef.current) return;
-      const manager = managerRef.current;
-      if (manager) {
-        manager.registerRepository({ ...repository, lastKnownHead: snapshot.headSha });
-        persistWorkspace(manager);
-      }
       const baseline = await database.remoteFiles.where('documentId').equals(documentId).first();
-      const remotePath = baseline?.path ?? record.path;
-      const remoteFile = snapshot.files.find(file => file.path === remotePath);
+      let remotePath = baseline?.path ?? record.path;
+      let remoteFile = snapshot.files.find(file => file.path === remotePath);
+      let previousPath: string | undefined;
+      if (!remoteFile && baseline) {
+        const basename = remotePath.split('/').at(-1);
+        const sameName = snapshot.files.filter(file => file.path.split('/').at(-1) === basename);
+        const sameSha = snapshot.files.filter(file => file.sha === baseline.sha);
+        const movedFile = sameName.length === 1 ? sameName[0] : sameSha.length === 1 ? sameSha[0] : undefined;
+        if (movedFile) {
+          previousPath = remotePath;
+          remotePath = movedFile.path;
+          remoteFile = movedFile;
+        } else if (sameName.length > 1 || sameSha.length > 1) {
+          const candidates = [...new Set([...sameName, ...sameSha].map(file => file.path))].slice(0, 10);
+          setStorageError(`Віддалений файл «${baseline.path}» переміщено, але відповідник неоднозначний: ${candidates.join(' | ')}`);
+          return;
+        }
+      }
       const currentNote = documentType === 'note' ? notesRef.current.find(note => note.id === documentId) : undefined;
       const localDirty = record.syncState !== 'clean'
         || (currentNote ? dirtyNoteIds.current.has(documentId) || dirtyTitleNoteIds.current.has(documentId) : false)
@@ -540,15 +551,24 @@ export function App() {
       const baseSha = baseline?.sha ?? record.baseSha;
       const baseMode = baseline?.mode ?? record.baseMode;
       const remoteChanged = remoteFile
-        ? remoteFile.sha !== baseSha || remoteFile.mode !== baseMode
+        ? remoteFile.path !== baseline?.path || remoteFile.sha !== baseSha || remoteFile.mode !== baseMode
         : Boolean(baseline || baseSha);
-      if (!remoteChanged && !localDirtyAtOpen && preferredChoice !== 'remote') return;
-      if (!remoteFile && !baseline && !baseSha) return;
+      const updateKnownHead = () => {
+        const currentManager = managerRef.current;
+        const currentRepository = currentManager?.getSnapshot().repositories.find(item => item.id === repositoryId);
+        if (currentManager && currentRepository && currentRepository.lastKnownHead !== snapshot.headSha) {
+          currentManager.registerRepository({ ...currentRepository, lastKnownHead: snapshot.headSha });
+          persistWorkspace(currentManager);
+        }
+      };
+      if (!remoteChanged && !localDirtyAtOpen && !localDirty && preferredChoice !== 'remote') { updateKnownHead(); return; }
+      if (!remoteFile && !baseline && !baseSha) { updateKnownHead(); return; }
 
       const change: RemoteRepositoryChange = {
         id: `${remoteFile ? (baseline || baseSha ? 'modified' : 'added') : 'deleted'}:${remotePath}`,
         kind: remoteFile ? (baseline || baseSha ? 'modified' : 'added') : 'deleted',
-        path: remotePath,
+        path: remoteFile?.path ?? remotePath,
+        previousPath,
         baseSha,
         remoteSha: remoteFile?.sha,
         conflictsWithLocal: true,
@@ -559,7 +579,7 @@ export function App() {
       if (sequence !== remoteOpenSequenceRef.current) return;
 
       let choice: 'local' | 'remote' = preferredChoice ?? 'remote';
-      if (localDirtyAtOpen || (remoteChanged && localDirty)) {
+      if (localDirtyAtOpen || localDirty) {
         const selected = preferredChoice ?? await requestWorkspaceVersionChoice({
           title: 'Є локальна та віддалена версії',
           message: `Файл «${record.path}» має локальні дані, які відрізняються від GitHub.`,
@@ -596,53 +616,77 @@ export function App() {
 
       if (documentType === 'binary' && choice === 'local' && binaryUiState[documentId]?.dirty) {
         await resolveRemoteWorkspaceConflict(repositoryId, change, downloaded, 'keep-local');
+        updateKnownHead();
         setStorageError(null);
         return;
       }
 
-      await resolveRemoteWorkspaceConflict(
+      const resolutionResult = await resolveRemoteWorkspaceConflict(
         repositoryId,
         change,
         downloaded,
         choice === 'remote' ? 'take-remote' : 'keep-local',
       );
+      updateKnownHead();
 
-      if (documentType === 'note') {
-        if (choice === 'remote') {
-          editorStatesRef.current.delete(documentId);
-          scrollPositionsRef.current.delete(documentId);
-          dirtyNoteIds.current.delete(documentId);
-          dirtyTitleNoteIds.current.delete(documentId);
-        }
-        const meta = (await documentSource.list()).find(item => item.id === documentId);
-        if (!meta) {
-          setNotes(current => current.filter(note => note.id !== documentId));
-        } else {
-          const refreshed = { ...meta, ...await documentSource.read(documentId) };
-          setNotes(current => current.some(note => note.id === documentId)
-            ? current.map(note => note.id === documentId ? refreshed : note)
-            : [...current, refreshed]);
-        }
-      } else if (choice === 'remote' && !remoteFile) {
-        setBinaryDocumentRecords(current => { const next = { ...current }; delete next[documentId]; return next; });
-        setBinaryUiState(current => { const next = { ...current }; delete next[documentId]; return next; });
-      } else {
-        const refreshed = await binaryDocumentSource.read(documentId);
-        if (choice === 'remote' || !binaryUiState[documentId]?.dirty) {
-          setBinaryDocumentRecords(current => ({ ...current, [documentId]: refreshed }));
-        }
-        if (choice === 'remote') {
-          setBinaryUiState(current => ({
-            ...current,
-            [documentId]: { dirty: false, saveState: 'saved', printRequest: 0, downloadRequest: 0 },
-          }));
+      const changedIds = choice === 'remote'
+        ? [...new Set([...resolutionResult.updatedDocumentIds, ...resolutionResult.createdDocumentIds])]
+        : [documentId];
+      const removedIds = new Set(resolutionResult.removedDocumentIds);
+      if (choice === 'remote') {
+        for (const id of changedIds) {
+          editorStatesRef.current.delete(id);
+          scrollPositionsRef.current.delete(id);
+          dirtyNoteIds.current.delete(id);
+          dirtyTitleNoteIds.current.delete(id);
         }
       }
-
-      if (choice === 'remote' && !remoteFile) {
+      for (const id of removedIds) {
+        editorStatesRef.current.delete(id);
+        scrollPositionsRef.current.delete(id);
+        dirtyNoteIds.current.delete(id);
+        dirtyTitleNoteIds.current.delete(id);
+        managerRef.current?.closeTab(`note:${id}`);
+        managerRef.current?.closeTab(`binary:${id}`);
+      }
+      if (removedIds.size > 0) {
         const currentManager = managerRef.current;
-        currentManager?.closeTab(`${documentType}:${documentId}`);
         if (currentManager) persistWorkspace(currentManager);
+      }
+      const [noteMetas, binaryMetas] = await Promise.all([documentSource.list(), binaryDocumentSource.list()]);
+      const refreshedNotes = await Promise.all(changedIds
+        .filter(id => noteMetas.some(meta => meta.id === id))
+        .map(async id => {
+          const meta = noteMetas.find(item => item.id === id)!;
+          return { ...meta, ...await documentSource.read(id) };
+        }));
+      const refreshedBinaries = await Promise.all(changedIds
+        .filter(id => binaryMetas.some(meta => meta.id === id))
+        .map(id => binaryDocumentSource.read(id)));
+      setNotes(current => {
+        const nextNotes = current.filter(note => !removedIds.has(note.id));
+        for (const note of refreshedNotes) {
+          const index = nextNotes.findIndex(item => item.id === note.id);
+          if (index >= 0) nextNotes[index] = note;
+          else nextNotes.push(note);
+        }
+        return nextNotes;
+      });
+      setBinaryDocumentRecords(current => {
+        const nextRecords = { ...current };
+        for (const id of removedIds) delete nextRecords[id];
+        for (const document of refreshedBinaries) nextRecords[document.id] = document;
+        return nextRecords;
+      });
+      if (choice === 'remote') {
+        setBinaryUiState(current => {
+          const nextState = { ...current };
+          for (const id of removedIds) delete nextState[id];
+          for (const document of refreshedBinaries) {
+            nextState[document.id] = { dirty: false, saveState: 'saved', printRequest: 0, downloadRequest: 0 };
+          }
+          return nextState;
+        });
       }
       await refreshFileNodes(repositoryId);
       setStorageError(null);
@@ -659,7 +703,7 @@ export function App() {
     const record = documentType === 'note'
       ? notesRef.current.find(note => note.id === documentId)
       : binaryDocumentRecords[documentId];
-    if (!tab || !repository || repository.id === LOCAL_REPOSITORY_ID || !record?.path || !record.baseSha) return;
+    if (!snapshot || !tab || !repository || repository.id === LOCAL_REPOSITORY_ID || snapshot.activeRepositoryId !== repository.id || !record?.path || !record.baseSha) return;
     const hasLocalChanges = record.syncState !== 'clean'
       || (documentType === 'note'
         ? dirtyNoteIds.current.has(documentId) || dirtyTitleNoteIds.current.has(documentId)

@@ -27,7 +27,10 @@ export async function resolveRemoteWorkspaceConflict(
   if (!repositoryId.trim()) throw new Error('A repository ID is required.');
   if (!change.conflictsWithLocal) throw new Error('This remote change does not conflict with local work.');
   const path = normalizeWorkspacePath(change.path);
-  if (!path || path !== change.path || path.split('/').some(segment => validateWorkspaceName(segment) !== segment)) {
+  const previousPath = change.previousPath ? normalizeWorkspacePath(change.previousPath) : path;
+  if (!path || path !== change.path || path.split('/').some(segment => validateWorkspaceName(segment) !== segment)
+    || !previousPath || previousPath !== (change.previousPath ?? change.path)
+    || previousPath.split('/').some(segment => validateWorkspaceName(segment) !== segment)) {
     throw new Error(`Unsafe repository path: ${change.path}`);
   }
   if (change.kind === 'deleted' ? remoteFile !== null : !remoteFile || remoteFile.path !== path) {
@@ -52,8 +55,8 @@ export async function resolveRemoteWorkspaceConflict(
         database.binaryDocuments.where('repositoryId').equals(repositoryId).toArray(),
         database.remoteFiles.where('repositoryId').equals(repositoryId).toArray(),
       ]);
-      const baselineFile = baseline.find(file => file.path === path);
-      if (change.kind === 'added' && baselineFile) throw new Error('The remote addition is already present in the local baseline.');
+      const baselineFile = baseline.find(file => file.path === previousPath);
+      if (change.kind === 'added' && baselineFile && !change.previousPath) throw new Error('The remote addition is already present in the local baseline.');
       if (change.kind !== 'added' && !baselineFile) throw new Error('The original remote baseline for this conflict is missing.');
 
       const noteById = new Map(notes.map(note => [note.id, note]));

@@ -8,6 +8,7 @@ All notable changes to GitNotes are documented here.
 
 - Revalidate GitHub-backed documents when tabs are restored or files are reopened; fetch changed blobs on demand and ask before choosing between a pre-existing local draft and the remote version. Do not interrupt edits made after the current open request began when the remote baseline has not changed.
 - Provide one explicit Save control for every editable document format: Markdown, HTML, DOCX, XLSX and PPTX. Office/HTML Save serializes the live editor buffer, persists it locally, then commits that saved content to GitHub when the document is remote-backed. Local documents save to IndexedDB; read-only PDF/images do not show Save. Retain GitHub Discard and Working Tree Commit for their existing remote workflows.
+- Reconcile remote folder/file renames on open using a unique basename or blob-SHA match; update the local path and internal links transactionally, and refuse ambiguous matches.
 
 - Fix rendered Markdown internal navigation: same-origin GitNotes URLs and relative/root-relative file links open matching files in the current note's repository workspace, including URL-encoded nested paths. If the in-memory file tree is stale, refresh the repository-scoped VFS before reporting a missing file; do not let valid internal links fall through to the public sign-in route. Add a Chromium click-through regression scenario.
 

@@ -2,9 +2,9 @@ import { expect, test } from '@playwright/test';
 
 test('refreshes an open GitHub note from the branch and offers local or remote content when both changed', async ({ page }) => {
   const versions = new Map<string, Buffer>([
-    ['readme-blob-1', Buffer.from('# Initial version\n\nLoaded from GitHub.', 'utf8')],
-    ['readme-blob-2', Buffer.from('# Remote version two\n\nFetched after reload.', 'utf8')],
-    ['readme-blob-3', Buffer.from('# Remote version three\n\nChanged again.', 'utf8')],
+    ['readme-blob-1', Buffer.from('# Initial version\n\n[Linked note](</AI corrected/SWAM/SKID Weryfikacja temperatur.md>)', 'utf8')],
+    ['readme-blob-2', Buffer.from('# Remote version two\n\n[Linked note](</Work Notes/SWAM/SKID Weryfikacja temperatur.md>)', 'utf8')],
+    ['readme-blob-3', Buffer.from('# Remote version three\n\n[Linked note](</Work Notes/SWAM/SKID Weryfikacja temperatur.md>)', 'utf8')],
   ]);
   let remoteHead = 'remote-head-1';
   let remoteFiles = [
@@ -40,8 +40,8 @@ test('refreshes an open GitHub note from the branch and offers local or remote c
     } else if (url.pathname === '/repos/owner/notes/git/ref/heads/main') {
       await fulfillJson({ object: { sha: remoteHead } });
     } else if (url.pathname === `/repos/owner/notes/git/commits/${remoteHead}`) {
-      await fulfillJson({ tree: { sha: 'remote-tree' } });
-    } else if (url.pathname === '/repos/owner/notes/git/trees/remote-tree') {
+      await fulfillJson({ tree: { sha: `tree-${remoteHead}` } });
+    } else if (url.pathname === `/repos/owner/notes/git/trees/tree-${remoteHead}`) {
       await fulfillJson({ tree: remoteFiles });
     } else if (url.pathname.startsWith('/repos/owner/notes/git/blobs/')) {
       const sha = url.pathname.split('/').at(-1)!;
@@ -77,12 +77,14 @@ test('refreshes an open GitHub note from the branch and offers local or remote c
   // A browser reload restores the local tab, then validates its content against GitHub.
   remoteHead = 'remote-head-2';
   remoteFiles = [
-    { path: 'README.md', type: 'blob', sha: 'readme-blob-2', size: versions.get('readme-blob-2')!.length, mode: '100644' },
+    { path: 'Work Notes/README.md', type: 'blob', sha: 'readme-blob-2', size: versions.get('readme-blob-2')!.length, mode: '100644' },
   ];
   await page.reload();
+  await page.getByRole('button', { name: 'Work Notes', exact: true }).click();
   await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Source', exact: true }).click();
   await expect(page.locator('.cm-content')).toContainText('Remote version two');
+  await expect(page.locator('.cm-content')).toContainText('Work Notes/SWAM/SKID Weryfikacja temperatur.md');
 
   // A persisted local draft must be offered even when GitHub has not changed.
   await page.locator('.cm-content').fill('# Local draft\n\nKeep this local version.');
@@ -96,14 +98,14 @@ test('refreshes an open GitHub note from the branch and offers local or remote c
   // A newer remote blob also requires an explicit choice.
   remoteHead = 'remote-head-3';
   remoteFiles = [
-    { path: 'README.md', type: 'blob', sha: 'readme-blob-3', size: versions.get('readme-blob-3')!.length, mode: '100644' },
+    { path: 'Work Notes/README.md', type: 'blob', sha: 'readme-blob-3', size: versions.get('readme-blob-3')!.length, mode: '100644' },
   ];
   await page.getByRole('button', { name: 'README.md', exact: true }).click();
   const choice = page.getByRole('dialog', { name: 'Є локальна та віддалена версії' });
   await expect(choice).toBeVisible();
   await choice.getByRole('button', { name: 'Відкрити локальну' }).click();
   await expect(page.locator('.cm-content')).toContainText('Local draft');
-  const save = page.getByRole('button', { name: 'Save на GitHub' });
+  const save = page.getByRole('button', { name: 'Save', exact: true });
   const discard = page.getByRole('button', { name: 'Discard локальні зміни' });
   await expect(save).toBeEnabled();
   await expect(discard).toBeEnabled();
@@ -124,6 +126,8 @@ test('refreshes an open GitHub note from the branch and offers local or remote c
   await expect(save).toBeDisabled();
   expect(writes.some(write => write.method === 'POST' && write.path.endsWith('/git/blobs'))).toBe(true);
   expect(writes.filter(write => write.method === 'POST' && write.path.endsWith('/git/commits'))).toHaveLength(1);
+  expect(writes.some(write => write.method === 'POST' && write.path.endsWith('/git/trees')
+    && JSON.stringify(write.body.tree).includes('Work Notes/README.md'))).toBe(true);
   expect(writes.some(write => write.method === 'PATCH' && write.path.endsWith('/git/refs/heads/main')
     && write.body.sha === 'saved-commit' && write.body.force === false)).toBe(true);
 });

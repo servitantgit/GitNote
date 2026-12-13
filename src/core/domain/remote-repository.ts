@@ -14,6 +14,8 @@ export interface RemoteRepositoryChange {
   id: string;
   kind: RemoteRepositoryChangeKind;
   path: string;
+  /** Original baseline path when the same remote document was moved to path. */
+  previousPath?: string;
   baseSha?: string;
   remoteSha?: string;
   conflictsWithLocal: boolean;
