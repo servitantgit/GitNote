@@ -58,7 +58,7 @@ test('lists GitHub repositories and connects the selected branch tree', async ({
 });
 
 
-test('keeps each imported branch in an independent local workspace', async ({ page }) => {
+test('keeps each connected branch in an independent local workspace', async ({ page }) => {
   const branchData = {
     main: { head: 'main-head', tree: 'main-tree', path: 'main.md', blob: 'main-blob', content: '# Main branch' },
     develop: { head: 'develop-head', tree: 'develop-tree', path: 'develop.md', blob: 'develop-blob', content: '# Develop branch' },
@@ -123,7 +123,11 @@ test('keeps each imported branch in an independent local workspace', async ({ pa
   await expect(activeRepository).toHaveValue('github:owner/notes#main');
   const mainFile = page.getByRole('button', { name: 'main.md', exact: true });
   await expect(mainFile).toBeVisible();
+  const initialMainValidation = page.waitForRequest(request => request.url().endsWith('/git/ref/heads/main'));
   await mainFile.click();
+  await initialMainValidation;
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('.cm-content')).toContainText('Main branch');
   await page.locator('.cm-content').fill('# Main branch local edit');
   await expect.poll(async () => page.evaluate(async () => {
@@ -151,7 +155,11 @@ test('keeps each imported branch in an independent local workspace', async ({ pa
 
   await activeRepository.selectOption('github:owner/notes#main');
   await expect(page.getByRole('button', { name: 'main.md', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'main.md', exact: true }).click();
+  await page.waitForLoadState('networkidle');
+  const mainVersionChoice = page.getByRole('dialog', { name: 'Є локальна та віддалена версії' });
+  if (await mainVersionChoice.isVisible()) {
+    await mainVersionChoice.getByRole('button', { name: 'Відкрити локальну' }).click();
+  }
   await expect(page.locator('.cm-content')).toContainText('Main branch local edit');
   await activeRepository.selectOption('github:owner/notes#develop');
   await expect(page.getByRole('button', { name: 'develop.md', exact: true })).toBeVisible();

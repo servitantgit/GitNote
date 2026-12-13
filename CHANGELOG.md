@@ -6,6 +6,8 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
+- Align branch-switch and remote-link regression fixtures with lazy materialization: wait for initial remote validation before editing and retain linked remote files in mocked branch snapshots.
+
 - Add per-file remote fetch loading state, duplicate-open protection and latest-open race guard. Warn and require confirmation before downloading GitHub blobs larger than 50 MiB; canceling the warning sends no blob request.
 
 - Switch new GitHub branch connections to metadata-only manifests and remote-only VFS nodes. Initial connect no longer downloads every blob or creates empty local documents; opening a remote-only node fetches its blob by manifest SHA and materializes it into the existing VFS node. Preserve the previous manifest across a changed HEAD/reconnect and do not advance it through unresolved local conflicts. Remote-only rename/move/delete remain disabled until manifest-based Working Tree support is implemented.

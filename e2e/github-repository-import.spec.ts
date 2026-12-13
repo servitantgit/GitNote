@@ -228,6 +228,7 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
     { path: 'README.md', type: 'blob', sha: 'readme-blob-remote', size: markdownBytes.length + 8, mode: '100644' },
     { path: 'assets/data.bin', type: 'blob', sha: 'binary-blob', size: binaryBytes.length, mode: '100644' },
     { path: 'remote-only.md', type: 'blob', sha: 'remote-only-blob', size: 12, mode: '100644' },
+    { path: 'AI corrected/SWAM/SKID Weryfikacja temperatur.md', type: 'blob', sha: 'linked-note-blob', size: linkedMarkdownBytes.length, mode: '100644' },
     { path: 'large.bin', type: 'blob', sha: 'large-blob', size: 60 * 1024 * 1024, mode: '100644' },
   ];
   const writesBeforeRemoteCheck = gitWrites.length;
@@ -244,6 +245,8 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
   remoteFiles = [
     { path: 'README.md', type: 'blob', sha: 'readme-blob', size: markdownBytes.length, mode: '100644' },
     { path: 'assets/data.bin', type: 'blob', sha: 'binary-blob', size: binaryBytes.length, mode: '100644' },
+    { path: 'AI corrected/SWAM/SKID Weryfikacja temperatur.md', type: 'blob', sha: 'linked-note-blob', size: linkedMarkdownBytes.length, mode: '100644' },
+    { path: 'large.bin', type: 'blob', sha: 'large-blob', size: 60 * 1024 * 1024, mode: '100644' },
   ];
 
   await repositorySelect.selectOption('local-workspace');
