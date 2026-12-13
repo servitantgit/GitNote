@@ -42,6 +42,8 @@ test('keeps Markdown images rendered during mobile pinch, pan and reset in Live 
   await expect(page.evaluate(() => window.innerHeight)).resolves.toBe(844);
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
   await createNoteFromMenu(page);
+  // The mobile sidebar is an intentional overlay drawer; close it before interacting with editor tabs.
+  await page.getByRole('button', { name: 'Закрити навігацію' }).click();
   await page.getByLabel('Назва нотатки').fill('Mobile image zoom');
   const content = [
     '# Mobile image zoom',
