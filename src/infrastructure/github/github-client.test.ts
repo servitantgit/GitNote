@@ -118,8 +118,8 @@ describe('GitHubClient', () => {
     });
     expect(fetcher).toHaveBeenCalledTimes(5);
     expect(String(fetcher.mock.calls[2][0])).toContain('recursive=1');
-    expect(String(fetcher.mock.calls[3][0])).toEndWith('/git/trees/root-tree');
-    expect(String(fetcher.mock.calls[4][0])).toEndWith('/git/trees/docs-tree');
+    expect(String(fetcher.mock.calls[3][0]).endsWith('/git/trees/root-tree')).toBe(true);
+    expect(String(fetcher.mock.calls[4][0]).endsWith('/git/trees/docs-tree')).toBe(true);
   });
 
   it('rejects a truncated directory tree instead of returning an incomplete manifest', async () => {
