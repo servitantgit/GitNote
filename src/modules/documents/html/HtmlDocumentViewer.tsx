@@ -13,9 +13,10 @@ interface Props {
   printRequest: number;
   downloadRequest: number;
   saveRequest: number;
+  onSaveRequestHandled: () => void;
 }
 
-export function HtmlDocumentViewer({ document, editable = true, theme, onSave, onDirtyChange, onError, printRequest, downloadRequest, saveRequest }: Props) {
+export function HtmlDocumentViewer({ document, editable = true, theme, onSave, onDirtyChange, onError, printRequest, downloadRequest, saveRequest, onSaveRequestHandled }: Props) {
   const controller = useMemo(() => createViewerController(), []);
   const viewerState = useViewerState(controller);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -31,8 +32,9 @@ export function HtmlDocumentViewer({ document, editable = true, theme, onSave, o
 
   useEffect(() => {
     if (saveRequest === 0 || viewerState.loading || !viewerState.kind) return;
+    onSaveRequestHandled();
     void controller.save().catch(error => onErrorRef.current(error instanceof Error ? error : new Error(String(error))));
-  }, [controller, saveRequest, viewerState.loading, viewerState.kind]);
+  }, [controller, onSaveRequestHandled, saveRequest, viewerState.loading, viewerState.kind]);
 
   useEffect(() => {
     if (downloadRequest === 0 || viewerState.loading || !viewerState.kind) return;
