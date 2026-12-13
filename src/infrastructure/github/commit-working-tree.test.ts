@@ -56,7 +56,7 @@ describe('Working Tree commit plan', () => {
     ])).rejects.toThrow('Resolve the conflict');
   });
 
-  it('builds a Save plan for only the selected document', () => {
+  it('builds a Save plan for only the selected document', async () => {
     const documents = [
       { id: 'moved', repositoryId: 'repo', title: 'New', path: 'new.md', content: 'changed', syncState: 'dirty' as const, baseSha: 'old-blob', baseMode: '100755' as const, createdAt: 1, updatedAt: 5, kind: 'note' as const },
       { id: 'edited', repositoryId: 'repo', title: 'edit.pdf', path: 'edit.pdf', content: new Blob([new Uint8Array([0, 1])]), mediaType: 'application/pdf', size: 2, syncState: 'dirty' as const, baseSha: 'pdf-old', baseMode: '100644' as const, createdAt: 1, updatedAt: 6, kind: 'binary' as const },

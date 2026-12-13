@@ -665,7 +665,7 @@ export function App() {
     const snapshot = manager?.getSnapshot();
     const tab = snapshot?.tabs.find(item => workspaceTabDocumentId(item) === documentId);
     const repository = snapshot?.repositories.find(item => item.id === tab?.repositoryId);
-    if (!tab || !repository || repository.id === LOCAL_REPOSITORY_ID || snapshot?.activeRepositoryId !== repository.id) return;
+    if (!manager || !tab || !repository || repository.id === LOCAL_REPOSITORY_ID || snapshot?.activeRepositoryId !== repository.id) return;
     if (documentType === 'binary' && binaryUiState[documentId]?.dirty) {
       setStorageError('Спочатку збережіть зміни документа локально, потім натисніть Save для GitHub.');
       return;

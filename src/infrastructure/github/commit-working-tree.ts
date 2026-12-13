@@ -74,7 +74,7 @@ export async function commitWorkspaceDocument(
   const target = documents.find(document => document.id === documentId);
   if (!target || !target.path) throw new Error('The document is no longer present in the local workspace.');
   if (target.syncState === 'conflict') throw new Error(`Resolve the conflict for "${target.path}" before saving.`);
-  const plan = buildDocumentCommitPlan(documentId, baseline, documents);
+  const plan = await buildDocumentCommitPlan(documentId, baseline, documents);
   if (!plan.changes.length || !plan.documents.length) return null;
 
   const commit = await client.commitChanges(branch, message, plan.changes, expectedHead);
