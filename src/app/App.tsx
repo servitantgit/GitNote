@@ -1863,7 +1863,19 @@ export function App() {
       {storageError && <div className="storage-error" role="alert"><pre>{storageError}</pre><button type="button" className="storage-error-copy" aria-label="Копіювати діагностику" onClick={() => { if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(storageError); }}><Copy size={14} />Копіювати</button></div>}
       <div className="workspace">
         {sidebarOpen && <button type="button" className="sidebar-backdrop" aria-label="Закрити навігацію" onClick={toggleSidebar} />}
-        {sidebarOpen && <aside className="sidebar">
+        {sidebarOpen && <aside className="sidebar" style={{ width: sidebarWidth }}>
+          <button type="button" className="sidebar-resize-handle" role="separator" aria-orientation="vertical" aria-label="Змінити ширину бічної панелі" aria-valuemin={220} aria-valuemax={420} aria-valuenow={sidebarWidth} tabIndex={0}
+            onPointerDown={event => { if (event.pointerType === 'mouse') event.currentTarget.setPointerCapture(event.pointerId); }}
+            onPointerMove={event => {
+              if (event.buttons !== 1) return;
+              const sidebarLeft = event.currentTarget.parentElement?.getBoundingClientRect().left ?? 0;
+              setSidebarWidth(Math.max(220, Math.min(420, event.clientX - sidebarLeft)));
+            }}
+            onKeyDown={event => {
+              if (event.key === 'ArrowLeft') setSidebarWidth(width => Math.max(220, width - 16));
+              if (event.key === 'ArrowRight') setSidebarWidth(width => Math.min(420, width + 16));
+            }}
+          />
           <nav className={`sidebar-context-tabs${isRemoteRepository ? "" : " single-context"}`} role="tablist" aria-label="Робочі контексти">
             <button type="button" role="tab" aria-selected={sidebarView === 'files'} className={sidebarView === 'files' ? 'active' : ''} onClick={() => setSidebarView('files')}>
               <Files size={15} /><span>Файли</span>
