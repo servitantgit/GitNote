@@ -65,6 +65,10 @@ Every feature change must include regression coverage appropriate to its behavio
 - The editor exposes a development-only Playwright hook for reading the coordinator's logical position and the active CodeMirror adapter's position; production builds exclude this diagnostic hook.
 - Scroll regression coverage exercises Source/Live/Preview transitions, Live's simultaneous bidirectional synchronization including fractional slow-wheel input, independent per-note positions, Preview image-load/resize notifications, and minimap click/drag navigation across all three single-pane editor modes.
 
+## Remote repository manifest contract
+
+`RemoteRepositoryManifest` is a metadata-only snapshot for one repository workspace and branch. It binds the branch HEAD to a validated list of regular-file paths, blob SHAs, Git modes, sizes and format classifications. It deliberately excludes blob bodies and local document IDs, keeping remote metadata independent from locally materialized documents. The GitHub tree reader constructs this contract without blob requests. The current connection/import flow has not switched to this contract yet; persistence and remote-only VFS integration remain planned.
+
 ## Workspace manager and UI integration
 
 `WorkspaceManager` keeps repository registrations, globally open document tabs, active-tab selection and active remote-repository focus as separate state.

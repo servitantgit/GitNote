@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { downloadGitHubRepositoryFiles } from './github-repository-loader';
+import { downloadGitHubRepositoryFiles, readGitHubRepositoryManifest } from './github-repository-loader';
 import type { GitHubClient } from './github-client';
 
 function base64(value: string | Uint8Array): string {
@@ -102,5 +102,31 @@ describe('downloadGitHubRepositoryFiles', () => {
       files: [{ path: 'shortcut', sha: 'link-sha', size: 8, mode: '120000' }],
     }, { 'link-sha': { contentBase64: base64('target.md'), size: 8 } });
     await expect(downloadGitHubRepositoryFiles(api, 'main')).rejects.toThrow('Unsupported Git file mode');
+  });
+});
+
+describe('readGitHubRepositoryManifest', () => {
+  it('reads the branch tree metadata without downloading any blob bodies', async () => {
+    const api = client({
+      headSha: 'manifest-head',
+      files: [
+        { path: 'README.md', sha: 'readme-sha', size: 42, mode: '100644' },
+        { path: 'assets/logo.png', sha: 'logo-sha', size: 2048, mode: '100755' },
+      ],
+    }, {});
+
+    const manifest = await readGitHubRepositoryManifest(api, 'github:owner/repo#main', 'main');
+
+    expect(manifest).toMatchObject({
+      repositoryId: 'github:owner/repo#main',
+      branch: 'main',
+      headSha: 'manifest-head',
+      files: [
+        { path: 'README.md', sha: 'readme-sha', size: 42, mode: '100644', kind: 'note' },
+        { path: 'assets/logo.png', sha: 'logo-sha', size: 2048, mode: '100755', kind: 'binary' },
+      ],
+    });
+    expect(api.getRepositorySnapshot).toHaveBeenCalledOnce();
+    expect(api.getBlobBase64).not.toHaveBeenCalled();
   });
 });

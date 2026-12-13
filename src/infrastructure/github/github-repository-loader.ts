@@ -1,4 +1,5 @@
 import { detectDocumentFormat } from '../../core/domain/document-format';
+import { createRemoteRepositoryManifest, type RemoteRepositoryManifest } from '../../core/domain/remote-manifest';
 import { base64ToBytes } from './github-client';
 import type { GitHubClient, GitHubFile } from './github-client';
 import { importRemoteWorkspaceFiles, type RemoteWorkspaceImportFile } from '../storage/local-workspace-file-system';
@@ -15,6 +16,27 @@ const MIME_TYPES: Record<string, string> = {
 function mediaTypeForPath(path: string): string {
   const extension = path.split('/').at(-1)?.split('.').at(-1)?.toLowerCase() ?? '';
   return MIME_TYPES[extension] ?? detectDocumentFormat(path).mimeType ?? 'application/octet-stream';
+}
+
+/** Reads the complete branch tree as metadata only; no Git blob endpoint is called. */
+export async function readGitHubRepositoryManifest(
+  client: GitHubClient,
+  repositoryId: string,
+  branch: string,
+): Promise<RemoteRepositoryManifest> {
+  const snapshot = await client.getRepositorySnapshot(branch);
+  return createRemoteRepositoryManifest(
+    repositoryId,
+    branch,
+    snapshot.headSha,
+    snapshot.files.map(file => ({
+      path: file.path,
+      sha: file.sha,
+      size: file.size,
+      mode: file.mode as '100644' | '100755',
+      kind: detectDocumentFormat(file.path).id === 'markdown' ? 'note' : 'binary',
+    })),
+  );
 }
 
 export async function downloadGitHubRepositoryFile(

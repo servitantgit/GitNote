@@ -9,6 +9,7 @@ This document records the repository's current implementation and approved direc
 
 ## Product
 
+
 GitNotes is a separate editor project whose initial foundation was created before Git/GitHub capabilities were added. The working MD-Editor is its roadmap and reference implementation, not merely a visual example: preserve proven editor and Git workflows while extending document formats, migrating to CodeMirror 6, improving the interface and strengthening mobile support. MD-Editor itself must never be modified. GitNotes is a multi-format browser workspace over user-owned GitHub repositories with explicit Git version control. Its approved remote-first target loads repository metadata and the file tree first, then fetches file contents on demand; the current implementation still performs a full initial snapshot import, and the transition is planned in `docs/Remote-first-workspace.md`. IndexedDB drafts and cache are implementation mechanisms, not the original product identity or a local-first product goal. It is not a Markdown-first editor, a collaborative Google Docs clone, an Obsidian graph or a code IDE. Markdown is one supported format among several.
 
 The workspace provides format-appropriate handling for Markdown, HTML, DOCX, XLSX, PPTX, PDF and images. Markdown, HTML and Office files are editable; PDF and images are read-only. Other regular files imported from GitHub are retained as binary Blobs and can be downloaded even when no viewer/editor exists. Local picker import, GitHub snapshot import, download and print behavior are specified in the format support matrix below. Cross-format conversion is not implemented.
@@ -320,6 +321,11 @@ The top bar exposes separate Search, Help and Settings actions. Selecting or cre
 
 
 ## Remote-first migration progress
+
+## Remote repository manifest (initial implementation slice)
+
+The remote-first transition now has a typed metadata-only contract in `src/core/domain/remote-manifest.ts`. A manifest is scoped to one repository workspace and branch and records the snapshot HEAD plus each regular file's repository-relative path, blob SHA, Git mode, size and note/binary classification. It contains no blob body and no local document ID. `readGitHubRepositoryManifest()` reads the branch tree and constructs this contract without calling the Git blob endpoint. The contract validates paths, duplicate/file-parent collisions, supported regular-file modes, SHA and size. This is a foundation only: the current connection flow still uses the existing full import; IndexedDB persistence, remote-only VFS nodes and lazy materialization are not yet enabled.
+
 
 - Stage 0 contract/source baseline is complete. Stage 1 is in progress; the first implementation slice handles GitHub recursive-tree truncation without fetching blob bodies.
 - When the recursive Git tree response is marked `truncated`, GitNotes now traverses directory tree SHAs non-recursively and prefixes child paths to build the complete metadata file list. If an individual directory response is also truncated or malformed, the operation fails explicitly rather than accepting an incomplete manifest.

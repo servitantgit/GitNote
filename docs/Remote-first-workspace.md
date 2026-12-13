@@ -1,6 +1,6 @@
 # Remote-first workspace: діагностика, порівняння та план переходу
 
-**Статус:** етап 0 (контракти та baseline) завершено; етап 1 у роботі. Перший підкрок: fallback на non-recursive tree traversal для truncated recursive tree.  
+**Статус:** етап 0 завершено; етап 1 у роботі. Реалізовано tree truncation fallback і metadata-only manifest contract/reader. Збереження manifest у IndexedDB та remote-only VFS nodes ще попереду.  
 **Гілка:** `main`  
 **Базовий стан коду під час аналізу:** `70b85f857bce9593fdb85bf2c647e87d36607a35`  
 **Еталон для порівняння:** окремий репозиторій [MD-Editor](https://github.com/servitantgit/MD-Editor). Його код і deployment не змінювати.
@@ -269,8 +269,8 @@ GitNotes є наступним етапом MD-Editor для роботи з Git
 
 ### Етап 1. Remote manifest і дерево без blob bodies
 
-- [ ] Визначити manifest contract та відповідальність за snapshot HEAD.
-- [ ] Зберігати всі remote paths/SHA/mode/size без завантаження blob content.
+- [x] Визначити manifest contract та відповідальність за snapshot HEAD: `RemoteRepositoryManifest` містить repository ID, branch, HEAD, шляхи, blob SHA, mode, size та класифікацію формату; без blob body і локального document ID.
+- [ ] Зберігати всі remote paths/SHA/mode/size без завантаження blob content. Наступний підкрок: additive IndexedDB persistence для manifest.
 - [ ] Побудувати VFS/tree view з remote manifest плюс локальних папок/файлів.
 - [ ] Відокремити remote-only file node від локально матеріалізованого документа.
 - [ ] Зберегти branch isolation і глобальні вкладки.
@@ -417,9 +417,9 @@ GitNotes є наступним етапом MD-Editor для роботи з Git
 - Архітектурний напрямок remote-first: **затверджений**.
 - Сумісність з MD-Editor: **обов'язкова acceptance вимога для етапів 2 і 8; gaps задокументовані**.
 - Етап 0 (контракти та baseline): **завершений**.
-- Етап 1 (remote manifest і дерево без blob bodies): **у роботі**; fallback для truncated recursive tree реалізовано в коді та покрито unit-тестами; решта етапу не завершена.
+- Етап 1 (remote manifest і дерево без blob bodies): **у роботі**; fallback для truncated recursive tree реалізовано; `RemoteRepositoryManifest` і metadata-only reader додані та покриті unit-тестами. Manifest persistence, remote-only VFS nodes і tree UI ще не реалізовані.
 - Реальні вимірювання production network / часів: **ще не виконані**.
 - Перехід коду на lazy loading: **ще не реалізований**.
-- Characterization test Stage 0: **додано; очікує CI для нового commit**.
+- Characterization test Stage 0: **додано; CI run `49042288909` пройшов успішно**.
 
-| 2026-12-13 | GitNotes `4ac9991786ee001c2fd7c7b50937d4689c6dfd58` → next commit | Stage 1 subtask: truncated tree fallback | Added non-recursive traversal after a truncated recursive tree; directory-level truncation remains a hard error. Unit regression tests cover nested paths and incomplete directory rejection. CI result is recorded after the new commit completes. |
+| 2026-12-13 | GitNotes `a7ecbd65c69702dcb4c334362a9b13083d66facd` | Stage 1: manifest contract and metadata reader | Added a validated metadata-only manifest contract and a GitHub tree reader that makes no blob requests. Unit tests cover metadata mapping and path/mode/size validation. IndexedDB persistence and remote-only VFS integration remain pending. |
