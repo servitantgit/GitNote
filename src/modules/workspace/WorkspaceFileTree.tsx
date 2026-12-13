@@ -16,6 +16,7 @@ interface Props {
   onDelete: (node: WorkspaceFileNode) => void;
   disabled?: boolean;
   loadingPaths?: ReadonlySet<string>;
+  changeStatusByPath?: Readonly<Record<string, 'M' | 'A'>>;
 }
 
 export function WorkspaceFileTree({
@@ -29,6 +30,7 @@ export function WorkspaceFileTree({
   onDelete,
   disabled = false,
   loadingPaths,
+  changeStatusByPath,
 }: Props) {
   const treeRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(['Notes', 'Documents']));
@@ -208,11 +210,13 @@ export function WorkspaceFileTree({
       }
       const loadingKey = `${node.repositoryId}\u0000${node.path}`;
       const isLoading = loadingPaths?.has(loadingKey) ?? false;
+      const changeStatus = changeStatusByPath?.[node.path];
+      const changeLabel = changeStatus === 'M' ? 'Змінено' : changeStatus === 'A' ? 'Додано' : '';
       return (
         <div className="file-tree-entry" key={node.id}>
           <button
             type="button"
-            className={`file-tree-row file-row${selectedPath === node.parentPath ? ' in-selected-folder' : ''}${activeDocumentId === node.documentId ? ' active-file' : ''}${isLoading ? ' is-loading' : ''}`}
+            className={`file-tree-row file-row${selectedPath === node.parentPath ? ' in-selected-folder' : ''}${activeDocumentId === node.documentId ? ' active-file' : ''}${isLoading ? ' is-loading' : ''}${changeStatus ? ' has-change' : ''}`}
             aria-current={activeDocumentId === node.documentId ? 'page' : undefined}
             aria-busy={isLoading || undefined}
             style={{ paddingLeft: 28 + depth * 16 }}
@@ -221,10 +225,11 @@ export function WorkspaceFileTree({
             onDragStart={event => { if (!node.documentId || isLoading) return; event.dataTransfer.setData('text/plain', node.path); event.dataTransfer.effectAllowed = 'move'; }}
             onDragEnd={() => setDropTargetPath(null)}
             onClick={() => { setOpenMenuPath(null); onOpenFile(node); }}
-            title={isLoading ? `Завантаження ${node.path}…` : node.path}
+            title={isLoading ? `Завантаження ${node.path}…` : changeLabel ? `${node.path} · ${changeLabel}` : node.path}
           >
             {isLoading ? <LoaderCircle className="file-tree-loading-icon" size={15} aria-hidden="true" /> : <WorkspaceFileIcon name={node.name} />}
-            <span>{node.name}</span>
+            <span className="file-tree-name">{node.name}</span>
+            {changeStatus && <span className="file-tree-change-status" aria-hidden="true" title={changeLabel}>{changeStatus}</span>}
           </button>
           {renderActions(node)}
         </div>

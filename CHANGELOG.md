@@ -6,6 +6,8 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
+- Reuse the Working Tree state for MD-Editor-style file change markers: bold filenames with `M` for modified/renamed files and `A` for additions; show a compact dirty dot on changed remote-backed tabs without marking clean files on open. Add a Chromium regression test.
+
 - Add account Logout with explicit warnings for unsaved workspace changes and browser-only attachments; clear GitNotes IndexedDB/cache data without touching GitHub repositories, preserve device preferences and GitHub rate-limit safeguards, and synchronize logout across open tabs.
 
 - Refocus the workspace around the active document: compact the sidebar and separate Files, Git Working Tree and read-only commit History into distinct navigation contexts. Keep Save/Discard with the active document and batch Commit in Git.

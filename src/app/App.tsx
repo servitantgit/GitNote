@@ -223,6 +223,19 @@ export function App() {
   const activeBinaryUi = activeBinaryDocument
     ? binaryUiState[activeBinaryDocument.id] ?? { dirty: false, saveState: 'saved' as SaveState, printRequest: 0, downloadRequest: 0 }
     : null;
+  const fileChangeStatusByPath = useMemo(() => {
+    const statuses: Record<string, 'M' | 'A'> = {};
+    for (const change of workingTreeChanges) {
+      if (change.kind === 'added') statuses[change.path] = 'A';
+      else if (change.kind === 'modified' || change.kind === 'renamed') statuses[change.path] = 'M';
+    }
+    for (const document of Object.values(binaryDocumentRecords)) {
+      if (document.repositoryId === activeRepositoryId && document.path && binaryUiState[document.id]?.dirty) {
+        statuses[document.path] = 'M';
+      }
+    }
+    return statuses;
+  }, [activeRepositoryId, binaryDocumentRecords, binaryUiState, workingTreeChanges]);
   activeNoteIdRef.current = activeNote?.id ?? null;
   notesRef.current = notes;
 
@@ -1860,6 +1873,7 @@ export function App() {
               onDelete={node => void deleteTreeNode(node)}
               disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting}
               loadingPaths={remoteFileLoadingPaths}
+              changeStatusByPath={fileChangeStatusByPath}
             />
             <div className="sidebar-footer"><span className="status-dot" />{isRemoteRepository ? 'Зміни зберігаються локально' : 'Лише локальне збереження'}</div>
           </>}
@@ -1875,6 +1889,9 @@ export function App() {
               const note = isNote ? notes.find(item => item.id === documentId) : null;
               const binary = !isNote ? binaryDocumentRecords[documentId] : null;
               const title = note?.title || binary?.title || tab.title || 'Без назви'; const inactive = tab.repositoryId !== activeRepositoryId;
+              const hasUncommittedChanges = isNote
+                ? Boolean(note && note.repositoryId !== LOCAL_REPOSITORY_ID && note.syncState !== 'clean')
+                : Boolean(binary && binary.repositoryId !== LOCAL_REPOSITORY_ID && (binary.syncState !== 'clean' || binaryUiState[documentId]?.dirty));
               return <div ref={tab.id === workspace.activeTabId ? activeTabElementRef : undefined} className={`document-tab${tab.id === workspace.activeTabId ? ' active' : ''}${inactive ? ' inactive' : ''}`} key={tab.id}>
                 <button role="tab" aria-selected={tab.id === workspace.activeTabId} onClick={() => {
                   const manager = managerRef.current;
@@ -1882,7 +1899,7 @@ export function App() {
                   if (manager) persistWorkspace(manager);
                   if (isNote) { const selected = notes.find(item => item.id === documentId); if (selected) openNote(selected); }
                   else void openBinaryDocument(documentId);
-                }} title={inactive ? 'Репозиторій не активний. Локальне редагування доступне.' : title}>{inactive && <LockKeyhole size={12} />}<span>{title}</span>{binaryUiState[documentId]?.dirty && <span aria-label="Є незбережені зміни">•</span>}</button>
+                }} title={inactive ? 'Репозиторій не активний. Локальне редагування доступне.' : title}>{inactive && <LockKeyhole size={12} />}<span>{title}</span>{hasUncommittedChanges && <span className="tab-dirty-indicator" aria-label="Є незбережені зміни" title="Є незбережені зміни">•</span>}</button>
                 <button className="tab-close" aria-label="Закрити вкладку" title={`Закрити ${title}`} onClick={() => closeTab(tab.id)}><X size={13} /></button>
               </div>;
             })}

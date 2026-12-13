@@ -227,3 +227,64 @@ test('Git and commit history open as separate sidebar contexts', async ({ page }
   await expect(page.locator('.workspace-file-tree')).toBeVisible();
   await expect(historyPanel).toHaveCount(0);
 });
+
+
+test('shows MD-Editor-style modified markers only after a remote document is edited', async ({ page }) => {
+  const markdown = '# Original README';
+  await page.addInitScript(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-token'));
+  await page.route('https://api.github.com/**', async route => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS',
+        'access-control-allow-headers': 'authorization, x-github-api-version, accept, content-type',
+      }});
+      return;
+    }
+    const fulfillJson = (json: unknown, status = 200) => route.fulfill({
+      status, json, headers: { 'access-control-allow-origin': '*' },
+    });
+    const url = new URL(route.request().url());
+    if (url.pathname === '/user/repos') {
+      await fulfillJson([{
+        id: 42, name: 'notes', full_name: 'owner/notes', private: true,
+        description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' },
+      }]);
+    } else if (url.pathname === '/repos/owner/notes/branches') {
+      await fulfillJson([{ name: 'main', commit: { sha: 'head-sha' } }]);
+    } else if (url.pathname === '/repos/owner/notes/git/ref/heads/main') {
+      await fulfillJson({ object: { sha: 'head-sha' } });
+    } else if (url.pathname === '/repos/owner/notes/git/commits/head-sha') {
+      await fulfillJson({ tree: { sha: 'tree-sha' } });
+    } else if (url.pathname === '/repos/owner/notes/git/trees/tree-sha') {
+      await fulfillJson({ tree: [{
+        path: 'README.md', type: 'blob', sha: 'readme-blob',
+        size: Buffer.byteLength(markdown), mode: '100644',
+      }] });
+    } else if (url.pathname === '/repos/owner/notes/git/blobs/readme-blob') {
+      await fulfillJson({
+        encoding: 'base64', content: Buffer.from(markdown).toString('base64'),
+        size: Buffer.byteLength(markdown),
+      });
+    } else {
+      await fulfillJson({ message: 'Unexpected test endpoint: ' + url.pathname }, 404);
+    }
+  });
+
+  await page.goto('/app');
+  await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
+  await page.getByRole('button', { name: 'Підключити', exact: true }).click();
+  await expect(page.getByLabel('Активний репозиторій')).toHaveValue('github:owner/notes#main');
+
+  const file = page.getByRole('button', { name: 'README.md', exact: true });
+  await expect(file).toBeVisible();
+  await file.click();
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('README');
+  await expect(file.locator('.file-tree-change-status')).toHaveCount(0);
+  await expect(page.locator('.document-tab .tab-dirty-indicator')).toHaveCount(0);
+
+  await page.locator('.cm-content').fill('# Edited locally');
+  await expect(file.locator('.file-tree-change-status')).toHaveText('M');
+  await expect(file.locator('.file-tree-name')).toHaveCSS('font-weight', '700');
+  await expect(page.locator('.document-tab .tab-dirty-indicator')).toBeVisible();
+});
