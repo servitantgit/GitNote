@@ -54,7 +54,7 @@ test('lists GitHub repositories and connects the selected branch tree', async ({
   const connected = page.getByRole('region', { name: 'Додані репозиторії' });
   await expect(connected).toContainText('owner/notes');
   await expect(connected).toContainText('develop');
-  await expect(connected).toContainText('Зміни зберігаються локально. Коміти та перегляд/розв’язання конфліктів доступні в панелі «Зміни Git».');
+  await expect(connected).toContainText('Зміни зберігаються локально. Коміти та перегляд/розв’язання конфліктів доступні на вкладці «Git».');
 });
 
 

@@ -134,7 +134,7 @@ export function GitHubConnectionDialog({ connectedRepositories, onConnect, onClo
             <section className="github-connected-list" aria-label="Додані репозиторії">
               <h3>Додані до GitNotes</h3>
               {connectedRepositories.map(repository => <div key={repository.id}><strong>{repository.owner}/{repository.name}</strong><span>{repository.selectedBranch ?? repository.defaultBranch}</span></div>)}
-              <p>Зміни зберігаються локально. Коміти та перегляд/розв’язання конфліктів доступні в панелі «Зміни Git».</p>
+              <p>Зміни зберігаються локально. Коміти та перегляд/розв’язання конфліктів доступні на вкладці «Git».</p>
             </section>
           )}
         </div>
