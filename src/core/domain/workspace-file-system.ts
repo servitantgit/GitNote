@@ -60,7 +60,7 @@ export function resolveWorkspaceLinkPath(documentPath: string, target: string, c
   const value = String(target ?? '').trim();
   if (!value || value.startsWith('#')) return null;
   try {
-    if (/^[a-z][a-z\\d+.-]*:/i.test(value) || value.startsWith('//')) {
+    if (/^[a-z][a-z\d+.-]*:/i.test(value) || value.startsWith('//')) {
       const url = new URL(value, currentOrigin);
       if (url.origin !== new URL(currentOrigin).origin || (url.protocol !== 'http:' && url.protocol !== 'https:')) return null;
       return resolveWorkspaceAssetPath(documentPath, url.pathname);
