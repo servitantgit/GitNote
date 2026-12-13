@@ -382,7 +382,7 @@ The remote-first flow uses a typed metadata-only contract in `src/core/domain/re
 
 ### Mobile Markdown image zoom regression
 
-- Playwright Chromium now emulates a 390×844 mobile viewport with two-touch input and exercises both Live and Preview. The scenario pinches an image, pans the zoomed viewport, restores the original scale, and verifies that the image remains connected, decoded and laid out throughout.
+- Playwright Chromium now emulates a 390×844 mobile viewport with two-touch input and exercises both Live and Preview. The scenario establishes a 2× browser page scale, pans the visible Preview scroll surface, restores the original scale, and verifies that the image remains connected, decoded and laid out throughout.
 - The test attaches screenshots at the zoomed and reset states and verifies that the Markdown source persisted in IndexedDB is unchanged.
 - This is automated Chromium mobile emulation, not a physical-device test. A real handset check remains separate acceptance evidence.
 
@@ -406,5 +406,12 @@ The remote-first flow uses a typed metadata-only contract in `src/core/domain/re
 - Correction: close the drawer using the visible top-bar navigation toggle, then assert that the sidebar has been removed before interacting with editor tabs. Keep the viewport, image loading, pinch, pan, reset, image-integrity and IndexedDB source-preservation checks unchanged. Do not use forced clicks, skip the test or weaken assertions. Verify all three required CI jobs on the exact correction SHA.
 
 ### Mobile image zoom browser-test scope
+
+### CI diagnostic: mobile zoom pan coordinates
+
+- CI run 49146707588 on commit 3aea504e6d4898a354724d4f64c9e1211095f0cd: Unit tests and Production build passed; Chromium reported 93 passed and 1 failed. The only failure was the pan assertion in `e2e/mobile-image-zoom.spec.ts`.
+- The test used the center of the Preview element's layout-viewport bounding box as a CDP screen input coordinate after applying a 2× page scale. Those coordinate spaces are not interchangeable: the layout center can map outside the visible emulated screen, so the synthetic touch scroll does not reach the Preview.
+- Correction: intersect Preview's layout bounds with the visible visual viewport, translate that point into screen DIP using the visual viewport offset and scale, and assert that the Preview has scrollable content and that the actual Preview scroll position changes after the touch scroll. This keeps the user gesture path under test and does not replace it with programmatic scrolling.
+- Verify Unit tests, Chromium browser tests and Production build on the exact correction commit before treating the regression as fixed.
 
 The Chromium mobile image regression test verifies that Markdown images remain present, loaded and visible in Live and Preview while the mobile page is zoomed, panned and reset. Headless Chromium's `Input.synthesizePinchGesture` did not change `visualViewport.scale` in CI (the value remained 1), so the test now uses the CDP page-scale emulation command to establish the same browser zoom state deterministically. This tests rendering and scroll behavior under page zoom, but does not claim to verify physical touch-pinch gesture recognition. The test retains image integrity, pan-state change, reset-to-1x and IndexedDB source-preservation assertions.

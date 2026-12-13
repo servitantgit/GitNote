@@ -67,6 +67,8 @@ test('keeps Markdown images rendered during mobile page zoom, pan and reset in L
       scrollX: window.scrollX,
       scrollY: window.scrollY,
       previewScrollTop: preview?.scrollTop ?? 0,
+      previewScrollHeight: preview?.scrollHeight ?? 0,
+      previewClientHeight: preview?.clientHeight ?? 0,
     };
   });
 
@@ -118,17 +120,40 @@ test('keeps Markdown images rendered during mobile page zoom, pan and reset in L
     expect(Number(afterPinch.opacity)).toBeGreaterThan(0);
 
     const beforePan = await readPanState();
+    expect(beforePan.previewScrollHeight).toBeGreaterThan(beforePan.previewClientHeight);
     const previewBounds = await preview.boundingBox();
     if (!previewBounds) throw new Error(mode + ' preview has no bounds during pan.');
+
+    // DOM bounds are in layout-viewport coordinates. After page scaling, CDP
+    // input coordinates are screen DIP, so translate through the visual viewport.
+    // Aim at the visible part of Preview rather than its off-screen layout center.
+    const gesturePoint = await page.evaluate(bounds => {
+      const viewport = window.visualViewport;
+      if (!viewport) throw new Error('Visual viewport is unavailable during pan.');
+      const left = Math.max(bounds.x, viewport.offsetLeft);
+      const top = Math.max(bounds.y, viewport.offsetTop);
+      const right = Math.min(bounds.x + bounds.width, viewport.offsetLeft + viewport.width);
+      const bottom = Math.min(bounds.y + bounds.height, viewport.offsetTop + viewport.height);
+      if (right <= left || bottom <= top) {
+        throw new Error('Preview does not intersect the visible visual viewport during pan.');
+      }
+      const x = ((left + right) / 2 - viewport.offsetLeft) * viewport.scale;
+      const y = ((top + bottom) / 2 - viewport.offsetTop) * viewport.scale;
+      if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) {
+        throw new Error('Translated pan point is outside the emulated screen.');
+      }
+      return { x, y };
+    }, previewBounds);
+
     await cdp.send('Input.synthesizeScrollGesture', {
-      x: previewBounds.x + previewBounds.width / 2,
-      y: previewBounds.y + previewBounds.height / 2,
+      ...gesturePoint,
       xDistance: 0,
       yDistance: 120,
       speed: 800,
       gestureSourceType: 'touch',
     });
-    await expect.poll(readPanState).not.toEqual(beforePan);
+    await expect.poll(() => preview.evaluate(element => element.scrollTop))
+      .not.toBe(beforePan.previewScrollTop);
 
     const afterPan = await image.evaluate(element => {
       const imageElement = element as HTMLImageElement;
