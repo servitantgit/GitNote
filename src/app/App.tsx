@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EditorState } from '@codemirror/state';
 import type { DocumentScrollPosition } from '../modules/editor/navigation/scroll-position';
-import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, Trash2, Check, AlertCircle, LoaderCircle, X, LockKeyhole, FilePlus2, Plus, Github } from 'lucide-react';
+import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, Trash2, Check, AlertCircle, LoaderCircle, X, LockKeyhole, FilePlus2, Plus, Github, Copy } from 'lucide-react';
 import { WorkspaceCreateMenu } from '../modules/workspace/WorkspaceCreateMenu';
 import { createOfficeDocumentBlob, type OfficeDocumentKind } from '../modules/documents/create-office-document';
 import { EditorWorkspace } from '../modules/editor/EditorWorkspace';
@@ -35,7 +35,7 @@ import { downloadDocument } from '../modules/documents/document-download';
 import { printMarkdownDocument } from '../modules/documents/markdown-print';
 import { githubBranchWorkspaceId, WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType, type WorkspaceSnapshot } from '../core/domain/workspace';
 import { GitHubConnectionDialog, type GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
-import { GitHubClient, GitHubConflictError, GitHubRateLimitError } from '../infrastructure/github/github-client';
+import { GitHubApiError, GitHubClient, GitHubConflictError, GitHubRateLimitError } from '../infrastructure/github/github-client';
 import { downloadGitHubRepositoryFile, downloadGitHubRepositoryFiles, importGitHubRepository } from '../infrastructure/github/github-repository-loader';
 import { cacheRemoteWorkspaceFile } from '../infrastructure/storage/local-workspace-file-system';
 import { commitWorkingTree } from '../infrastructure/github/commit-working-tree';
@@ -652,22 +652,47 @@ export function App() {
       setStorageError('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
       return true;
     }
-    const branch = repository.selectedBranch ?? repository.defaultBranch;
+
+    // The source tab owns its branch context, independently of the repository picker.
+    const branch = activeTab?.repositoryId === repositoryId
+      ? activeTab.branch
+      : repository.selectedBranch ?? repository.defaultBranch;
+    const diagnostic = {
+      remoteTree: 'not requested',
+      remoteFile: 'not checked',
+      blobDownload: 'not started',
+      localCache: 'not updated',
+      documentOpen: 'not started',
+    };
     void (async () => {
       const client = new GitHubClient(token, repository.owner, repository.name);
+      diagnostic.remoteTree = 'requesting';
       const snapshot = await client.getRepositorySnapshot(branch);
+      diagnostic.remoteTree = `loaded; head=${snapshot.headSha}; files=${snapshot.files.length}`;
       const remoteFile = snapshot.files.find(file => file.path === path);
-      if (!remoteFile) throw new Error(`Файл "${path}" не знайдено у гілці "${branch}" репозиторію GitHub.`);
+      if (!remoteFile) {
+        diagnostic.remoteFile = 'not found (exact, case-sensitive path match)';
+        const filename = path.split('/').at(-1)?.toLowerCase();
+        const similarPaths = snapshot.files
+          .filter(file => file.path.split('/').at(-1)?.toLowerCase() === filename)
+          .map(file => file.path)
+          .slice(0, 10);
+        throw new Error(`Target path is absent from the returned Git tree. Same-filename paths: ${similarPaths.join(' | ') || '(none)'}`);
+      }
+      diagnostic.remoteFile = `found; sha=${remoteFile.sha}; size=${remoteFile.size}; mode=${remoteFile.mode}`;
+      diagnostic.blobDownload = 'requesting';
       const downloaded = await downloadGitHubRepositoryFile(client, snapshot, path);
-      if (!downloaded) throw new Error(`GitHub не повернув вміст файла "${path}".`);
+      if (!downloaded) throw new Error('The target disappeared from the snapshot before blob download.');
+      diagnostic.blobDownload = `downloaded; kind=${downloaded.kind}`;
       const cachedNode = await cacheRemoteWorkspaceFile(repositoryId, downloaded);
+      diagnostic.localCache = `cached; nodeId=${cachedNode.id}; documentId=${cachedNode.documentId ?? '(missing)'}`;
       const refreshedNodes = await listWorkspaceTree(repositoryId);
       if (workspace?.activeRepositoryId === repositoryId) setFileNodes(refreshedNodes);
 
-      if (!cachedNode.documentId) throw new Error(`Файл "${path}" не має локального документа.`);
+      if (!cachedNode.documentId) throw new Error(`File "${path}" has no local document record after caching.`);
       if (downloaded.kind === 'note') {
         const meta = (await documentSource.list()).find(item => item.id === cachedNode.documentId);
-        if (!meta) throw new Error(`Не вдалося прочитати метадані нотатки "${path}".`);
+        if (!meta) throw new Error(`Note metadata for "${path}" was not found after caching.`);
         const note = { ...meta, ...await documentSource.read(meta.id) };
         setNotes(current => current.some(item => item.id === note.id)
           ? current.map(item => item.id === note.id ? note : item)
@@ -677,11 +702,32 @@ export function App() {
       } else {
         await openBinaryDocument(cachedNode.documentId);
       }
+      diagnostic.documentOpen = 'opened';
     })().catch(error => {
-      setStorageError(error instanceof Error ? error.message : `Не вдалося завантажити файл "${path}" із GitHub.`);
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      const apiDetails = error instanceof GitHubApiError
+        ? `\nhttpStatus: ${error.status}\napiEndpoint: ${error.endpoint}`
+        : '';
+      const details = [
+        'GitNotes internal-link diagnostic',
+        `repositoryId: ${repositoryId}`,
+        `repository: ${repository.owner}/${repository.name}`,
+        `branch: ${branch}`,
+        `sourceNote: ${activeNote.path}`,
+        `originalTarget: ${target}`,
+        `resolvedPath: ${path}`,
+        'localTreeBeforeLookup: miss',
+        `remoteTree: ${diagnostic.remoteTree}`,
+        `remoteFile: ${diagnostic.remoteFile}`,
+        `blobDownload: ${diagnostic.blobDownload}`,
+        `localCache: ${diagnostic.localCache}`,
+        `documentOpen: ${diagnostic.documentOpen}`,
+        `error: ${errorMessage}${apiDetails}`,
+      ].join('\n');
+      setStorageError(details);
     });
     return true;
-  }, [activeNote, fileNodes, openFileNode, openNote, openBinaryDocument, workspace]);
+  }, [activeNote, activeTab, fileNodes, openFileNode, openNote, openBinaryDocument, workspace]);
 
   const importBinaryDocument = useCallback(async (file: File) => {
     try {
@@ -1198,7 +1244,7 @@ export function App() {
           <button className="icon-button" aria-label="Налаштування" title="Налаштування" onClick={() => setSettingsOpen(true)}><Settings size={18} /></button>
         </div>
       </header>
-      {storageError && <div className="storage-error" role="alert">{storageError}</div>}
+      {storageError && <div className="storage-error" role="alert"><pre>{storageError}</pre><button type="button" className="storage-error-copy" aria-label="Копіювати діагностику" onClick={() => { if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(storageError); }}><Copy size={14} />Копіювати</button></div>}
       <div className="workspace">
         {sidebarOpen && <button type="button" className="sidebar-backdrop" aria-label="Закрити навігацію" onClick={toggleSidebar} />}
         {sidebarOpen && <aside className="sidebar">

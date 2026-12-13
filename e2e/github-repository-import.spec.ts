@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test('downloads a GitHub repository into IndexedDB and switches the visible workspace without replacing local files', async ({ page }) => {
-  const markdown = '# Remote README\n\nLoaded from GitHub.\n\n[Open linked note](/AI%20corrected/SWAM/SKID%20Weryfikacja%20temperatur.md)';
+  const markdown = '# Remote README\n\nLoaded from GitHub.\n\n[Open linked note](/AI%20corrected/SWAM/SKID%20Weryfikacja%20temperatur.md)\n\n[Missing linked note](/AI%20corrected/SWAM/NotFound.md)';
   const markdownBytes = Buffer.from(markdown, 'utf8');
   const linkedMarkdown = '# SKID Weryfikacja temperatur\n\nOpened from an internal Markdown link.';
   const linkedMarkdownBytes = Buffer.from(linkedMarkdown, 'utf8');
@@ -80,6 +80,16 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('SKID Weryfikacja temperatur');
   await expect(page).toHaveURL(/\/app$/);
   await page.getByRole('button', { name: 'README.md', exact: true }).click();
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('README');
+  await page.getByRole('tab', { name: 'Preview', exact: true }).click();
+  await page.getByRole('link', { name: 'Missing linked note', exact: true }).click();
+  const linkDiagnostic = page.getByRole('alert');
+  await expect(linkDiagnostic).toContainText('repository: owner/notes');
+  await expect(linkDiagnostic).toContainText('branch: main');
+  await expect(linkDiagnostic).toContainText('sourceNote: README.md');
+  await expect(linkDiagnostic).toContainText('resolvedPath: AI corrected/SWAM/NotFound.md');
+  await expect(linkDiagnostic).toContainText('remoteFile: not found');
+  await expect(linkDiagnostic.getByRole('button', { name: 'Копіювати діагностику' })).toBeVisible();
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('README');
   await page.getByRole('tab', { name: 'Source', exact: true }).click();
   await expect(page.locator('.cm-content')).toBeVisible();
