@@ -1,6 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie';
 import type { WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { RemoteFileBaseline } from '../../core/domain/working-tree';
+import type { RemoteRepositoryManifest } from '../../core/domain/remote-manifest';
 import type { BinaryDocumentRecord, DocumentAttachmentRecord, DocumentRecord } from '../../core/domain/document-source';
 import { normalizeWorkspacePath, type WorkspaceFileNode } from '../../core/domain/workspace-file-system';
 import { DEFAULT_PREFERENCES, type AppPreferences } from '../../modules/settings/preferences';
@@ -22,6 +23,8 @@ interface StoredWorkspace {
 }
 
 interface StoredPreferences { id: string; value: AppPreferences; updatedAt: number; }
+
+export interface StoredRemoteRepositoryManifest extends RemoteRepositoryManifest { id: string; }
 
 export interface LocalSearchDocument {
   id: string;
@@ -46,6 +49,7 @@ class GitNotesDatabase extends Dexie {
   settings!: EntityTable<StoredPreferences, 'id'>;
   noteAttachments!: EntityTable<DocumentAttachmentRecord, 'id'>;
   remoteFiles!: EntityTable<RemoteFileBaseline, 'id'>;
+  remoteManifests!: EntityTable<StoredRemoteRepositoryManifest, 'id'>;
 
   constructor() {
     // Keep the existing database name so previously saved GitNote notes remain accessible.
@@ -179,7 +183,14 @@ class GitNotesDatabase extends Dexie {
       workspaces: 'id, updatedAt', fileNodes: 'id, repositoryId, [repositoryId+path], [repositoryId+parentPath], [repositoryId+kind], documentId',
       binaryDocuments: 'id, repositoryId, title, createdAt, updatedAt, path, syncState', searchDocuments: 'id, documentType, sourceUpdatedAt, *grams',
       settings: 'id', noteAttachments: 'id, noteId, createdAt', remoteFiles: 'id, repositoryId, path, documentId',
-    });;
+    });
+    this.version(12).stores({
+      drafts: 'id, repositoryId, path, updatedAt', notes: 'id, repositoryId, title, createdAt, updatedAt, path, syncState',
+      workspaces: 'id, updatedAt', fileNodes: 'id, repositoryId, [repositoryId+path], [repositoryId+parentPath], [repositoryId+kind], documentId',
+      binaryDocuments: 'id, repositoryId, title, createdAt, updatedAt, path, syncState', searchDocuments: 'id, documentType, sourceUpdatedAt, *grams',
+      settings: 'id', noteAttachments: 'id, noteId, createdAt', remoteFiles: 'id, repositoryId, path, documentId',
+      remoteManifests: 'id, repositoryId, branch, headSha, capturedAt',
+    });
   }
 }
 

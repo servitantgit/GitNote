@@ -19,7 +19,7 @@ The purpose of this document is to record which MD-Editor patterns are relevant 
 
 ## Data and behavior boundaries
 
-- GitNotes preserves the IndexedDB database name `gitnote-local`; schema upgrades are additive. Do not delete or recreate existing notes to simplify a change.
+- GitNotes preserves the IndexedDB database name `gitnote-local`; schema upgrades are additive. Schema v12 adds the branch-scoped `remoteManifests` store (indexes: repository ID, branch, HEAD SHA and capture time) without rewriting or deleting existing records in `remoteFiles`, notes, drafts, attachments or workspaces. The v11→v12 migration is covered by Playwright and verifies preservation of existing note content and remote baseline records. Do not delete or recreate existing notes to simplify a change.
 - Local typing, autosave, rename, move and delete operations affect IndexedDB only. They do not create commits or silently synchronize with GitHub.
 - GitHub requests are made only through explicit repository, branch, history, refresh and Commit workflows. Commit is non-force and refuses stale/conflicting branch updates.
 - Tabs are global and retain repository/branch context. Switching the active repository does not silently change a tab's repository; inactive-repository tabs remain locally editable while remote operations are disabled.

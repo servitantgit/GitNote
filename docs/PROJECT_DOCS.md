@@ -322,18 +322,18 @@ The top bar exposes separate Search, Help and Settings actions. Selecting or cre
 
 ## Remote-first migration progress
 
-The first manifest-contract CI run (`49063113828`, commit `4018ddf224e9e4c07e4b7322fc46eb4647ee4e0a`) passed Production build; Unit tests found one assertion mismatch in the new path-validation test. `normalizeWorkspacePath()` rejected `../escape.md` with its shared relative-segment error before the manifest-specific validation branch. The path rejection itself worked; the test now asserts that established error contract. Chromium was still running when this diagnostic was recorded.
+The first manifest-contract CI run (`49063113828`, commit `4018ddf224e9e4c07e4b7322fc46eb4647ee4e0a`) exposed one overly specific assertion; `normalizeWorkspacePath()` correctly rejected `../escape.md` with its shared relative-segment error. The assertion was corrected in `59bdd3da6ff8c828abb22f2e38beb95e82911c8b`; CI run `49063215308` passed Unit tests, Chromium and Production build.
 
 
-## Remote repository manifest (initial implementation slice)
+## Remote repository manifest and IndexedDB persistence
 
-The remote-first transition now has a typed metadata-only contract in `src/core/domain/remote-manifest.ts`. A manifest is scoped to one repository workspace and branch and records the snapshot HEAD plus each regular file's repository-relative path, blob SHA, Git mode, size and note/binary classification. It contains no blob body and no local document ID. `readGitHubRepositoryManifest()` reads the branch tree and constructs this contract without calling the Git blob endpoint. The contract validates paths, duplicate/file-parent collisions, supported regular-file modes, SHA and size. This is a foundation only: the current connection flow still uses the existing full import; IndexedDB persistence, remote-only VFS nodes and lazy materialization are not yet enabled.
+The remote-first transition now has a typed metadata-only contract in `src/core/domain/remote-manifest.ts`. A manifest is scoped to one repository workspace and branch and records the snapshot HEAD plus each regular file's repository-relative path, blob SHA, Git mode, size and note/binary classification. It contains no blob body and no local document ID. `readGitHubRepositoryManifest()` reads the branch tree and constructs this contract without calling the Git blob endpoint. The contract validates paths, duplicate/file-parent collisions, supported regular-file modes, SHA and size. This is a foundation only: schema v12 adds branch-scoped `remoteManifests` persistence through `remoteManifestStore`, without changing existing `remoteFiles` baseline records. Migration E2E verifies that existing notes and baseline data survive v11→v12 and that a manifest persists across reload. The current connection flow still uses the existing full import; remote-only VFS nodes and lazy materialization are not yet enabled.
 
 
-- Stage 0 contract/source baseline is complete. Stage 1 is in progress; the first implementation slice handles GitHub recursive-tree truncation without fetching blob bodies.
+- Stage 0 contract/source baseline is complete. Stage 1 is in progress; the tree truncation fallback, metadata-only manifest reader and branch-scoped IndexedDB persistence are implemented. The current connection flow still performs full blob import.
 - When the recursive Git tree response is marked `truncated`, GitNotes now traverses directory tree SHAs non-recursively and prefixes child paths to build the complete metadata file list. If an individual directory response is also truncated or malformed, the operation fails explicitly rather than accepting an incomplete manifest.
 - Regression tests cover the fallback across nested directories and rejection of an individually truncated directory. The change is not considered verified until Unit tests, Chromium browser tests and Production build pass for the exact resulting `main` SHA.
-- This slice does not yet remove the full initial blob download. Initial import still materializes all repository file bodies; the next Stage 1 work remains manifest persistence and remote-only VFS nodes.
+- Manifest persistence is now implemented, but this does not yet remove the full initial blob download. Initial import still materializes all repository file bodies; the remaining Stage 1 work is remote-only VFS nodes and tree integration.
 
 
 ### CI diagnostic: remote-refresh browser test sequencing

@@ -1,6 +1,6 @@
 # Remote-first workspace: діагностика, порівняння та план переходу
 
-**Статус:** етап 0 завершено; етап 1 у роботі. Реалізовано tree truncation fallback і metadata-only manifest contract/reader. Збереження manifest у IndexedDB та remote-only VFS nodes ще попереду.  
+**Статус:** етап 0 завершено; етап 1 у роботі. Реалізовано tree truncation fallback, metadata-only manifest contract/reader та additive IndexedDB persistence. Remote-only VFS nodes і tree UI ще попереду.  
 **Гілка:** `main`  
 **Базовий стан коду під час аналізу:** `70b85f857bce9593fdb85bf2c647e87d36607a35`  
 **Еталон для порівняння:** окремий репозиторій [MD-Editor](https://github.com/servitantgit/MD-Editor). Його код і deployment не змінювати.
@@ -270,11 +270,11 @@ GitNotes є наступним етапом MD-Editor для роботи з Git
 ### Етап 1. Remote manifest і дерево без blob bodies
 
 - [x] Визначити manifest contract та відповідальність за snapshot HEAD: `RemoteRepositoryManifest` містить repository ID, branch, HEAD, шляхи, blob SHA, mode, size та класифікацію формату; без blob body і локального document ID.
-- [ ] Зберігати всі remote paths/SHA/mode/size без завантаження blob content. Наступний підкрок: additive IndexedDB persistence для manifest.
+- [x] Зберігати всі remote paths/SHA/mode/size без завантаження blob content у branch-scoped таблиці `remoteManifests` (schema v12); існуючі `remoteFiles` записи не змінюються. Reader і store не завантажують blob bodies.
 - [ ] Побудувати VFS/tree view з remote manifest плюс локальних папок/файлів.
 - [ ] Відокремити remote-only file node від локально матеріалізованого документа.
 - [ ] Зберегти branch isolation і глобальні вкладки.
-- [ ] Перевірити великі дерева: recursive tree може повертати `truncated`; реалізувати контрольований non-recursive traversal/pagination або інший перевірений механізм, не вважати помилку повного дерева допустимою для великих репозиторіїв.
+- [x] Перевірити великі дерева: recursive tree може повертати `truncated`; реалізовано контрольований non-recursive traversal за directory tree SHA. Якщо окрема директорія також truncated або malformed, manifest відхиляється, а неповне дерево не приймається.
 
 Критерій завершення: підключення показує повне дерево без викликів Git blob endpoint для всіх файлів.
 
@@ -417,9 +417,12 @@ GitNotes є наступним етапом MD-Editor для роботи з Git
 - Архітектурний напрямок remote-first: **затверджений**.
 - Сумісність з MD-Editor: **обов'язкова acceptance вимога для етапів 2 і 8; gaps задокументовані**.
 - Етап 0 (контракти та baseline): **завершений**.
-- Етап 1 (remote manifest і дерево без blob bodies): **у роботі**; fallback для truncated recursive tree реалізовано; `RemoteRepositoryManifest` і metadata-only reader додані та покриті unit-тестами. Manifest persistence, remote-only VFS nodes і tree UI ще не реалізовані.
+- Етап 1 (remote manifest і дерево без blob bodies): **у роботі**; fallback для truncated recursive tree реалізовано; `RemoteRepositoryManifest`, metadata-only reader і branch-scoped IndexedDB persistence додані та покриті unit/E2E тестами. Remote-only VFS nodes і tree UI ще не реалізовані.
 - Реальні вимірювання production network / часів: **ще не виконані**.
 - Перехід коду на lazy loading: **ще не реалізований**.
 - Characterization test Stage 0: **додано; CI run `49042288909` пройшов успішно**.
 
-| 2026-12-13 | GitNotes `a7ecbd65c69702dcb4c334362a9b13083d66facd` | Stage 1: manifest contract and metadata reader | Added a validated metadata-only manifest contract and a GitHub tree reader that makes no blob requests. Unit tests cover metadata mapping and path/mode/size validation. IndexedDB persistence and remote-only VFS integration remain pending. |
+| 2026-12-13 | GitNotes `a7ecbd65c69702dcb4c334362a9b13083d66facd` | Stage 1: manifest contract and metadata reader | Added a validated metadata-only manifest contract and a GitHub tree reader that makes no blob requests. Unit tests cover metadata mapping and path/mode/size validation. CI run `49062243395` passed Unit tests, Chromium and Production build. |
+| 2026-12-13 | GitNotes `59bdd3da6ff8c828abb22f2e38beb95e82911c8b` | Test correction | Aligned the traversal-path assertion with the shared path validator's established error. CI run `49063215308` passed Unit tests, Chromium and Production build. |
+
+| 2026-12-13 | GitNotes `8acf9a60cdbf76a564a4f107834a9ada54d0a503` | Stage 1: manifest persistence | Added additive Dexie schema v12 and a branch-scoped manifest store. Migration E2E preserves existing notes and remote baseline records and verifies manifest persistence across reload. CI pending for this commit. |

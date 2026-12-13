@@ -65,9 +65,13 @@ Every feature change must include regression coverage appropriate to its behavio
 - The editor exposes a development-only Playwright hook for reading the coordinator's logical position and the active CodeMirror adapter's position; production builds exclude this diagnostic hook.
 - Scroll regression coverage exercises Source/Live/Preview transitions, Live's simultaneous bidirectional synchronization including fractional slow-wheel input, independent per-note positions, Preview image-load/resize notifications, and minimap click/drag navigation across all three single-pane editor modes.
 
+## Remote repository manifest persistence
+
+The metadata-only `RemoteRepositoryManifest` is persisted in the additive Dexie schema v12 table `remoteManifests`. Each record is keyed by repository workspace ID plus branch, and indexed by repository ID, branch, HEAD SHA and capture time. The `remoteManifestStore` adapter validates the domain manifest before writing and exposes branch-scoped get/list/remove operations. Existing `remoteFiles` records and their documentId-based Working Tree semantics are deliberately unchanged during this slice. No file bodies are stored in the manifest table.
+
 ## Remote repository manifest contract
 
-`RemoteRepositoryManifest` is a metadata-only snapshot for one repository workspace and branch. It binds the branch HEAD to a validated list of regular-file paths, blob SHAs, Git modes, sizes and format classifications. It deliberately excludes blob bodies and local document IDs, keeping remote metadata independent from locally materialized documents. The GitHub tree reader constructs this contract without blob requests. The current connection/import flow has not switched to this contract yet; persistence and remote-only VFS integration remain planned.
+`RemoteRepositoryManifest` is a metadata-only snapshot for one repository workspace and branch. It binds the branch HEAD to a validated list of regular-file paths, blob SHAs, Git modes, sizes and format classifications. It deliberately excludes blob bodies and local document IDs, keeping remote metadata independent from locally materialized documents. The GitHub tree reader constructs this contract without blob requests. The current connection/import flow has not switched to this contract yet; persistence is available through the store but is not wired into connection flow. Remote-only VFS integration remains planned.
 
 ## Workspace manager and UI integration
 

@@ -5,13 +5,14 @@ const repositoryId = 'local-workspace';
 
 async function seedLegacyDatabase(
   page: Page,
-  version: 1 | 2 | 3 | 4 | 6,
+  version: 1 | 2 | 3 | 4 | 6 | 11,
   data: {
     notes?: Array<Record<string, unknown>>;
     draft?: Record<string, unknown>;
     workspace?: Record<string, unknown>;
     fileNodes?: Array<Record<string, unknown>>;
     binaryDocuments?: Array<Record<string, unknown>>;
+    remoteFiles?: Array<Record<string, unknown>>;
   } = {},
 ) {
   // IndexedDB is unavailable on about:blank because it has an opaque origin.
@@ -69,6 +70,24 @@ async function seedLegacyDatabase(
         }
       }
 
+
+      if (version >= 7) {
+        const search = db.createObjectStore('searchDocuments', { keyPath: 'id' });
+        search.createIndex('documentType', 'documentType');
+        search.createIndex('sourceUpdatedAt', 'sourceUpdatedAt');
+        search.createIndex('grams', 'grams', { multiEntry: true });
+      }
+      if (version >= 8) db.createObjectStore('settings', { keyPath: 'id' });
+      if (version >= 9) {
+        const attachments = db.createObjectStore('noteAttachments', { keyPath: 'id' });
+        attachments.createIndex('noteId', 'noteId');
+        attachments.createIndex('createdAt', 'createdAt');
+      }
+      if (version >= 10) {
+        const remoteFiles = db.createObjectStore('remoteFiles', { keyPath: 'id' });
+        for (const index of ['repositoryId', 'path', 'documentId']) remoteFiles.createIndex(index, index);
+        for (const record of data.remoteFiles ?? []) remoteFiles.add(record);
+      }
       if (data.draft) drafts.add(data.draft);
     };
     request.onsuccess = () => {
@@ -93,6 +112,7 @@ async function readDatabase(page: Page) {
     nodes: Array<Record<string, unknown>>;
     binaryDocuments: Array<{ id: string; repositoryId: string; title: string; mediaType: string; contentSize: number }>;
     remoteFiles: Array<Record<string, unknown>>;
+    remoteManifests: Array<Record<string, unknown>>;
     searchIndex?: { count: number; indexes: Array<{ name: string; multiEntry: boolean }> };
     workspace?: Record<string, unknown>;
   }>((resolve, reject) => {
@@ -100,7 +120,7 @@ async function readDatabase(page: Page) {
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
       const db = request.result;
-      const stores = ['drafts', 'notes', 'fileNodes', 'workspaces', 'binaryDocuments', 'searchDocuments', 'settings', 'noteAttachments', 'remoteFiles'].filter(name => db.objectStoreNames.contains(name));
+      const stores = ['drafts', 'notes', 'fileNodes', 'workspaces', 'binaryDocuments', 'searchDocuments', 'settings', 'noteAttachments', 'remoteFiles', 'remoteManifests'].filter(name => db.objectStoreNames.contains(name));
       const result: {
         nativeVersion: number;
         drafts: Array<Record<string, unknown>>;
@@ -108,9 +128,10 @@ async function readDatabase(page: Page) {
         nodes: Array<Record<string, unknown>>;
         binaryDocuments: Array<{ id: string; repositoryId: string; title: string; mediaType: string; contentSize: number }>;
         remoteFiles: Array<Record<string, unknown>>;
+        remoteManifests: Array<Record<string, unknown>>;
         searchIndex?: { count: number; indexes: Array<{ name: string; multiEntry: boolean }> };
         workspace?: Record<string, unknown>;
-      } = { nativeVersion: db.version, drafts: [], notes: [], nodes: [], binaryDocuments: [], remoteFiles: [] };
+      } = { nativeVersion: db.version, drafts: [], notes: [], nodes: [], binaryDocuments: [], remoteFiles: [], remoteManifests: [] };
       const transaction = db.transaction(stores, 'readonly');
       if (stores.includes('drafts')) transaction.objectStore('drafts').getAll().onsuccess = event => {
         result.drafts = (event.target as IDBRequest).result;
@@ -135,6 +156,9 @@ async function readDatabase(page: Page) {
       };
       if (stores.includes('remoteFiles')) transaction.objectStore('remoteFiles').getAll().onsuccess = event => {
         result.remoteFiles = (event.target as IDBRequest).result;
+      };
+      if (stores.includes('remoteManifests')) transaction.objectStore('remoteManifests').getAll().onsuccess = event => {
+        result.remoteManifests = (event.target as IDBRequest).result;
       };
       if (stores.includes('searchDocuments')) {
         const store = transaction.objectStore('searchDocuments');
@@ -395,4 +419,45 @@ test('upgrades version 4 paths safely, resolves duplicate paths and preserves sy
       documentId: note.id,
     }));
   }
+});
+
+test('adds the remote manifest store to schema version 11 without changing existing repository data', async ({ page }) => {
+  const noteId = 'legacy-note-v11';
+  const baseline = { id: 'legacy-remote-file-v11', repositoryId: 'github:owner/repo#main', path: 'README.md',
+    sha: 'existing-blob-sha', mode: '100644', documentId: noteId, kind: 'note' };
+  await seedLegacyDatabase(page, 11, {
+    notes: [{ id: noteId, repositoryId: baseline.repositoryId, title: 'Version eleven note',
+      content: 'Existing content must remain intact', path: 'README.md', syncState: 'clean',
+      baseSha: baseline.sha, createdAt: 1100, updatedAt: 1200 }],
+    remoteFiles: [baseline],
+  });
+
+  await page.goto('/app');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Version eleven note');
+  const stored = await readDatabase(page);
+  expect(stored.nativeVersion).toBe(120);
+  expect(stored.notes).toContainEqual(expect.objectContaining({ id: noteId,
+    content: 'Existing content must remain intact', path: 'README.md', syncState: 'clean', baseSha: baseline.sha }));
+  expect(stored.remoteFiles).toContainEqual(baseline);
+  expect(stored.remoteManifests).toEqual([]);
+
+  const manifest = { id: 'remote-manifest:github:owner/repo#main#main', repositoryId: 'github:owner/repo#main',
+    branch: 'main', headSha: 'manifest-head', capturedAt: 1300,
+    files: [{ path: 'README.md', sha: baseline.sha, size: 42, mode: '100644', kind: 'note' }] };
+  await page.evaluate(async ({ databaseName, manifest }) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(databaseName);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction('remoteManifests', 'readwrite');
+      transaction.objectStore('remoteManifests').put(manifest);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+    db.close();
+  }, { databaseName, manifest });
+  await page.reload();
+  expect((await readDatabase(page)).remoteManifests).toContainEqual(manifest);
 });
