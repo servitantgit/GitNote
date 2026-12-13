@@ -614,7 +614,7 @@ html[data-theme="black"] .html-document-viewer .de-root {
 
 
 /* Document-in-focus navigation: file tree, Git operations and history are separate contexts. */
-.sidebar { width: 236px; }
+.sidebar { width: 260px; min-width: 220px; max-width: 420px; flex: 0 0 auto; }
 .sidebar-context-tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:3px; flex:none; margin:0 0 14px; padding:3px; border:1px solid var(--border); border-radius:9px; background:var(--surface); }
 .sidebar-context-tabs button { display:flex; min-width:0; min-height:34px; align-items:center; justify-content:center; gap:6px; padding:5px 4px; border:0; border-radius:6px; background:transparent; color:var(--muted); font:inherit; font-size:11px; font-weight:600; cursor:pointer; }
 .sidebar-context-tabs button:hover { color:var(--text); background:var(--hover); }
