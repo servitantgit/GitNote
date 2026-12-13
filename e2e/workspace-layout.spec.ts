@@ -40,6 +40,11 @@ test('desktop workspace presents a clear file navigation and document surface', 
   await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
 
+  const repositorySelector = page.getByLabel('Активний репозиторій');
+  await expect(repositorySelector).toHaveValue('local-workspace');
+  await expect(repositorySelector.locator('option:checked')).toHaveText('Локальний робочий простір');
+  await expect(page.locator('.repo-indicator-name')).toHaveCount(0);
+
   await expect(page.locator('.topbar')).toHaveCSS('height', '64px');
   await expect(page.locator('.sidebar')).toHaveCSS('width', '236px');
   await expect(page.getByRole('tab', { name: 'Файли' })).toHaveAttribute('aria-selected', 'true');

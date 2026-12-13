@@ -55,6 +55,8 @@ test('lists GitHub repositories and connects the selected branch tree', async ({
   await expect(connected).toContainText('owner/notes');
   await expect(connected).toContainText('develop');
   await expect(connected).toContainText('Зміни зберігаються локально. Коміти та перегляд/розв’язання конфліктів доступні на вкладці «Git».');
+  await expect(page.locator('.repo-indicator-name')).toHaveCount(0);
+  await expect(page.locator('.repo-indicator')).toContainText('owner/notes · develop');
 });
 
 
