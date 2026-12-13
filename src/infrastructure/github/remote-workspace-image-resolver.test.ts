@@ -25,7 +25,8 @@ describe('downloadRemoteWorkspaceImage', () => {
     expect(result?.path).toBe('assets/cover image.png');
     expect(result?.kind).toBe('binary');
     expect(result?.mediaType).toBe('image/png');
-    expect([...new Uint8Array(await result!.content.arrayBuffer())]).toEqual([...imageBytes]);
+    expect(result?.content.type).toBe('image/png');
+    expect(result?.content.size).toBe(imageBytes.length);
   });
 
   it('resolves root-relative assets without escaping the repository', async () => {

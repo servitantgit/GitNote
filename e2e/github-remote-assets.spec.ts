@@ -62,6 +62,7 @@ test('renders a remote-only repository image from Markdown and caches the origin
   const image = page.getByRole('img', { name: 'Remote asset' });
   await expect(image).toBeVisible();
   await expect.poll(async () => image.getAttribute('src')).toMatch(/^blob:/);
+  await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(1);
   expect(blobRequests).toEqual([
     '/repos/owner/notes/git/blobs/readme-blob',
     '/repos/owner/notes/git/blobs/pixel-blob',

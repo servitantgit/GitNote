@@ -463,3 +463,8 @@ CI run `49064096554` on `ba06d8ef50907eb3b9cc6232fe065b15644354f7` passed Unit t
 
 
 | 2026-12-13 | GitNotes `0d3162294c8ccbaca68af9450557e1931de48ac3` → next main commit | Stage 2: remote-only Markdown image assets | Markdown Preview resolves a repository-relative/root-relative image against the active note's branch manifest, fetches only the exact image blob SHA, validates byte size, and persists the image through the normal binary VFS/cache path. Unit and Chromium regression coverage verify source preservation, lazy single-blob loading and baseline materialization. |
+
+### CI diagnostic: remote Markdown image resolver unit test
+
+- CI run `49075626908` on commit `7c308780b249543f64527a5dcfda046f09731fdf`: Production build passed; Unit tests failed in the new `remote-workspace-image-resolver.test.ts` because the Vitest DOM environment's Blob shim does not implement `arrayBuffer()`. The resolver had already validated the decoded byte length before constructing the Blob. This is a test-environment API mismatch, not evidence of a runtime resolver failure.
+- Correction: assert the generated Blob's MIME type and size in the unit test; Chromium additionally verifies the rendered image decodes to its expected 1px width. No production behavior is changed. The new commit must pass all three CI jobs on its exact SHA.
