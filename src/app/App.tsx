@@ -71,6 +71,17 @@ function isPathWithin(path: string, parentPath: string): boolean {
   return path === parentPath || path.startsWith(parentPath + '/');
 }
 
+function formatFileSize(bytes: number): string {
+  const units = ['B', 'KiB', 'MiB', 'GiB'];
+  let value = Math.max(0, bytes);
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
+}
+
 function buildPathChanges(nodes: WorkspaceFileNode[], previousPath: string, nextPath: string): Map<string, string> {
   return new Map(nodes
     .filter(node => isPathWithin(node.path, previousPath))
@@ -145,6 +156,9 @@ export function App() {
   const workspaceDialogSequenceRef = useRef(0);
   const refreshRemoteDocumentRef = useRef<((documentId: string, documentType: 'note' | 'binary', repositoryId: string, branch: string, sequence: number, preferredChoice?: 'local' | 'remote') => Promise<void>) | null>(null);
   const remoteOpenSequenceRef = useRef(0);
+  const remoteFileOpenSequenceRef = useRef(0);
+  const remoteFileOpeningRef = useRef(new Set<string>());
+  const [remoteFileLoadingPaths, setRemoteFileLoadingPaths] = useState<Set<string>>(() => new Set());
   const startupRemoteTabRef = useRef<string | null>(null);
   const notesRef = useRef<DocumentRecord[]>([]);
 
@@ -221,6 +235,10 @@ export function App() {
   }, [activeRepositoryId]);
 
   useEffect(() => {
+    remoteFileOpenSequenceRef.current += 1;
+  }, [activeRepositoryId]);
+
+  useEffect(() => {
     if (activeRepositoryId === LOCAL_REPOSITORY_ID) {
       setWorkingTreeChanges([]);
       setWorkingTreeError(null);
@@ -273,6 +291,7 @@ export function App() {
   }, []);
 
   const openNote = useCallback((note: DocumentRecord) => {
+    remoteFileOpenSequenceRef.current += 1;
     const manager = managerRef.current;
     if (!manager) return;
     const snapshot = manager.getSnapshot();
@@ -930,6 +949,7 @@ export function App() {
   }, [activeRepositoryId, attachmentsNoteId, binaryDocumentRecords, binaryUiState, fileNodes, notes, persistWorkspace, refreshFileNodes, requestWorkspaceConfirmation, saveState]);
 
   const openBinaryDocument = useCallback(async (id: string) => {
+    remoteFileOpenSequenceRef.current += 1;
     const manager = managerRef.current;
     if (!manager) return;
     try {
@@ -955,6 +975,12 @@ export function App() {
   }, [binaryDocumentRecords, persistWorkspace, workspace]);
 
   const openFileNode = useCallback(async (node: WorkspaceFileNode) => {
+    const shouldLoadRemoteOnly = !node.documentId;
+    const loadingKey = `${node.repositoryId}\u0000${node.path}`;
+    if (shouldLoadRemoteOnly && remoteFileOpeningRef.current.has(loadingKey)) return;
+    const openSequence = ++remoteFileOpenSequenceRef.current;
+    if (shouldLoadRemoteOnly) remoteFileOpeningRef.current.add(loadingKey);
+    let loadingShown = false;
     try {
       let documentId = node.documentId;
       if (!documentId) {
@@ -970,6 +996,22 @@ export function App() {
         if (!manifest || !remoteFile) {
           throw new Error(`Файл "${node.path}" відсутній у збереженому manifest гілки "${branch}". Оновіть дерево GitHub.`);
         }
+        if (remoteFile.size > 50 * 1024 * 1024) {
+          const details = remoteFile.size > 100 * 1024 * 1024
+            ? 'GitHub блокує додавання звичайних Git-файлів понад 100 MiB. Цей запис може бути історичним, тому завантаження може завершитися помилкою.'
+            : 'GitHub попереджає про файли понад 50 MiB. Завантаження може зайняти час і потребувати значного обсягу пам’яті браузера.';
+          const confirmed = await requestWorkspaceConfirmation({
+            title: 'Великий файл',
+            message: `Файл «${node.name}» має розмір ${formatFileSize(remoteFile.size)}.`,
+            details,
+            confirmLabel: 'Завантажити',
+            warning: true,
+          });
+          if (!confirmed) return;
+        }
+        if (openSequence !== remoteFileOpenSequenceRef.current) return;
+        setRemoteFileLoadingPaths(current => new Set(current).add(loadingKey));
+        loadingShown = true;
         const client = new GitHubClient(token, repository.owner, repository.name);
         const downloaded = await downloadGitHubRepositoryFile(client, {
           headSha: manifest.headSha,
@@ -979,18 +1021,22 @@ export function App() {
         const cachedNode = await cacheRemoteWorkspaceFile(node.repositoryId, downloaded, remoteFile);
         documentId = cachedNode.documentId;
         if (!documentId) throw new Error(`Файл "${node.path}" не отримав локальний document ID після завантаження.`);
-        await refreshFileNodes(node.repositoryId);
+        let materializedNote: DocumentRecord | null = null;
         if (downloaded.kind === 'note') {
           const meta = (await documentSource.list()).find(item => item.id === documentId);
           if (!meta) throw new Error(`Не знайдено метадані нотатки "${node.path}" після завантаження.`);
-          const note = { ...meta, ...await documentSource.read(documentId) };
-          setNotes(current => current.some(item => item.id === note.id)
-            ? current.map(item => item.id === note.id ? note : item)
-            : [...current, note]);
-          openNote(note);
-        } else {
-          await openBinaryDocument(documentId);
+          materializedNote = { ...meta, ...await documentSource.read(documentId) };
+          setNotes(current => current.some(item => item.id === materializedNote!.id)
+            ? current.map(item => item.id === materializedNote!.id ? materializedNote! : item)
+            : [...current, materializedNote!]);
         }
+        if (managerRef.current?.getSnapshot().activeRepositoryId === node.repositoryId) {
+          await refreshFileNodes(node.repositoryId);
+        }
+        if (openSequence !== remoteFileOpenSequenceRef.current
+          || managerRef.current?.getSnapshot().activeRepositoryId !== node.repositoryId) return;
+        if (materializedNote) openNote(materializedNote);
+        else await openBinaryDocument(documentId);
       } else {
         const note = notes.find(item => item.id === documentId);
         if (note) openNote(note);
@@ -999,9 +1045,22 @@ export function App() {
       setStorageError(null);
       if (window.matchMedia('(max-width: 700px)').matches) setSidebarOpen(false);
     } catch (error) {
-      setStorageError(error instanceof Error ? error.message : `Не вдалося відкрити "${node.path}".`);
+      if (openSequence === remoteFileOpenSequenceRef.current) {
+        setStorageError(error instanceof Error ? error.message : `Не вдалося відкрити "${node.path}".`);
+      }
+    } finally {
+      if (shouldLoadRemoteOnly) {
+        remoteFileOpeningRef.current.delete(loadingKey);
+        if (loadingShown) {
+          setRemoteFileLoadingPaths(current => {
+            const next = new Set(current);
+            next.delete(loadingKey);
+            return next;
+          });
+        }
+      }
     }
-  }, [notes, openNote, openBinaryDocument, workspace, refreshFileNodes]);
+  }, [notes, openNote, openBinaryDocument, workspace, refreshFileNodes, requestWorkspaceConfirmation]);
 
   const openWorkspaceLink = useCallback((target: string): boolean => {
     if (!activeNote?.path) return false;
@@ -1682,6 +1741,7 @@ export function App() {
             onMove={(node, target) => void moveTreeNode(node, target)}
             onDelete={node => void deleteTreeNode(node)}
             disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting}
+            loadingPaths={remoteFileLoadingPaths}
           />
           {isRemoteRepository && <WorkingTreePanel onShowHistory={() => setCommitHistoryOpen(true)} changes={workingTreeChanges} loading={workingTreeLoading} error={workingTreeError} notice={workingTreeNotice} committing={workingTreeCommitting} onCommit={() => void createWorkingTreeCommit()} remoteChanges={remoteInspection?.changes} remoteHeadChanged={remoteInspection?.hasNewCommits} remoteChecked={Boolean(remoteInspection)} remoteChecking={remoteChecking} remoteError={remoteCheckError} onCheckRemote={() => void checkRemoteRepository()} onRefreshRemote={() => void refreshRemoteRepository()} onResolveRemoteChange={(change, resolution) => void resolveRemoteConflict(change, resolution)} resolvingRemoteChangeId={resolvingRemoteChangeId} />}
           <div className="sidebar-footer"><span className="status-dot" />{isRemoteRepository ? 'Зміни зберігаються локально' : 'Лише локальне збереження'}</div>

@@ -38,6 +38,7 @@
   color: var(--accent);
 }
 .workspace-action-header > div.danger > svg { background: rgba(192, 68, 68, .1); color: #c04444; }
+.workspace-action-header > div.warning > svg { background: rgba(183, 121, 31, .12); color: #b7791f; }
 .workspace-action-header h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -.02em; }
 .workspace-action-form, .workspace-action-content { padding: 18px 19px 17px; }
 .workspace-action-form > label { display: block; margin-bottom: 7px; color: var(--muted); font-size: 12px; }

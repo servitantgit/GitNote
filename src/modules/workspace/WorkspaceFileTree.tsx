@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, ReactNode } from 'react';
-import { Check, ChevronDown, ChevronRight, Folder, FolderInput, FolderOpen, MoreHorizontal, Pencil, Trash2, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Folder, FolderInput, FolderOpen, LoaderCircle, MoreHorizontal, Pencil, Trash2, X } from 'lucide-react';
 import { WorkspaceFileIcon } from './WorkspaceFileIcon';
 import type { WorkspaceFileNode } from '../../core/domain/workspace-file-system';
+import './remote-file-loading.css';
 
 interface Props {
   nodes: WorkspaceFileNode[];
@@ -14,6 +15,7 @@ interface Props {
   onMove: (node: WorkspaceFileNode, targetParentPath: string) => void;
   onDelete: (node: WorkspaceFileNode) => void;
   disabled?: boolean;
+  loadingPaths?: ReadonlySet<string>;
 }
 
 export function WorkspaceFileTree({
@@ -26,6 +28,7 @@ export function WorkspaceFileTree({
   onMove,
   onDelete,
   disabled = false,
+  loadingPaths,
 }: Props) {
   const treeRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(['Notes', 'Documents']));
@@ -203,20 +206,24 @@ export function WorkspaceFileTree({
           </div>
         );
       }
+      const loadingKey = `${node.repositoryId}\u0000${node.path}`;
+      const isLoading = loadingPaths?.has(loadingKey) ?? false;
       return (
         <div className="file-tree-entry" key={node.id}>
           <button
             type="button"
-            className={`file-tree-row file-row${selectedPath === node.parentPath ? ' in-selected-folder' : ''}${activeDocumentId === node.documentId ? ' active-file' : ''}`}
+            className={`file-tree-row file-row${selectedPath === node.parentPath ? ' in-selected-folder' : ''}${activeDocumentId === node.documentId ? ' active-file' : ''}${isLoading ? ' is-loading' : ''}`}
             aria-current={activeDocumentId === node.documentId ? 'page' : undefined}
+            aria-busy={isLoading || undefined}
             style={{ paddingLeft: 28 + depth * 16 }}
-            draggable={!disabled && Boolean(node.documentId)}
-            onDragStart={event => { if (!node.documentId) return; event.dataTransfer.setData('text/plain', node.path); event.dataTransfer.effectAllowed = 'move'; }}
+            disabled={isLoading}
+            draggable={!disabled && Boolean(node.documentId) && !isLoading}
+            onDragStart={event => { if (!node.documentId || isLoading) return; event.dataTransfer.setData('text/plain', node.path); event.dataTransfer.effectAllowed = 'move'; }}
             onDragEnd={() => setDropTargetPath(null)}
             onClick={() => { setOpenMenuPath(null); onOpenFile(node); }}
-            title={node.path}
+            title={isLoading ? `Завантаження ${node.path}…` : node.path}
           >
-            <WorkspaceFileIcon name={node.name} />
+            {isLoading ? <LoaderCircle className="file-tree-loading-icon" size={15} aria-hidden="true" /> : <WorkspaceFileIcon name={node.name} />}
             <span>{node.name}</span>
           </button>
           {renderActions(node)}

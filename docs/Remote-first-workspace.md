@@ -40,7 +40,7 @@ GitHub є канонічним джерелом віддалених файлі�
 
 ## 2. Діагностика поточної реалізації GitNotes
 
-Перевірено код на `main` станом на SHA, зазначений вище.
+Цей розділ зберігає вихідну діагностику до remote-first змін. Актуальний implementation status і перевірені CI SHA наведені в розділах 8–9 та журналі змін нижче.
 
 ### 2.1 Підтверджена причина довгого першого входу
 
@@ -48,28 +48,27 @@ GitHub є канонічним джерелом віддалених файлі�
 
 - `getRepositorySnapshot(branch)` отримує branch HEAD, commit, а потім recursive Git tree.
 - Tree містить метадані файлів: `path`, `sha`, `size`, `mode`, `type`.
-- Recursive tree зараз відхиляється помилкою, якщо GitHub повертає `truncated: true`.
+- Якщо recursive tree повертає `truncated: true`, reader обходить non-recursive directory trees за SHA; malformed або truncated окрему директорію відхиляє, не приймаючи неповне дерево.
 
 У `src/infrastructure/github/github-repository-loader.ts`:
 
-- `downloadGitHubRepositoryFiles()` отримує snapshot.
-- Потім послідовно проходить `snapshot.files`.
-- Для кожного файла викликає `downloadGitHubRepositoryFile()`.
-- Та викликає `client.getBlobBase64(file.sha)`, тобто завантажує тіло кожного blob.
-- Markdown декодується у текст; решта файлів перетворюється на Blob.
+- Для нового підключення App викликає `readGitHubRepositoryManifest()`: branch tree перетворюється на metadata-only manifest без GET blob.
+- `persistRemoteManifestWorkspace()` записує manifest і створює VFS folder/file nodes без note/binary document records.
+- `downloadGitHubRepositoryFiles()` досі послідовно завантажує кожен blob, але використовується explicit safe refresh, а не initial connect.
+- `downloadGitHubRepositoryFile()` викликає `client.getBlobBase64(file.sha)`; Markdown декодується у текст, решта файлів перетворюється на Blob.
 
-Далі `importGitHubRepository()` передає всі завантажені файли в `importRemoteWorkspaceFiles()`. У `src/infrastructure/storage/local-workspace-file-system.ts` імпорт записує VFS nodes, notes, binary documents і remote baseline у Dexie/IndexedDB в одній транзакції.
+Цей повний import helper лишився для явного snapshot refresh/legacy сценаріїв. Початкове підключення використовує manifest projection; вміст створює локальний document/Blob лише після відкриття відповідного remote-only node.
 
-Отже, довге очікування не є лише повільним UI або повільним GitHub API: поточний алгоритм навмисно завантажує кожен файл до завершення підключення. Послідовний цикл робить затримку ще помітнішою.
+Отже, первинне підключення більше не чекає на всі blob bodies. Послідовне повне завантаження залишилося в explicit safe refresh і досі може бути повільним для великих репозиторіїв.
 
 ### 2.2 Інші архітектурні залежності від повної копії
 
-- VFS tree будується з локальних `fileNodes`; remote-файл зараз має пов'язаний локальний документ.
-- `remoteFiles` вже зберігає окремий baseline з path/SHA/mode/documentId/kind, але запис пов'язаний з локальним документом.
-- `inspectRemoteRepository()` вже порівнює remote tree metadata з локальним baseline без завантаження всіх blob bodies. Це добра основа для remote-first.
-- `applyRemoteWorkspaceRefresh()` наразі приймає повний список `RemoteWorkspaceImportFile[]`, тобто refresh спочатку завантажує тіла remote-файлів.
+- VFS tree будується з repository-scoped `fileNodes`; remote-only file node існує без `documentId`, note record або binary Blob.
+- `remoteManifests` зберігає branch-scoped metadata baseline; `remoteFiles` залишається document-linked baseline для матеріалізованих документів.
+- `inspectRemoteRepository()` порівнює manifest entries remote-only nodes і `remoteFiles` для матеріалізованих документів з актуальним tree metadata без GET blob.
+- `applyRemoteWorkspaceRefresh()` досі приймає повний список `RemoteWorkspaceImportFile[]`, тобто explicit refresh спочатку завантажує тіла remote-файлів.
 - Conflict resolver для прийняття remote-версії очікує завантажений вміст.
-- Working Tree будується з локальних VFS/document records і baseline. Це треба змінити так, щоб remote-only файл без локального тіла був повноцінним елементом дерева та baseline.
+- Working Tree UI і commit plan досі спираються на матеріалізовані VFS/document records та `remoteFiles`; remote-only nodes уже є в дереві й remote inspection, але ще не повноцінні clean entries Working Tree. Їхні rename/move/delete actions приховані до manifest-based Working Tree overlay.
 - Commit pipeline вже вміє повторно використовувати SHA незмінених blob-ів для move/rename і завантажувати нові blob-и для записаного вмісту. Але підготовка коміту має бути перевірена на випадок, коли незмінений remote файл узагалі не має локального документа.
 - Global search зараз працює з локально збереженим вмістом. Перенесення на remote-first вимагає окремого рішення про межі індексації, а не непомітного завантаження всього репозиторію під час входу.
 
@@ -89,19 +88,20 @@ GitHub є канонічним джерелом віддалених файлі�
 ### 2.4 Перевірена карта викликів і припущень (етап 0)
 
 **Підключення репозиторію**
-1. Обробник підключення в `src/app/App.tsx` перевіряє наявність `lastKnownHead`.
-2. Для нового branch workspace викликає `importGitHubRepository()`.
-3. `downloadGitHubRepositoryFiles()` викликає `getRepositorySnapshot()`, а потім у циклі для кожного `GitHubFile` викликає `downloadGitHubRepositoryFile()`.
-4. `downloadGitHubRepositoryFile()` запитує `getBlobBase64(file.sha)`; Markdown декодується як UTF-8, інші файли стають Blob.
-5. `importRemoteWorkspaceFiles()` атомарно створює папки, `fileNodes`, `notes`, `binaryDocuments` і `remoteFiles`.
+1. Обробник підключення в `src/app/App.tsx` читає branch tree через `readGitHubRepositoryManifest()`; blob bodies не запитуються.
+2. `persistRemoteManifestWorkspace()` атомарно зберігає branch manifest і створює remote-only VFS folders/file nodes.
+3. `WorkspaceFileTree` показує повне дерево; remote-only file nodes не мають `documentId`, note або binary records.
+4. При відкритті `openFileNode()` знаходить file metadata у branch manifest, показує попередження для файлів понад 50 MiB і запитує один blob за SHA.
+5. `cacheRemoteWorkspaceFile()` перевіряє SHA/mode/size/kind, матеріалізує note/Blob, прив'язує document ID до існуючого VFS node і створює `remoteFiles` baseline. Повторне відкриття використовує локальний документ.
 
 **Відкриття файлів**
-- `WorkspaceFileTree` передає file node в `onOpenFile`; відкриття далі ідентифікує локальний документ через `documentId`.
-- Після повного імпорту перше та повторне відкриття читають уже наявний IndexedDB документ/Blob. У поточному сценарії окремий blob GET на open не потрібен, бо тіло завантажено раніше.
-- `WorkspaceFileNode.documentId` типізований як optional, але remote file node у поточному імпорті завжди створюється з ним. Це лише формальна optional-типізація, не реалізований remote-only workflow.
+- `WorkspaceFileTree` передає file node в `openFileNode()`. Якщо `documentId` уже є, відкривається IndexedDB документ; інакше App читає manifest і виконує fetch-on-open.
+- Перший open робить один blob GET; після перевірки вміст кешується в note/binary store та існуючий VFS node отримує `documentId`. Повторне відкриття робить 0 blob GET.
+- Під час завантаження конкретний рядок дерева має `aria-busy`, spinner і disabled state. Повторний клік того самого файла не створює другого запиту; open sequence не дозволяє повільній відповіді першого файла перехопити активну вкладку після пізнішого вибору іншого файла.
+- Для файлів понад 50 MiB показується явне підтвердження до GET blob; понад 100 MiB діалог попереджає про GitHub file-size policy. Відміна не робить blob-запит.
 
 **Перевірка, refresh і конфлікти**
-- `inspectRemoteRepository()` отримує metadata snapshot і baseline з `remoteFiles`, а `compareRemoteRepository()` порівнює path/SHA/mode та перетини з локальними змінами; blob bodies не завантажуються.
+- `inspectRemoteRepository()` отримує metadata snapshot, branch manifest, remote-only VFS paths і матеріалізовані `remoteFiles`; `compareRemoteRepository()` порівнює path/SHA/mode та перетини з локальними змінами без blob GET.
 - `refreshRemoteRepository()` у `App.tsx` після inspection все одно викликає `downloadGitHubRepositoryFiles()` для всіх файлів, перевіряє HEAD, а тоді передає повний body snapshot в `applyRemoteWorkspaceRefresh()`. Після цього App повторно читає всі локальні notes і binaries.
 - `resolveRemoteConflict()` отримує свіжий metadata snapshot, але викликає `downloadGitHubRepositoryFile()` для конфліктного шляху перед resolver незалежно від Keep local / Take remote. Для Keep local це зайве завантаження body.
 - `resolveRemoteWorkspaceConflict()` транзакційно змінює IndexedDB; мережевий запит виконує App до виклику resolver.
@@ -113,18 +113,18 @@ GitHub є канонічним джерелом віддалених файлі�
 - Git Data commit і non-force branch update залишаються атомарними/guarded механізмами; їх не потрібно замінювати під час lazy-loading переходу.
 
 **Поточна Dexie-модель**
-- DB: `gitnote-local`. Таблиці: `drafts`, `notes`, `workspaces`, `fileNodes`, `binaryDocuments`, `searchDocuments`, `settings`, `noteAttachments`, `remoteFiles`.
-- `fileNodes`: індекси `id`, `repositoryId`, `[repositoryId+path]`, `[repositoryId+parentPath]`, `[repositoryId+kind]`, `documentId`. Саме поле `documentId` optional у TS.
+- DB: `gitnote-local`. Таблиці: `drafts`, `notes`, `workspaces`, `fileNodes`, `binaryDocuments`, `searchDocuments`, `settings`, `noteAttachments`, `remoteFiles`, `remoteManifests` (schema v12).
+- `fileNodes`: індекси `id`, `repositoryId`, `[repositoryId+path]`, `[repositoryId+parentPath]`, `[repositoryId+kind]`, `documentId`. `documentId` optional і тепер реально відсутній у remote-only file nodes.
 - `remoteFiles`: індекси `id`, `repositoryId`, `path`, `documentId`; `RemoteFileBaseline.documentId` наразі required, поля size немає.
 - `notes` та `binaryDocuments` мають repository/path/syncState індекси. `searchDocuments` індексує локально матеріалізований текст, не remote manifest.
 
 **Очікувані GitHub API запити за поточним кодом (source-derived, не live network capture)**
 | Сценарій | Поточні GitHub API запити |
 |---|---|
-| Нове підключення гілки | GET branch ref → GET commit → GET recursive tree → по одному GET blob на кожен файл послідовно |
-| Перше відкриття Markdown / PDF / Office | 0 blob GET під час open: усі bodies уже завантажені на connect; локальне читання IndexedDB |
-| Повторне відкриття того самого файла | 0 blob GET; читання локального запису/кешу |
-| Refresh | GET branch ref → GET commit → GET recursive tree → GET blob для кожного файла, навіть якщо SHA не змінився |
+| Нове підключення гілки | GET branch ref → GET commit → GET tree (recursive або non-recursive fallback); 0 blob GET |
+| Перше відкриття remote-only файла | 1 GET blob за SHA з manifest; потім локальне збереження |
+| Повторне відкриття матеріалізованого файла | 0 blob GET; читання локального note/Blob |
+| Explicit refresh | GET branch ref → GET commit → GET tree → GET blob для кожного файла; metadata-first refresh ще не реалізований |
 | Keep local / Take remote conflict | GET metadata snapshot → GET blob для одного конфліктного файла в обох режимах |
 | Commit без локальних змін | 0 GitHub API запитів з commit flow: App завершує дію до `commitWorkingTree()` |
 
@@ -283,7 +283,8 @@ GitNotes є наступним етапом MD-Editor для роботи з Git
 - [x] Відкриття remote-only файла отримує blob за SHA з manifest і створює локальний document/Blob record; матеріалізує існуючий VFS node, не створюючи дубль.
 - [x] Перевіряти вміст через immutable blob SHA та очікуваний розмір; повторне відкриття використовує локальний документ і не завантажує blob повторно.
 - [x] Запит прив'язаний до repository/branch manifest snapshot; якщо branch HEAD змінився після snapshot, відкрита вкладка додатково проходить наявну перевірку версії файла й explicit local/remote choice.
-- [ ] Додати окремий per-file loading state і зрозуміле попередження для дуже великих файлів; помилки наразі показуються через загальний workspace error.
+- [x] Додати per-file loading state (spinner, aria-busy, disabled row), guard від дубльованих запитів та open-sequence захист від race між повільним і новим відкриттям.
+- [x] Перед завантаженням файлів понад 50 MiB показувати підтвердження; для понад 100 MiB пояснювати GitHub file-size policy. Поріг відповідає [офіційній документації GitHub про великі файли](https://docs.github.com/repositories/working-with-files/managing-large-files/about-large-files-on-github).
 - [x] Зберегти форматний dispatch Markdown/Office/HTML/PDF/image та fallback для інших файлів через чинний binary document handler.
 - [ ] Реалізувати окремий MD-Editor legacy reader/adapter за розділами 4.1–4.4; не переносити legacy write conventions у native GitNotes writer.
 - [ ] Відновлення відкритих вкладок має lazy-load тільки вміст документів, потрібних цим вкладкам.
@@ -418,7 +419,7 @@ GitNotes є наступним етапом MD-Editor для роботи з Git
 - Сумісність з MD-Editor: **обов'язкова acceptance вимога для етапів 2 і 8; gaps задокументовані**.
 - Етап 0 (контракти та baseline): **завершений**.
 - Етап 1 (remote manifest і дерево без blob bodies): **завершений**; branch-scoped manifest зберігається в IndexedDB, VFS/tree показує remote-only nodes без порожніх локальних документів, початкове підключення не завантажує blob bodies.
-- Етап 2 (fetch-on-open): **частково завершений**; remote-only Markdown та binary nodes матеріалізуються при відкритті, повторне відкриття використовує кеш. Окремий loading/large-file UX та legacy interoperability adapter ще не завершені.
+- Етап 2 (fetch-on-open): **частково завершений**; remote-only Markdown та binary nodes матеріалізуються при відкритті, повторне відкриття використовує кеш, per-file loading/race guard і large-file confirmation реалізовані. MD-Editor legacy interoperability adapter і lazy restore open tabs ще не завершені.
 - Етапи 3–8: **не розпочаті**.
 - Реальні вимірювання production network / часів: **ще не виконані**.
 - Обмеження поточного проміжного стану: явний safe refresh досі завантажує повний blob snapshot; remote-only nodes не можна rename/move/delete до завершення manifest-based Working Tree overlay і sparse commit.

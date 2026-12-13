@@ -11,10 +11,13 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
   let remoteFiles = [
     { path: 'README.md', type: 'blob', sha: 'readme-blob', size: markdownBytes.length, mode: '100644' },
     { path: 'assets/data.bin', type: 'blob', sha: 'binary-blob', size: binaryBytes.length, mode: '100644' },
+    { path: 'large.bin', type: 'blob', sha: 'large-blob', size: 60 * 1024 * 1024, mode: '100644' },
   ];
   await page.addInitScript(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-token'));
   const gitWrites: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
   const blobRequests: string[] = [];
+  let holdReadmeBlob = false;
+  let releaseReadmeBlob: (() => void) | null = null;
   await page.route('https://api.github.com/**', async route => {
     if (route.request().method() === 'OPTIONS') {
       await route.fulfill({ status: 204, headers: {
@@ -45,6 +48,7 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
     } else if (url.pathname === `/repos/owner/notes/git/trees/${remoteTree}`) {
       await fulfillJson({ tree: remoteFiles });
     } else if (url.pathname === '/repos/owner/notes/git/blobs/readme-blob') {
+      if (holdReadmeBlob) await new Promise<void>(resolve => { releaseReadmeBlob = resolve; });
       await fulfillJson({ encoding: 'base64', content: markdownBytes.toString('base64'), size: markdownBytes.length });
     } else if (url.pathname === '/repos/owner/notes/git/blobs/linked-note-blob') {
       await fulfillJson({ encoding: 'base64', content: linkedMarkdownBytes.toString('base64'), size: linkedMarkdownBytes.length });
@@ -97,6 +101,7 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
     expect.objectContaining({ repositoryId, branch: 'main', files: expect.arrayContaining([
       expect.objectContaining({ path: 'README.md', sha: 'readme-blob' }),
       expect.objectContaining({ path: 'assets/data.bin', sha: 'binary-blob' }),
+      expect.objectContaining({ path: 'large.bin', sha: 'large-blob', size: 60 * 1024 * 1024 }),
     ]) }),
   ]));
   expect(initialRemoteState.nodes.filter(node => node.repositoryId === repositoryId && node.kind === 'file')
@@ -104,15 +109,29 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
   expect(initialRemoteState.notes.some(note => note.repositoryId === repositoryId)).toBe(false);
   expect(initialRemoteState.binaries.some(file => file.repositoryId === repositoryId)).toBe(false);
 
+  const largeFile = page.getByRole('button', { name: 'large.bin', exact: true });
+  await largeFile.click();
+  const largeFileWarning = page.getByRole('dialog', { name: 'Великий файл' });
+  await expect(largeFileWarning).toContainText('60.0 MiB');
+  expect(blobRequests).toEqual([]);
+  await largeFileWarning.getByRole('button', { name: 'Скасувати' }).click();
+  await expect(largeFileWarning).toHaveCount(0);
+
+  holdReadmeBlob = true;
   await readme.click();
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('README');
-  await expect.poll(() => blobRequests).toEqual(['/repos/owner/notes/git/blobs/readme-blob']);
+  await expect(readme).toHaveAttribute('aria-busy', 'true');
+  await expect(readme).toBeDisabled();
   await page.getByRole('button', { name: 'assets', exact: true }).click();
   await page.getByRole('button', { name: 'data.bin', exact: true }).click();
   await expect.poll(() => blobRequests).toEqual([
     '/repos/owner/notes/git/blobs/readme-blob',
     '/repos/owner/notes/git/blobs/binary-blob',
   ]);
+  await expect(page.getByRole('tab', { name: 'data.bin', exact: true })).toHaveAttribute('aria-selected', 'true');
+  releaseReadmeBlob?.();
+  holdReadmeBlob = false;
+  await expect(readme).toBeEnabled();
+  await expect(page.getByRole('tab', { name: 'data.bin', exact: true })).toHaveAttribute('aria-selected', 'true');
   await readme.click();
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('README');
   expect(blobRequests).toHaveLength(2);
@@ -209,6 +228,7 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
     { path: 'README.md', type: 'blob', sha: 'readme-blob-remote', size: markdownBytes.length + 8, mode: '100644' },
     { path: 'assets/data.bin', type: 'blob', sha: 'binary-blob', size: binaryBytes.length, mode: '100644' },
     { path: 'remote-only.md', type: 'blob', sha: 'remote-only-blob', size: 12, mode: '100644' },
+    { path: 'large.bin', type: 'blob', sha: 'large-blob', size: 60 * 1024 * 1024, mode: '100644' },
   ];
   const writesBeforeRemoteCheck = gitWrites.length;
   await page.getByRole('button', { name: 'Перевірити GitHub' }).click();
@@ -312,6 +332,9 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
   expect(gitWrites.some(write => write.method === 'POST' && write.path.endsWith('/git/trees')
     && Array.isArray(write.body.tree)
     && (write.body.tree as Array<{ path: string; sha: string | null }>).some(entry => entry.path === 'README.md' && entry.sha === null))).toBe(true);
+  expect(gitWrites.some(write => write.method === 'POST' && write.path.endsWith('/git/trees')
+    && Array.isArray(write.body.tree)
+    && (write.body.tree as Array<{ path: string; sha: string | null }>).some(entry => entry.path === 'large.bin' && entry.sha === null))).toBe(false);
   expect(gitWrites.filter(write => write.method === 'POST' && write.path.endsWith('/git/commits'))).toHaveLength(1);
   expect(gitWrites.some(write => write.method === 'PATCH' && write.path.endsWith('/git/refs/heads/main')
     && write.body.sha === 'commit-sha' && write.body.force === false)).toBe(true);

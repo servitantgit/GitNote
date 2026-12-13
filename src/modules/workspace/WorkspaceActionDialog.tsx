@@ -31,6 +31,7 @@ type ConfirmRequest = {
   details?: string;
   confirmLabel: string;
   danger?: boolean;
+  warning?: boolean;
 };
 
 export type WorkspaceActionDialogRequest = PromptRequest | ConfirmRequest | VersionChoiceRequest;
@@ -57,13 +58,13 @@ export function WorkspaceActionDialog({ request, onResolve }: Props) {
   const Icon = request.type === 'prompt'
     ? request.title === 'Створити папку' ? FilePlus2 : Pencil
     : request.type === 'version-choice' ? GitBranch
-      : request.danger ? AlertTriangle : Trash2;
+      : request.warning || request.danger ? AlertTriangle : Trash2;
 
   return (
     <div className="workspace-action-backdrop" onMouseDown={closeOnBackdrop} onKeyDown={handleKeyDown}>
       <section ref={dialogRef} className="workspace-action-dialog" role="dialog" aria-modal="true" aria-labelledby="workspace-action-title" tabIndex={-1}>
         <header className="workspace-action-header">
-          <div className={request.type === 'confirm' && request.danger ? 'danger' : ''}>
+          <div className={request.type === 'confirm' && request.warning ? 'warning' : request.type === 'confirm' && request.danger ? 'danger' : ''}>
             <Icon size={18} />
             <h2 id="workspace-action-title">{request.title}</h2>
           </div>
