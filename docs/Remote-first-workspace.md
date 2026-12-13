@@ -439,6 +439,8 @@ CI run `49064096554` on `ba06d8ef50907eb3b9cc6232fe065b15644354f7` passed Unit t
 - The remote-refresh test used Playwright `fill()` on CodeMirror's contenteditable surface after switching tabs. CI observed the second edit appended to the original text (`# Local second retained# Original second`). The regression test now waits for the expected remote source text, explicitly selects all editor content, inserts the replacement, and asserts the resulting editor text before checking IndexedDB.
 
 
+| 2026-12-13 | GitNotes `3174f54f906b87168480d3059a7eed50b2669ccd` | Stage 1 and Stage 2: remote-only VFS and fetch-on-open | Initial connection loads metadata only; remote-only nodes materialize one blob on open and reuse the cache. CI run `49067786265` passed Unit tests, Chromium and Production build. |
+
 ### Implementation note: manifest-backed VFS and fetch-on-open
 
 - Initial repository connection now calls the metadata-only tree reader and persists the branch manifest; it no longer calls `getBlobBase64` for every path.
