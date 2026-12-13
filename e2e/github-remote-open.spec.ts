@@ -84,9 +84,16 @@ test('refreshes an open GitHub note from the branch and offers local or remote c
   await page.getByRole('tab', { name: 'Source', exact: true }).click();
   await expect(page.locator('.cm-content')).toContainText('Remote version two');
 
-  // A locally edited file and a newer GitHub blob require an explicit choice.
+  // A persisted local draft must be offered even when GitHub has not changed.
   await page.locator('.cm-content').fill('# Local draft\n\nKeep this local version.');
   await page.waitForTimeout(500);
+  await page.reload();
+  const restoredDraftChoice = page.getByRole('dialog', { name: 'Є локальна та віддалена версії' });
+  await expect(restoredDraftChoice).toBeVisible();
+  await restoredDraftChoice.getByRole('button', { name: 'Відкрити локальну' }).click();
+  await expect(page.locator('.cm-content')).toContainText('Local draft');
+
+  // A newer remote blob also requires an explicit choice.
   remoteHead = 'remote-head-3';
   remoteFiles = [
     { path: 'README.md', type: 'blob', sha: 'readme-blob-3', size: versions.get('readme-blob-3')!.length, mode: '100644' },

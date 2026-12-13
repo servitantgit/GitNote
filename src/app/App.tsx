@@ -506,6 +506,11 @@ export function App() {
       const token = readGitHubAccessToken();
       if (!token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
       const client = new GitHubClient(token, repository.owner, repository.name);
+      const noteAtOpen = documentType === 'note' ? notesRef.current.find(note => note.id === documentId) : undefined;
+      const binaryAtOpen = documentType === 'binary' ? binaryDocumentRecords[documentId] : undefined;
+      const localDirtyAtOpen = documentType === 'note'
+        ? Boolean(noteAtOpen && (noteAtOpen.syncState !== 'clean' || dirtyNoteIds.current.has(documentId) || dirtyTitleNoteIds.current.has(documentId)))
+        : Boolean(binaryAtOpen && (binaryAtOpen.syncState !== 'clean' || binaryUiState[documentId]?.dirty));
       let record: DocumentRecord | BinaryDocumentRecord;
       if (documentType === 'note') {
         const meta = (await documentSource.list()).find(item => item.id === documentId);
@@ -515,10 +520,6 @@ export function App() {
         record = await binaryDocumentSource.read(documentId);
       }
       if (!record.path) return;
-      const noteAtOpen = documentType === 'note' ? notesRef.current.find(note => note.id === documentId) : undefined;
-      const localDirtyAtOpen = record.syncState !== 'clean'
-        || (noteAtOpen ? dirtyNoteIds.current.has(documentId) || dirtyTitleNoteIds.current.has(documentId) : false)
-        || (documentType === 'binary' && Boolean(binaryUiState[documentId]?.dirty));
 
       const snapshot = await client.getRepositorySnapshot(branch);
       if (sequence !== remoteOpenSequenceRef.current) return;
