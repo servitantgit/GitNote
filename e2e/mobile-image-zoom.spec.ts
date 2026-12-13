@@ -150,12 +150,20 @@ test('keeps Markdown images rendered during mobile page zoom, pan and reset in L
       return { x, y };
     }, targetBounds);
 
-    await cdp.send('Input.synthesizeScrollGesture', {
-      ...gesturePoint,
-      xDistance: 0,
-      yDistance: 120,
-      speed: 800,
-      gestureSourceType: 'touch',
+    if (gesturePoint.y <= 120) {
+      throw new Error('Pan target is too close to the top edge for an upward touch swipe.');
+    }
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ ...gesturePoint, id: 1, force: 1 }],
+    });
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ ...gesturePoint, y: gesturePoint.y - 120, id: 1, force: 1 }],
+    });
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
     });
     await expect.poll(() => preview.evaluate(element => element.scrollTop))
       .not.toBe(beforePan.previewScrollTop);
