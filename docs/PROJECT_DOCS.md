@@ -362,3 +362,10 @@ The remote-first flow uses a typed metadata-only contract in `src/core/domain/re
 - CI run 49077224614 on `ee44cbcdc305fe9f9e0bacca2041aa367f44efa5`: Unit tests and Production build passed; Chromium reported 91 passed and 1 failed.
 - The mobile image scenario captured the tab count before the application finished initializing. The unscoped `getByRole('tab')` also matched navigation tabs, so the helper expected one tab while the initialized workspace exposed five. Failure occurred during note creation, before image loading or any pinch/pan/reset gesture. This is a test setup race and selector-scope defect, not evidence of an image-rendering regression.
 - Correction: wait for the workspace note-title control before creating the test note and scope the count to `.document-tabs [role="tab"]`. Keep all pinch, pan, reset, image-integrity and source-preservation assertions unchanged.
+
+
+### CI diagnostic: mobile image zoom viewport coordinate mismatch
+
+- CI run 49078695264 on commit 3479b9b4182efc7de6ce3e074690462530236a3f: Unit tests and Production build passed; Chromium reported 91 passed and 1 failed. The only failure was the mobile image pinch/pan/reset scenario, which timed out while clicking the Preview mode tab.
+- Playwright trace and failure screenshot show that the test changed Chromium device metrics through CDP but left Playwright's page viewport at the default desktop size. The locator calculated the Preview tab's click point using the desktop viewport while the emulated device metrics changed the page coordinate space. The sidebar file row intercepted every click. The test had not reached image loading or any pinch/pan/reset assertion; this is a test-emulation coordinate mismatch, not evidence that the image disappears in the application.
+- Correction: set the Playwright page viewport to 390×844 before applying two-touch CDP emulation, and assert the resulting window.innerWidth and window.innerHeight before interacting with the editor. Keep the image-integrity, pinch, pan, reset and IndexedDB source-preservation assertions unchanged. This remains mobile browser emulation, not physical-device validation.

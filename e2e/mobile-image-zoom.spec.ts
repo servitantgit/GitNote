@@ -11,6 +11,7 @@ async function createNoteFromMenu(page: import('@playwright/test').Page) {
 }
 
 test('keeps Markdown images rendered during mobile pinch, pan and reset in Live and Preview', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setDeviceMetricsOverride', {
     width: 390,
@@ -36,6 +37,9 @@ test('keeps Markdown images rendered during mobile pinch, pan and reset in Live 
   }));
 
   await page.goto('/app');
+  await expect(page).toHaveURL(/\/app$/);
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(390);
+  await expect(page.evaluate(() => window.innerHeight)).resolves.toBe(844);
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
   await createNoteFromMenu(page);
   await page.getByLabel('Назва нотатки').fill('Mobile image zoom');

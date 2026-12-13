@@ -6,6 +6,8 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
+- Fix mobile image zoom regression test viewport setup: synchronize Playwright's 390×844 viewport with Chromium two-touch emulation so tab clicks use the correct coordinates; retain all pinch/pan/reset assertions.
+
 - Add a mobile Chromium regression scenario for Markdown image pinch-zoom, panning and reset in Live and Preview; verify image rendering and source preservation.
 
 
