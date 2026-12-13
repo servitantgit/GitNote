@@ -4,7 +4,7 @@
 
 All notable changes to GitNotes are documented here.
 
-## [Unreleased]
+## [Unreleased]\n\n- Add a mobile Chromium regression scenario for Markdown image pinch-zoom, panning and reset in Live and Preview; verify image rendering and source preservation.\n
 
 - Resolve remote-only repository image references in Markdown Preview by fetching only the referenced branch-manifest blob and caching it as a normal binary workspace file; preserve Markdown source and remote baseline.
 

@@ -348,3 +348,10 @@ The remote-first flow uses a typed metadata-only contract in `src/core/domain/re
 
 - CI run `49075746286` on commit `6dafcc7d7456dcb28c3462b6fd3178ee4e2af556`: Unit tests and Production build passed; Chromium reported 90 passed and 1 failed. The new image scenario correctly placed its Markdown source at `docs/README.md` so that `../assets/pixel.png` exercises parent-relative resolution, but the test searched for `README.md` before expanding the `docs` folder. The file-tree UI keeps folders collapsed by default, so the locator could not find the nested file; the scenario failed before opening Markdown or requesting either blob. This is a fixture-navigation defect, not evidence of an image-loader regression.
 - Correction: explicitly assert and expand the `docs` folder before locating/opening `README.md`. Keep the assertion that initial connection makes no blob requests, then verify the exact README and image blob requests and cached binary baseline. Do not loosen selectors or change application behavior. The correction commit must pass Unit tests, Chromium and Production build on its exact SHA.
+
+
+### Mobile Markdown image zoom regression
+
+- Playwright Chromium now emulates a 390×844 mobile viewport with two-touch input and exercises both Live and Preview. The scenario pinches an image, pans the zoomed viewport, restores the original scale, and verifies that the image remains connected, decoded and laid out throughout.
+- The test attaches screenshots at the zoomed and reset states and verifies that the Markdown source persisted in IndexedDB is unchanged.
+- This is automated Chromium mobile emulation, not a physical-device test. A real handset check remains separate acceptance evidence.
