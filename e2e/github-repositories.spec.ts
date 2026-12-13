@@ -284,6 +284,8 @@ test('shows MD-Editor-style modified markers only after a remote document is edi
   await expect(page.locator('.document-tab .tab-dirty-indicator')).toHaveCount(0);
   await expect(page.locator('.save-indicator')).toHaveCount(0);
   await expect(page.getByText('Збережено локально', { exact: true })).toHaveCount(0);
+  await expect(page.locator('.local-only-indicator, .sidebar-footer')).toHaveCount(0);
+  await expect(page.getByText('Локально', { exact: true })).toHaveCount(0);
 
   await page.locator('.cm-content').fill('# Edited locally');
   // Read immediately after the editor event: a delayed Working Tree refresh

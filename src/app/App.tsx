@@ -1796,7 +1796,6 @@ export function App() {
 
   const isRemoteRepository = activeRepositoryId !== LOCAL_REPOSITORY_ID;
   const activeTabRepository = activeTab ? workspace?.repositories.find(repository => repository.id === activeTab.repositoryId) : null;
-  const remoteAllowed = Boolean(activeTab && activeTab.repositoryId === LOCAL_REPOSITORY_ID);
   const activeBinaryOpenTarget = activeBinaryDocument
     ? resolveDocumentOpenTarget(activeBinaryDocument.title, activeBinaryDocument.mediaType)
     : null;
@@ -1879,7 +1878,6 @@ export function App() {
               loadingPaths={remoteFileLoadingPaths}
               changeStatusByPath={fileChangeStatusByPath}
             />
-            <div className="sidebar-footer"><span className="status-dot" />{isRemoteRepository ? 'Зміни зберігаються локально' : 'Лише локальне збереження'}</div>
           </>}
           {sidebarView === 'git' && isRemoteRepository && <div className="sidebar-context-panel">
             <WorkingTreePanel changes={workingTreeChanges} loading={workingTreeLoading} error={workingTreeError} notice={workingTreeNotice} committing={workingTreeCommitting} onCommit={() => void createWorkingTreeCommit()} remoteChanges={remoteInspection?.changes} remoteHeadChanged={remoteInspection?.hasNewCommits} remoteChecked={Boolean(remoteInspection)} remoteChecking={remoteChecking} remoteError={remoteCheckError} onCheckRemote={() => void checkRemoteRepository()} onRefreshRemote={() => void refreshRemoteRepository()} onResolveRemoteChange={(change, resolution) => void resolveRemoteConflict(change, resolution)} resolvingRemoteChangeId={resolvingRemoteChangeId} />
@@ -1935,7 +1933,7 @@ export function App() {
               : <><button type="button" className="document-save-button" aria-label="Save" title="Зберегти цей файл на GitHub" disabled={activeNote.syncState === 'clean' || workingTreeCommitting || saveState === 'saving' || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void saveActiveDocumentToGitHub(activeNote.id, 'note')}><Save size={15} />Save</button>
                 <button type="button" className="document-save-button document-discard-button" aria-label="Discard локальні зміни" title="Відкинути локальні зміни й завантажити версію з GitHub" disabled={(activeNote.syncState === 'clean' && !dirtyNoteIds.current.has(activeNote.id) && !dirtyTitleNoteIds.current.has(activeNote.id)) || !activeNote.baseSha || workingTreeCommitting || saveState === 'saving' || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void discardActiveDocument(activeNote.id, 'note')}><RotateCcw size={15} />Discard</button></>}
             <DocumentActions onDownload={() => downloadDocument(new Blob([activeNote.content], { type: 'text/markdown;charset=utf-8' }), `${activeNote.title || 'Без назви'}.md`)} onPrint={() => { void printMarkdownDocument(activeNote.content, activeNote.title || 'Без назви').catch(error => setStorageError(error instanceof Error ? error.message : 'Не вдалося надрукувати нотатку.')); }} />
-            {!remoteAllowed && <span className="local-only-indicator" title="Віддалені Git-операції для цього репозиторію вимкнені"><LockKeyhole size={13} />Локально</span>}<button className="icon-button delete-note-button" aria-label="Видалити нотатку" title="Видалити нотатку" onClick={() => void deleteActiveNote()}><Trash2 size={16} /></button><button className="attachment-button" type="button" aria-label="Вкладені файли" title="Керувати вкладеними файлами нотатки" onClick={() => setAttachmentsNoteId(activeNote.id)}><Paperclip size={16} />Вкладені файли</button>
+<button className="icon-button delete-note-button" aria-label="Видалити нотатку" title="Видалити нотатку" onClick={() => void deleteActiveNote()}><Trash2 size={16} /></button><button className="attachment-button" type="button" aria-label="Вкладені файли" title="Керувати вкладеними файлами нотатки" onClick={() => setAttachmentsNoteId(activeNote.id)}><Paperclip size={16} />Вкладені файли</button>
           </div></div>}
           <div className="workspace-document-stack">
             {workspace?.tabs.filter(tab => workspaceTabDocumentType(tab) === 'binary').map(tab => {

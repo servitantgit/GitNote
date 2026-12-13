@@ -6,6 +6,8 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
+- Remove the redundant “Локально” document-header badge and local-save footer from the file-tree sidebar; keep repository availability and save state out of the filename/status area.
+
 - Remove the misleading “Збережено локально” status from document headers and the landing-page preview. Keep save state internal, use the MD-Editor-style file-tree markers for changes, and update browser tests to wait for actual persistence rather than status text.
 
 - Fix immediate Markdown dirty-marker updates: derive the file-tree M marker from the current note dirty state and subscribe the memoized status map to note changes, rather than relying only on the asynchronous Working Tree diff.
