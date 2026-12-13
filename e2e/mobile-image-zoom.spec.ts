@@ -121,10 +121,13 @@ test('keeps Markdown images rendered during mobile page zoom, pan and reset in L
 
     const beforePan = await readPanState();
     expect(beforePan.previewScrollHeight).toBeGreaterThan(beforePan.previewClientHeight);
-    // The image is the intended mobile pan target and can be the only content
-    // intersecting the visual viewport in Live mode.
-    const panImageBounds = await image.boundingBox();
-    if (!panImageBounds) throw new Error(mode + ' image has no bounds during pan.');
+    // In Live mode the image begins below the initial zoomed visual viewport.
+    // Start on the non-scrollable editor language label and pan the page viewport
+    // down until the image enters view, as a user would with a one-finger swipe.
+    const panSurface = page.locator('.editor-language');
+    await expect(panSurface).toBeVisible();
+    const panSurfaceBounds = await panSurface.boundingBox();
+    if (!panSurfaceBounds) throw new Error(mode + ' editor toolbar has no bounds during pan.');
     const gesturePoint = await page.evaluate(bounds => {
       const viewport = window.visualViewport;
       if (!viewport) throw new Error('Visual viewport is unavailable during pan.');
@@ -133,33 +136,30 @@ test('keeps Markdown images rendered during mobile page zoom, pan and reset in L
       const right = Math.min(bounds.x + bounds.width, viewport.offsetLeft + viewport.width);
       const bottom = Math.min(bounds.y + bounds.height, viewport.offsetTop + viewport.height);
       if (right <= left || bottom <= top) {
-        throw new Error('Image does not intersect the visible visual viewport during pan.');
+        throw new Error('Editor toolbar does not intersect the visible visual viewport during pan.');
       }
-      // CDP touch coordinates are CSS pixels relative to the main-frame viewport.
       const x = (left + right) / 2 - viewport.offsetLeft;
       const y = (top + bottom) / 2 - viewport.offsetTop;
-      if (x < 0 || y <= 120 || x >= viewport.width || y >= viewport.height) {
-        throw new Error('Visible image target does not leave room for an upward touch swipe.');
+      if (x < 0 || y <= 240 || x >= viewport.width || y >= viewport.height) {
+        throw new Error('Toolbar target does not leave room for an upward viewport pan.');
       }
       return { x, y };
-    }, panImageBounds);
-    if (gesturePoint.y <= 120) {
-      throw new Error('Pan target is too close to the top edge for an upward touch swipe.');
-    }
+    }, panSurfaceBounds);
+
     await cdp.send('Input.dispatchTouchEvent', {
       type: 'touchStart',
       touchPoints: [{ ...gesturePoint, id: 1, force: 1 }],
     });
     await cdp.send('Input.dispatchTouchEvent', {
       type: 'touchMove',
-      touchPoints: [{ ...gesturePoint, y: gesturePoint.y - 120, id: 1, force: 1 }],
+      touchPoints: [{ ...gesturePoint, y: gesturePoint.y - 240, id: 1, force: 1 }],
     });
     await cdp.send('Input.dispatchTouchEvent', {
       type: 'touchEnd',
       touchPoints: [],
     });
-    await expect.poll(() => preview.evaluate(element => element.scrollTop))
-      .not.toBe(beforePan.previewScrollTop);
+    await expect.poll(async () => (await readPanState()).visualTop)
+      .not.toBe(beforePan.visualTop);
 
     const afterPan = await image.evaluate(element => {
       const imageElement = element as HTMLImageElement;
@@ -169,12 +169,18 @@ test('keeps Markdown images rendered during mobile page zoom, pan and reset in L
         naturalWidth: imageElement.naturalWidth,
         width: rect.width,
         height: rect.height,
+        visibleInVisualViewport: Boolean(window.visualViewport
+          && rect.right > window.visualViewport.offsetLeft
+          && rect.left < window.visualViewport.offsetLeft + window.visualViewport.width
+          && rect.bottom > window.visualViewport.offsetTop
+          && rect.top < window.visualViewport.offsetTop + window.visualViewport.height),
       };
     });
     expect(afterPan.connected).toBe(true);
     expect(afterPan.naturalWidth).toBe(1200);
     expect(afterPan.width).toBeGreaterThan(0);
     expect(afterPan.height).toBeGreaterThan(0);
+    expect(afterPan.visibleInVisualViewport).toBe(true);
 
     const resetBounds = await preview.boundingBox();
     if (!resetBounds) throw new Error(mode + ' preview has no bounds before zoom reset.');
