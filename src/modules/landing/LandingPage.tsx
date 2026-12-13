@@ -37,7 +37,7 @@ export function LandingPage({ githubAuthorized }: LandingPageProps) {
           {githubAuthorized ? (
             <div className="landing-auth-success" role="status">
               <ShieldCheck size={19} />
-              <span><strong>GitHub авторизовано.</strong> Вибір репозиторію та синхронізація будуть наступним етапом.</span>
+              <span><strong>GitHub авторизовано.</strong> Відкрийте робочий простір, щоб обрати репозиторій і гілку.</span>
             </div>
           ) : (
             <p className="landing-github-note">Увійдіть через GitHub, щоб підготувати підключення власного репозиторію.</p>
@@ -118,12 +118,12 @@ export function LandingPage({ githubAuthorized }: LandingPageProps) {
         <div>
           <span className="landing-section-kicker">ПРОЗОРО І ПЕРЕДБАЧУВАНО</span>
           <h2>Ваші файли залишаються вашими</h2>
-          <p>GitNotes створюється навколо локального робочого простору та ваших GitHub-репозиторіїв. Підключення репозиторіїв, перегляд змін і керування версіями впроваджуються поетапно.</p>
+          <p>GitNotes поєднує робочий кеш браузера з вашими GitHub-репозиторіями. Після входу оберіть репозиторій і гілку, а потім працюйте з файлами та керуйте версіями.</p>
         </div>
         <div className="landing-workflow-steps">
           <div><span>01</span><p><strong>Увійдіть через GitHub</strong><small>Авторизація через офіційний механізм GitHub.</small></p></div>
-          <div><span>02</span><p><strong>Працюйте локально</strong><small>Створюйте нотатки та редагуйте документи у браузері.</small></p></div>
-          <div><span>03</span><p><strong>Керуйте версіями</strong><small>Підключення репозиторію та синхронізація з'являться в наступних етапах.</small></p></div>
+          <div><span>02</span><p><strong>Оберіть репозиторій</strong><small>Вкажіть GitHub-репозиторій і потрібну гілку.</small></p></div>
+          <div><span>03</span><p><strong>Працюйте з файлами</strong><small>Редагуйте документи, переглядайте зміни та створюйте коміти.</small></p></div>
         </div>
       </section>
 

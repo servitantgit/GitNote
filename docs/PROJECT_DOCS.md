@@ -237,6 +237,7 @@ The goal is format-appropriate experiences within one workspace, not a single Ma
 Only after editor and local workspace foundations are ready:
 
 - [x] GitHub repository picker using the authenticated account's accessible repositories, with branch selection and persisted repository registration.
+- [x] OAuth callback routes directly into the workspace and automatically opens the repository/branch picker on first connection; later visits restore an already registered repository without forcing the picker again.
 - [x] Initial branch manifest projection into repository-scoped VFS folders and remote-only file nodes; file bodies are materialized on open. Repository selector switches the active tree without changing global tabs or overwriting local workspace data.
 - [x] Server-side OAuth start/callback handlers and public GitHub sign-in entry point; a separate OAuth App and Cloudflare Pages secrets still need deployment configuration.
 - [x] GitHub REST/Git Data transport adapter for account/repository metadata, branch listing, stable recursive tree snapshots, blobs and guarded multi-file commits. Initial connection persists a metadata-only branch manifest; opening a remote-only file fetches its blob by SHA and materializes its bytes with a remote base SHA. Explicit atomic Commit and user-triggered remote refresh are connected; refresh still downloads the full snapshot.

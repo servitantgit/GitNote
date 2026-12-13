@@ -6,6 +6,9 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
+- Route successful GitHub OAuth directly into the workspace, automatically show repository/branch selection on first connection, and restore an existing repository without reopening the picker; cover the complete flow in Chromium.
+- Update the landing-page workflow to describe the implemented GitHub repository flow and repair the migration E2E locator after removing the duplicate repository-name element.
+
 - Remove the duplicate active repository name from the top bar; keep the repository selector as the single visible label for both the local workspace and GitHub repositories, with regression coverage for each.
 
 - Remove the redundant “Локально” document-header badge and local-save footer from the file-tree sidebar; keep repository availability and save state out of the filename/status area.

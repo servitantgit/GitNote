@@ -13,7 +13,10 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
     { path: 'assets/data.bin', type: 'blob', sha: 'binary-blob', size: binaryBytes.length, mode: '100644' },
     { path: 'large.bin', type: 'blob', sha: 'large-blob', size: 60 * 1024 * 1024, mode: '100644' },
   ];
-  await page.addInitScript(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-token'));
+  await page.addInitScript(() => {
+    sessionStorage.setItem('gitnotes.github.access-token', 'test-token');
+    sessionStorage.setItem('gitnotes.github.repository-picker-pending', 'true');
+  });
   const gitWrites: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
   const blobRequests: string[] = [];
   let holdReadmeBlob = false;
@@ -67,12 +70,16 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
 
   await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
-  await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
   await expect(page.getByLabel('Репозиторій', { exact: true })).toContainText('owner/notes');
   await page.getByRole('button', { name: 'Підключити', exact: true }).click();
 
   const repositorySelect = page.getByLabel('Активний репозиторій');
   await expect(repositorySelect).toHaveValue('github:owner/notes#main');
+  await page.evaluate(() => sessionStorage.setItem('gitnotes.github.repository-picker-pending', 'true'));
+  await page.reload();
+  await expect(repositorySelect).toHaveValue('github:owner/notes#main');
+  await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toHaveCount(0);
   const readme = page.getByRole('button', { name: 'README.md', exact: true });
   await expect(readme).toBeVisible();
   await expect(page.getByRole('button', { name: 'Дії: README.md' })).toHaveCount(0);

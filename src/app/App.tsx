@@ -42,7 +42,7 @@ import { createGitHubRepositoryManifest, downloadGitHubRepositoryFile, downloadG
 import { cacheRemoteWorkspaceFile } from '../infrastructure/storage/local-workspace-file-system';
 import { persistRemoteManifestWorkspace, remoteManifestStore } from '../infrastructure/storage/remote-manifest-store';
 import { commitWorkingTree, commitWorkspaceDocument } from '../infrastructure/github/commit-working-tree';
-import { announceGitNotesLogout, clearGitHubAccessToken, readGitHubAccessToken } from '../infrastructure/github/github-session';
+import { announceGitNotesLogout, clearGitHubAccessToken, GITHUB_REPOSITORY_PICKER_PENDING_KEY, readGitHubAccessToken } from '../infrastructure/github/github-session';
 import { clearGitNotesBrowserData } from '../infrastructure/storage/logout-cleanup';
 import './app.css';
 
@@ -139,6 +139,7 @@ export function App() {
   const pendingBinaryGitHubSaveRef = useRef(new Set<string>());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
+  const githubPickerAutoOpenHandledRef = useRef(false);
   const activeTabElementRef = useRef<HTMLDivElement | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarView, setSidebarView] = useState<'files' | 'git' | 'history'>('files');
@@ -464,6 +465,25 @@ export function App() {
     void loadWorkspace();
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    if (githubPickerAutoOpenHandledRef.current || saveState !== 'saved' || !workspace) return;
+    if (!readGitHubAccessToken()) {
+      githubPickerAutoOpenHandledRef.current = true;
+      return;
+    }
+    let pickerPending = false;
+    try {
+      pickerPending = window.sessionStorage.getItem(GITHUB_REPOSITORY_PICKER_PENDING_KEY) === 'true';
+      if (pickerPending) window.sessionStorage.removeItem(GITHUB_REPOSITORY_PICKER_PENDING_KEY);
+    } catch {
+      // The OAuth session may remain usable even when session storage becomes unavailable.
+    }
+    githubPickerAutoOpenHandledRef.current = true;
+    if (!pickerPending) return;
+    const hasConnectedRepository = workspace.repositories.some(repository => repository.id !== LOCAL_REPOSITORY_ID);
+    if (!hasConnectedRepository) setGithubConnectionOpen(true);
+  }, [saveState, workspace]);
 
   useEffect(() => {
     if (saveState === 'loading') return;

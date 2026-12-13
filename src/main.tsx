@@ -3,7 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { App } from './app/App';
 import { LandingPage } from './modules/landing/LandingPage';
 import './shared/styles/global.css';
-import { clearGitHubAccessToken, GITHUB_TOKEN_STORAGE_KEY, subscribeToGitNotesLogout } from './infrastructure/github/github-session';
+import { clearGitHubAccessToken, GITHUB_REPOSITORY_PICKER_PENDING_KEY, GITHUB_TOKEN_STORAGE_KEY, subscribeToGitNotesLogout } from './infrastructure/github/github-session';
 import { database } from './infrastructure/storage/database';
 
 function consumeGitHubOAuthCallback(): boolean {
@@ -12,6 +12,7 @@ function consumeGitHubOAuthCallback(): boolean {
   if (token) {
     try {
       window.sessionStorage.setItem(GITHUB_TOKEN_STORAGE_KEY, token);
+      window.sessionStorage.setItem(GITHUB_REPOSITORY_PICKER_PENDING_KEY, 'true');
     } catch {
       // Keep the landing page usable if browser storage is unavailable.
     }
@@ -26,6 +27,9 @@ function consumeGitHubOAuthCallback(): boolean {
 }
 
 const githubAuthorized = consumeGitHubOAuthCallback();
+if (githubAuthorized && window.location.pathname === '/') {
+  window.history.replaceState(null, '', '/app');
+}
 
 function AppEntry() {
   const [pathname, setPathname] = useState(window.location.pathname);
