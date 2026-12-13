@@ -233,7 +233,7 @@ test('upgrades a version 6 database with search and remote baseline stores witho
   await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Version six note');
   const stored = await readDatabase(page);
-  expect(stored.nativeVersion).toBe(110);
+  expect(stored.nativeVersion).toBe(120);
   expect(stored.notes).toContainEqual(expect.objectContaining({
     id: noteId,
     content: 'Existing Markdown content must survive',
@@ -282,7 +282,7 @@ test('upgrades a version 1 database without losing existing drafts', async ({ pa
   await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
   const stored = await readDatabase(page);
-  expect(stored.nativeVersion).toBe(110);
+  expect(stored.nativeVersion).toBe(120);
   expect(stored.remoteFiles).toEqual([]);
   expect(stored.drafts).toContainEqual(expect.objectContaining({
     id: 'legacy-draft-v1',
@@ -433,7 +433,7 @@ test('adds the remote manifest store to schema version 11 without changing exist
   });
 
   await page.goto('/app');
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Version eleven note');
+  await expect(page.getByRole('button', { name: 'Репозиторії GitHub', exact: true })).toBeVisible();
   const stored = await readDatabase(page);
   expect(stored.nativeVersion).toBe(120);
   expect(stored.notes).toContainEqual(expect.objectContaining({ id: noteId,

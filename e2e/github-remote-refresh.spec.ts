@@ -72,12 +72,19 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
   await initialOpenValidation;
   await page.waitForLoadState('networkidle');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await page.locator('.cm-content').fill('# Local edit retained');
+  const editor = page.locator('.cm-content');
+  await expect(editor).toContainText('# Original README');
+  await editor.press('Control+A');
+  await page.keyboard.insertText('# Local edit retained');
+  await expect(editor).toHaveText('# Local edit retained');
   const secondOpenRequest = page.waitForRequest(request => request.url().endsWith('/git/ref/heads/main'));
   await page.getByRole('button', { name: 'second.md', exact: true }).click();
   await secondOpenRequest;
   await page.waitForLoadState('networkidle');
-  await page.locator('.cm-content').fill('# Local second retained');
+  await expect(editor).toContainText('# Original second');
+  await editor.press('Control+A');
+  await page.keyboard.insertText('# Local second retained');
+  await expect(editor).toHaveText('# Local second retained');
   await expect.poll(async () => page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('gitnote-local');

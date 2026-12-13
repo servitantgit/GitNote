@@ -425,4 +425,13 @@ GitNotes є наступним етапом MD-Editor для роботи з Git
 | 2026-12-13 | GitNotes `a7ecbd65c69702dcb4c334362a9b13083d66facd` | Stage 1: manifest contract and metadata reader | Added a validated metadata-only manifest contract and a GitHub tree reader that makes no blob requests. Unit tests cover metadata mapping and path/mode/size validation. CI run `49062243395` passed Unit tests, Chromium and Production build. |
 | 2026-12-13 | GitNotes `59bdd3da6ff8c828abb22f2e38beb95e82911c8b` | Test correction | Aligned the traversal-path assertion with the shared path validator's established error. CI run `49063215308` passed Unit tests, Chromium and Production build. |
 
-| 2026-12-13 | GitNotes `8acf9a60cdbf76a564a4f107834a9ada54d0a503` | Stage 1: manifest persistence | Added additive Dexie schema v12 and a branch-scoped manifest store. Migration E2E preserves existing notes and remote baseline records and verifies manifest persistence across reload. CI pending for this commit. |
+| 2026-12-13 | GitNotes `ba06d8ef50907eb3b9cc6232fe065b15644354f7` | Stage 1: manifest persistence | Added additive Dexie schema v12 and a branch-scoped manifest store. CI run `49064096554`: Unit tests and Production build passed; Chromium failed in four tests. Diagnosis and correction are recorded below. |
+
+
+### CI diagnostic: schema v12 migration and remote-refresh browser tests
+
+CI run `49064096554` on `ba06d8ef50907eb3b9cc6232fe065b15644354f7` passed Unit tests and Production build; Chromium reported 86 passed and 4 failed.
+
+- Two migration tests (schema v6 and schema v1) still asserted native IndexedDB version `110`. Dexie schema v12 correctly opens at native version `120`; the assertions were stale after the new additive schema.
+- The v11→v12 migration fixture seeds a note under `github:owner/repo#main`, but the app opens the local workspace by default. The test incorrectly expected that inactive repository note to appear in the active Markdown editor. The migration must be verified through persisted database records, not an unrelated active-tab UI assertion.
+- The remote-refresh test used Playwright `fill()` on CodeMirror's contenteditable surface after switching tabs. CI observed the second edit appended to the original text (`# Local second retained# Original second`). The regression test now waits for the expected remote source text, explicitly selects all editor content, inserts the replacement, and asserts the resulting editor text before checking IndexedDB.

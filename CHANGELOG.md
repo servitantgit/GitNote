@@ -6,6 +6,8 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
+- Stabilize Chromium regression coverage for Dexie schema v12: expect the correct native database version, verify remote-backed migration records without assuming they are the active editor tab, and replace CodeMirror content only after confirming the loaded source and explicitly selecting it.
+
 - Persist metadata-only GitHub branch manifests in a new additive IndexedDB v12 table, with branch-scoped store operations and migration coverage that preserves existing notes and remote baseline records.
 
 - Correct the remote-manifest traversal-path regression assertion to expect the shared path validator's relative-segment error; the unsafe path was already rejected correctly.
