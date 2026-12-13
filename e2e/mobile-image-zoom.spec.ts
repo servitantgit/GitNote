@@ -121,12 +121,15 @@ test('keeps Markdown images rendered during mobile page zoom, pan and reset in L
 
     const beforePan = await readPanState();
     expect(beforePan.previewScrollHeight).toBeGreaterThan(beforePan.previewClientHeight);
-    const previewBounds = await preview.boundingBox();
-    if (!previewBounds) throw new Error(mode + ' preview has no bounds during pan.');
+    const scrollTarget = preview.locator('p').nth(1);
+    await expect(scrollTarget).toBeVisible();
+    const targetBounds = await scrollTarget.boundingBox();
+    if (!targetBounds) throw new Error(mode + ' text paragraph has no bounds during pan.');
 
-    // DOM bounds are in layout-viewport coordinates. After page scaling, CDP
-    // input coordinates are screen DIP, so translate through the visual viewport.
-    // Aim at the visible part of Preview rather than its off-screen layout center.
+    // Start the touch scroll over ordinary text, not the large image. The image
+    // is the subject under test, but its center is not a reliable scroll target.
+    // Translate the visible paragraph point from layout-viewport CSS coordinates
+    // into the screen DIP coordinates expected by CDP after page scaling.
     const gesturePoint = await page.evaluate(bounds => {
       const viewport = window.visualViewport;
       if (!viewport) throw new Error('Visual viewport is unavailable during pan.');
@@ -135,7 +138,7 @@ test('keeps Markdown images rendered during mobile page zoom, pan and reset in L
       const right = Math.min(bounds.x + bounds.width, viewport.offsetLeft + viewport.width);
       const bottom = Math.min(bounds.y + bounds.height, viewport.offsetTop + viewport.height);
       if (right <= left || bottom <= top) {
-        throw new Error('Preview does not intersect the visible visual viewport during pan.');
+        throw new Error('Text paragraph does not intersect the visible visual viewport during pan.');
       }
       const x = ((left + right) / 2 - viewport.offsetLeft) * viewport.scale;
       const y = ((top + bottom) / 2 - viewport.offsetTop) * viewport.scale;
@@ -143,7 +146,7 @@ test('keeps Markdown images rendered during mobile page zoom, pan and reset in L
         throw new Error('Translated pan point is outside the emulated screen.');
       }
       return { x, y };
-    }, previewBounds);
+    }, targetBounds);
 
     await cdp.send('Input.synthesizeScrollGesture', {
       ...gesturePoint,
