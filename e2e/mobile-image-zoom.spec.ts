@@ -121,35 +121,33 @@ test('keeps Markdown images rendered during mobile page zoom, pan and reset in L
 
     const beforePan = await readPanState();
     expect(beforePan.previewScrollHeight).toBeGreaterThan(beforePan.previewClientHeight);
-    const scrollTarget = preview.locator('p').nth(1);
-    await expect(scrollTarget).toBeVisible();
-    const targetBounds = await scrollTarget.boundingBox();
-    if (!targetBounds) throw new Error(mode + ' text paragraph has no bounds during pan.');
-
-    // Start the touch scroll over ordinary text, not the large image. The image
-    // is the subject under test, but its center is not a reliable scroll target.
-    // Translate the visible paragraph point from layout-viewport CSS coordinates
-    // into the screen DIP coordinates expected by CDP after page scaling.
-    const gesturePoint = await page.evaluate(bounds => {
+    // Choose non-image text that is actually visible in the zoomed viewport.
+    // In Live mode the paragraph below the image can be outside the short pane,
+    // while the heading remains a valid touch-scroll target.
+    const gesturePoint = await page.evaluate(() => {
+      const preview = document.querySelector<HTMLElement>('.markdown-preview');
       const viewport = window.visualViewport;
-      if (!viewport) throw new Error('Visual viewport is unavailable during pan.');
-      const left = Math.max(bounds.x, viewport.offsetLeft);
-      const top = Math.max(bounds.y, viewport.offsetTop);
-      const right = Math.min(bounds.x + bounds.width, viewport.offsetLeft + viewport.width);
-      const bottom = Math.min(bounds.y + bounds.height, viewport.offsetTop + viewport.height);
-      if (right <= left || bottom <= top) {
-        throw new Error('Text paragraph does not intersect the visible visual viewport during pan.');
-      }
-      // CDP input x/y are CSS pixels relative to the main-frame viewport.
-      // After page scaling that is the visual viewport, not screen DIP.
-      const x = (left + right) / 2 - viewport.offsetLeft;
-      const y = (top + bottom) / 2 - viewport.offsetTop;
-      if (x < 0 || y < 0 || x >= viewport.width || y >= viewport.height) {
-        throw new Error('Translated pan point is outside the visual viewport.');
+      if (!preview || !viewport) throw new Error('Preview or visual viewport is unavailable during pan.');
+      const candidates = Array.from(preview.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6, p'))
+        .filter(element => !element.querySelector('img'));
+      const visibleTargets = candidates.map(element => {
+        const bounds = element.getBoundingClientRect();
+        const left = Math.max(bounds.left, viewport.offsetLeft);
+        const top = Math.max(bounds.top, viewport.offsetTop);
+        const right = Math.min(bounds.right, viewport.offsetLeft + viewport.width);
+        const bottom = Math.min(bounds.bottom, viewport.offsetTop + viewport.height);
+        return { left, top, right, bottom, area: Math.max(0, right - left) * Math.max(0, bottom - top) };
+      }).filter(target => target.area > 0)
+        .sort((a, b) => b.area - a.area);
+      const target = visibleTargets[0];
+      if (!target) throw new Error('No non-image text target intersects the visible visual viewport during pan.');
+      const x = (target.left + target.right) / 2 - viewport.offsetLeft;
+      const y = (target.top + target.bottom) / 2 - viewport.offsetTop;
+      if (x < 0 || y <= 120 || x >= viewport.width || y >= viewport.height) {
+        throw new Error('Visible text target does not leave room for an upward touch swipe.');
       }
       return { x, y };
-    }, targetBounds);
-
+    });
     if (gesturePoint.y <= 120) {
       throw new Error('Pan target is too close to the top edge for an upward touch swipe.');
     }
