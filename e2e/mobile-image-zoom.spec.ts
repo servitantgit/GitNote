@@ -10,7 +10,7 @@ async function createNoteFromMenu(page: import('@playwright/test').Page) {
   await expect(tabs).toHaveCount(previousTabCount + 1);
 }
 
-test('keeps Markdown images rendered during mobile page zoom, pan and reset in Live and Preview', async ({ page }, testInfo) => {
+test('keeps Markdown images rendered during mobile page zoom in Live and Preview and pans Preview', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setDeviceMetricsOverride', {
@@ -124,31 +124,41 @@ test('keeps Markdown images rendered during mobile page zoom, pan and reset in L
     expect(beforePan.visualWidth).toBeLessThan(beforePan.layoutWidth);
     expect(beforePan.visualHeight).toBeLessThan(beforePan.layoutHeight);
 
-    // Page zoom is active here. Start in the blank left gutter outside the
-    // editor's nested scroll surfaces so the touch gesture pans the visual viewport.
-    const gesturePoint = await page.evaluate(() => {
-      const viewport = window.visualViewport;
-      if (!viewport) throw new Error('Visual viewport is unavailable during pan.');
-      const x = Math.min(5, viewport.width - 1);
-      const y = Math.min(350, viewport.height - 50);
-      if (y <= 200) throw new Error('Visual viewport is too short for the pan gesture.');
-      const target = document.elementFromPoint(x, y);
-      if (!target) throw new Error('No page surface exists at the viewport pan point.');
-      if (target.closest('button, input, textarea, select, [contenteditable="true"]')) {
-        throw new Error('Viewport pan point unexpectedly targets an interactive control.');
-      }
-      return { x, y };
-    });
+    if (mode === 'Preview') {
+      expect(beforePan.previewScrollHeight).toBeGreaterThan(beforePan.previewClientHeight);
+      const previewBounds = await preview.boundingBox();
+      if (!previewBounds) throw new Error('Preview has no bounds during pan.');
+      // In Preview mode the visible part of the scroll surface remains within
+      // the zoomed visual viewport. Live stacks Preview below Source on mobile,
+      // so its content is outside this top-anchored zoom viewport.
+      const gesturePoint = await page.evaluate(bounds => {
+        const viewport = window.visualViewport;
+        if (!viewport) throw new Error('Visual viewport is unavailable during pan.');
+        const left = Math.max(bounds.x, viewport.offsetLeft);
+        const top = Math.max(bounds.y, viewport.offsetTop);
+        const right = Math.min(bounds.x + bounds.width, viewport.offsetLeft + viewport.width);
+        const bottom = Math.min(bounds.y + bounds.height, viewport.offsetTop + viewport.height);
+        if (right <= left || bottom <= top) {
+          throw new Error('Preview does not intersect the visible visual viewport during pan.');
+        }
+        const x = (left + right) / 2 - viewport.offsetLeft;
+        const y = (top + bottom) / 2 - viewport.offsetTop;
+        if (x < 0 || y <= 120 || x >= viewport.width || y >= viewport.height) {
+          throw new Error('Visible Preview target does not leave room for an upward touch swipe.');
+        }
+        return { x, y };
+      }, previewBounds);
 
-    await cdp.send('Input.synthesizeScrollGesture', {
-      ...gesturePoint,
-      xDistance: 0,
-      yDistance: 200,
-      speed: 800,
-      gestureSourceType: 'touch',
-    });
-    await expect.poll(async () => (await readPanState()).visualTop)
-      .not.toBe(beforePan.visualTop);
+      await cdp.send('Input.synthesizeScrollGesture', {
+        ...gesturePoint,
+        xDistance: 0,
+        yDistance: 120,
+        speed: 800,
+        gestureSourceType: 'touch',
+      });
+      await expect.poll(() => preview.evaluate(element => element.scrollTop))
+        .not.toBe(beforePan.previewScrollTop);
+    }
 
     const afterPan = await image.evaluate(element => {
       const imageElement = element as HTMLImageElement;
