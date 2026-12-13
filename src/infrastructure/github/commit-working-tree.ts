@@ -40,11 +40,11 @@ export async function buildWorkingTreeCommitPlan(changes: WorkingTreeChange[], b
   }
   return { changes: operations, documents: committedDocuments };
 }
-export function buildDocumentCommitPlan(
+export async function buildDocumentCommitPlan(
   documentId: string,
   baseline: RemoteFileBaseline[],
   documents: CommitDocument[],
-): WorkingTreeCommitPlan {
+): Promise<WorkingTreeCommitPlan> {
   const changes = buildWorkingTree(baseline, documents.map(document => ({
     id: document.id, path: document.path ?? '', kind: document.kind,
     syncState: document.syncState, baseSha: document.baseSha,

@@ -501,6 +501,7 @@ export function App() {
     try {
       const repository = workspace?.repositories.find(item => item.id === repositoryId);
       if (!repository) throw new Error('Репозиторій для цієї вкладки більше не підключений.');
+      if (managerRef.current?.getSnapshot().activeRepositoryId !== repositoryId) return;
       const token = readGitHubAccessToken();
       if (!token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
       const client = new GitHubClient(token, repository.owner, repository.name);
@@ -664,7 +665,7 @@ export function App() {
     const snapshot = manager?.getSnapshot();
     const tab = snapshot?.tabs.find(item => workspaceTabDocumentId(item) === documentId);
     const repository = snapshot?.repositories.find(item => item.id === tab?.repositoryId);
-    if (!tab || !repository || repository.id === LOCAL_REPOSITORY_ID) return;
+    if (!tab || !repository || repository.id === LOCAL_REPOSITORY_ID || snapshot?.activeRepositoryId !== repository.id) return;
     if (documentType === 'binary' && binaryUiState[documentId]?.dirty) {
       setStorageError('Спочатку збережіть зміни документа локально, потім натисніть Save для GitHub.');
       return;
@@ -721,7 +722,7 @@ export function App() {
     }
   }, [binaryDocumentRecords, binaryUiState, flushPendingNoteSaves, persistWorkspace, workingTreeCommitting]);
 
- = useCallback(async (pathChanges: Map<string, string>) => {
+  const refreshAfterRelocation = useCallback(async (pathChanges: Map<string, string>) => {
     const metadata = await documentSource.list();
     const refreshedNotes = await Promise.all(metadata.map(async meta => ({
       ...meta,
@@ -1552,7 +1553,7 @@ export function App() {
             })}
           </div>
           {activeBinaryDocument && activeBinaryUi && <div className="document-header binary-document-header" aria-label="Дії з документом"><div className="document-actions">
-            {activeBinaryDocument.repositoryId !== LOCAL_REPOSITORY_ID && <button type="button" className="document-save-button" aria-label="Save на GitHub" title="Зберегти цей файл на GitHub" disabled={activeBinaryDocument.syncState === 'clean' || activeBinaryUi.dirty || workingTreeCommitting} onClick={() => void saveActiveDocumentToGitHub(activeBinaryDocument.id, 'binary')}><Save size={15} />Save</button>}
+            {activeBinaryDocument.repositoryId !== LOCAL_REPOSITORY_ID && <button type="button" className="document-save-button" aria-label="Save на GitHub" title="Зберегти цей файл на GitHub" disabled={activeBinaryDocument.syncState === 'clean' || activeBinaryUi.dirty || workingTreeCommitting || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void saveActiveDocumentToGitHub(activeBinaryDocument.id, 'binary')}><Save size={15} />Save</button>}
             <span className={`save-indicator ${activeBinaryUi.saveState}`} title={storageError ?? undefined}>{activeBinaryUi.saveState === 'saving' ? <LoaderCircle size={14} /> : activeBinaryUi.saveState === 'error' ? <AlertCircle size={14} /> : <Check size={14} />}{activeBinaryUi.saveState === 'saving' ? 'Збереження…' : activeBinaryUi.saveState === 'error' ? 'Помилка збереження' : activeBinaryUi.dirty ? 'Є незбережені зміни' : 'Збережено локально'}</span>
             <DocumentActions
               onDownload={activeBinaryHandler?.capabilities.export ? () => {
@@ -1573,7 +1574,7 @@ export function App() {
             <button className="icon-button delete-note-button" aria-label="Видалити документ" title="Видалити документ" onClick={() => void deleteActiveBinaryDocument()}><Trash2 size={16} /></button>
           </div></div>}
           {activeNote && <div className="document-header"><div className="document-title-wrap"><div className="breadcrumb">Нотатки <span>/</span> {activeTabRepository?.name ?? 'Репозиторій'}</div><input className="document-title-input" aria-label="Назва нотатки" value={activeNote.title} onChange={event => updateActiveNote({ title: event.target.value })} placeholder="Без назви" /></div><div className="document-actions">
-            {activeNote.repositoryId !== LOCAL_REPOSITORY_ID && <button type="button" className="document-save-button" aria-label="Save на GitHub" title="Зберегти цей файл на GitHub" disabled={activeNote.syncState === 'clean' || workingTreeCommitting || saveState === 'saving'} onClick={() => void saveActiveDocumentToGitHub(activeNote.id, 'note')}><Save size={15} />Save</button>}
+            {activeNote.repositoryId !== LOCAL_REPOSITORY_ID && <button type="button" className="document-save-button" aria-label="Save на GitHub" title="Зберегти цей файл на GitHub" disabled={activeNote.syncState === 'clean' || workingTreeCommitting || saveState === 'saving' || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void saveActiveDocumentToGitHub(activeNote.id, 'note')}><Save size={15} />Save</button>}
             <span className={`save-indicator ${saveState}`} title={storageError ?? saveLabel}>{saveState === 'saving' ? <LoaderCircle size={14} /> : saveState === 'error' ? <AlertCircle size={14} /> : <Check size={14} />}{saveLabel}</span>
             <DocumentActions onDownload={() => downloadDocument(new Blob([activeNote.content], { type: 'text/markdown;charset=utf-8' }), `${activeNote.title || 'Без назви'}.md`)} onPrint={() => { void printMarkdownDocument(activeNote.content, activeNote.title || 'Без назви').catch(error => setStorageError(error instanceof Error ? error.message : 'Не вдалося надрукувати нотатку.')); }} />
             {!remoteAllowed && <span className="local-only-indicator" title="Віддалені Git-операції для цього репозиторію вимкнені"><LockKeyhole size={13} />Локально</span>}<button className="icon-button delete-note-button" aria-label="Видалити нотатку" title="Видалити нотатку" onClick={() => void deleteActiveNote()}><Trash2 size={16} /></button><button className="attachment-button" type="button" aria-label="Вкладені файли" title="Керувати вкладеними файлами нотатки" onClick={() => setAttachmentsNoteId(activeNote.id)}><Paperclip size={16} />Вкладені файли</button>
