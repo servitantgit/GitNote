@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState, type MouseEvent, type KeyboardEvent } from 'react';
-import { ExternalLink, GitCommit, X } from 'lucide-react';
-import { GitHubClient, type GitHubCommitSummary } from '../../infrastructure/github/github-client';
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type KeyboardEvent } from 'react';
+import { GitCommit, X } from 'lucide-react';
+import { GitHubClient, type GitHubCommitDetail, type GitHubCommitSummary } from '../../infrastructure/github/github-client';
 import { useModalDialog } from '../../shared/ui/use-modal-dialog';
 
 interface Props {
@@ -23,9 +23,19 @@ export function CommitHistoryDialog({ owner, repository, branch, token, onClose,
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [selectedCommitSha, setSelectedCommitSha] = useState<string | null>(null);
+  const [commitDetail, setCommitDetail] = useState<GitHubCommitDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const detailRequestRef = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
+    detailRequestRef.current += 1;
+    setSelectedCommitSha(null);
+    setCommitDetail(null);
+    setDetailLoading(false);
+    setDetailError(null);
     setLoading(true);
     setError(null);
     if (!client) {
@@ -46,6 +56,23 @@ export function CommitHistoryDialog({ owner, repository, branch, token, onClose,
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [client, branch]);
+
+  const loadCommitDetail = async (commit: GitHubCommitSummary) => {
+    if (!client) return;
+    const requestId = ++detailRequestRef.current;
+    setSelectedCommitSha(commit.sha);
+    setCommitDetail(null);
+    setDetailError(null);
+    setDetailLoading(true);
+    try {
+      const detail = await client.getRepositoryCommit(commit.sha);
+      if (detailRequestRef.current === requestId) setCommitDetail(detail);
+    } catch (cause) {
+      if (detailRequestRef.current === requestId) setDetailError(cause instanceof Error ? cause.message : 'Не вдалося завантажити зміни коміту.');
+    } finally {
+      if (detailRequestRef.current === requestId) setDetailLoading(false);
+    }
+  };
 
   const loadMore = async () => {
     if (loadingMore || !hasMore || !client) return;
@@ -87,16 +114,38 @@ export function CommitHistoryDialog({ owner, repository, branch, token, onClose,
               {commits.map(commit => (
                 <li key={commit.sha}>
                   <GitCommit size={15} aria-hidden="true" />
-                  <div className="commit-history-entry">
-                    <strong>{commit.message.split('\n')[0]}</strong>
-                    <span>{commit.authorName}{commit.authoredAt ? ` · ${new Date(commit.authoredAt).toLocaleString('uk-UA')}` : ''}</span>
-                    <code>{commit.sha.slice(0, 7)}</code>
-                  </div>
-                  {commit.htmlUrl && <a href={commit.htmlUrl} target="_blank" rel="noreferrer" aria-label={`Відкрити коміт ${commit.sha.slice(0, 7)} на GitHub`}><ExternalLink size={14} /></a>}
+                  <button type="button" className="commit-history-select" aria-expanded={selectedCommitSha === commit.sha}
+                    onClick={() => void loadCommitDetail(commit)}>
+                    <span className="commit-history-entry">
+                      <strong>{commit.message.split('\n')[0]}</strong>
+                      <span>{commit.authorName}{commit.authoredAt ? ` · ${new Date(commit.authoredAt).toLocaleString('uk-UA')}` : ''}</span>
+                      <code>{commit.sha.slice(0, 7)}</code>
+                    </span>
+                    <span className="commit-history-open-label">{selectedCommitSha === commit.sha ? 'Вибрано' : 'Показати зміни'}</span>
+                  </button>
                 </li>
               ))}
             </ol>}
         {error && <p className="commit-history-error" role="alert">{error}</p>}
+        {selectedCommitSha && <section className="commit-history-detail" aria-label={`Зміни коміту ${selectedCommitSha.slice(0, 7)}`}>
+          {detailLoading ? <p role="status">Завантаження змін коміту…</p>
+            : detailError ? <p className="commit-history-error" role="alert">{detailError}</p>
+              : commitDetail && <>
+                <header className="commit-history-detail-header">
+                  <strong>{commitDetail.message.split('\n')[0] || 'Коміт без повідомлення'}</strong>
+                  <span>{commitDetail.stats.total} файлів · <span className="commit-history-added">+{commitDetail.stats.additions}</span> / <span className="commit-history-removed">−{commitDetail.stats.deletions}</span></span>
+                </header>
+                {commitDetail.files.map(file => <article className="commit-history-file" key={file.filename}>
+                  <div className="commit-history-file-header">
+                    <strong>{file.status === 'added' ? 'A' : file.status === 'removed' ? 'D' : file.status === 'renamed' ? 'R' : 'M'}</strong>
+                    <span>{file.previousFilename ? `${file.previousFilename} → ${file.filename}` : file.filename}</span>
+                    <small><span className="commit-history-added">+{file.additions}</span> / <span className="commit-history-removed">−{file.deletions}</span></small>
+                  </div>
+                  {file.patch ? <pre className="commit-history-patch">{file.patch.split('\n').map((line, index) => <span key={index} className={line.startsWith('+') && !line.startsWith('+++') ? 'added' : line.startsWith('-') && !line.startsWith('---') ? 'removed' : line.startsWith('@@') ? 'hunk' : ''}>{line}{'\n'}</span>)}</pre>
+                    : <p className="commit-history-no-patch">Текстовий diff недоступний для цього файлу (бінарний файл або обмеження GitHub).</p>}
+                </article>)}
+              </>}
+        </section>}
         {hasMore && <button type="button" className="commit-history-more" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? 'Завантаження…' : 'Завантажити ще'}</button>}
       </div>
       {!inline && <footer className="commit-history-footer"><button type="button" onClick={onClose}>Закрити</button></footer>}

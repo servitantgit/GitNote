@@ -168,6 +168,37 @@ describe('GitHubClient', () => {
     expect((fetcher.mock.calls[0][1] as RequestInit).method).toBeUndefined();
   });
 
+  it('loads commit details and per-file patches', async () => {
+    const fetcher = vi.fn().mockResolvedValue(response({
+      sha: 'abcdef1234567890',
+      commit: { message: 'Update README', author: { name: 'Author', date: '2026-12-13T10:00:00Z' } },
+      stats: { total: 3, additions: 2, deletions: 1 },
+      files: [
+        { filename: 'README.md', status: 'modified', additions: 2, deletions: 1, changes: 3, patch: '@@ -1 +1,2 @@\n-old\n+new\n+line' },
+        { filename: 'image.png', status: 'added', additions: 0, deletions: 0, changes: 0 },
+      ],
+    }));
+    const client = new GitHubClient('token', 'owner', 'notes', fetcher);
+    await expect(client.getRepositoryCommit('abcdef1234567890')).resolves.toMatchObject({
+      sha: 'abcdef1234567890',
+      message: 'Update README',
+      stats: { total: 3, additions: 2, deletions: 1 },
+      files: [
+        { filename: 'README.md', status: 'modified', additions: 2, deletions: 1, patch: '@@ -1 +1,2 @@\n-old\n+new\n+line' },
+        { filename: 'image.png', status: 'added', patch: null },
+      ],
+    });
+    expect(String(fetcher.mock.calls[0][0])).toBe('https://api.github.com/repos/owner/notes/commits/abcdef1234567890');
+    expect((fetcher.mock.calls[0][1] as RequestInit).method).toBeUndefined();
+  });
+
+  it('rejects an invalid commit SHA before making a request', async () => {
+    const fetcher = vi.fn();
+    const client = new GitHubClient('token', 'owner', 'notes', fetcher);
+    await expect(client.getRepositoryCommit('../bad')).rejects.toThrow('valid commit SHA');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it('rejects invalid commit-history pagination before making a request', async () => {
     const fetcher = vi.fn();
     const client = new GitHubClient('token', 'owner', 'notes', fetcher);

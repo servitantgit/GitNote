@@ -49,6 +49,15 @@ export interface GitHubCommitSummary {
   authoredAt: string | null;
 }
 
+export interface GitHubCommitDetail {
+  sha: string;
+  message: string;
+  authorName: string;
+  authoredAt: string | null;
+  stats: { total: number; additions: number; deletions: number };
+  files: Array<{ filename: string; previousFilename: string | null; status: string; additions: number; deletions: number; changes: number; patch: string | null }>;
+}
+
 export interface GitHubCommitResult {
   sha: string;
   url: string;
@@ -356,6 +365,36 @@ export class GitHubClient {
         authoredAt: item.commit.author?.date ?? item.commit.committer?.date ?? null,
       };
     });
+  }
+
+  async getRepositoryCommit(sha: string): Promise<GitHubCommitDetail> {
+    if (!/^[0-9a-f]{7,64}$/i.test(sha)) throw new Error('A valid commit SHA is required.');
+    const payload = await (await this.request(`${this.repositoryPath()}/commits/${encodeURIComponent(sha)}`)).json() as {
+      sha?: string;
+      commit?: { message?: string; author?: { name?: string | null; date?: string | null } | null };
+      stats?: { total?: number; additions?: number; deletions?: number };
+      files?: Array<{ filename?: string; previous_filename?: string; status?: string; additions?: number; deletions?: number; changes?: number; patch?: string }>;
+    };
+    if (typeof payload.sha !== 'string' || !Array.isArray(payload.files)) throw new Error('GitHub returned an invalid commit detail.');
+    return {
+      sha: payload.sha,
+      message: payload.commit?.message ?? '',
+      authorName: payload.commit?.author?.name ?? 'GitHub',
+      authoredAt: payload.commit?.author?.date ?? null,
+      stats: { total: payload.stats?.total ?? 0, additions: payload.stats?.additions ?? 0, deletions: payload.stats?.deletions ?? 0 },
+      files: payload.files.map(file => {
+        if (typeof file.filename !== 'string' || !file.filename) throw new Error('GitHub returned a commit file without a path.');
+        return {
+          filename: file.filename,
+          previousFilename: file.previous_filename ?? null,
+          status: file.status ?? 'modified',
+          additions: file.additions ?? 0,
+          deletions: file.deletions ?? 0,
+          changes: file.changes ?? 0,
+          patch: typeof file.patch === 'string' ? file.patch : null,
+        };
+      }),
+    };
   }
 
   private async createBlob(contentBase64: string): Promise<string> {

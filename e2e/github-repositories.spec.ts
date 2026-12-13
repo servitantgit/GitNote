@@ -198,6 +198,16 @@ test('Git and commit history open as separate sidebar contexts', async ({ page }
         html_url: 'https://github.com/owner/notes/commit/1234567890abcdef',
         commit: { message: 'Initial workspace commit', author: { name: 'Test Author', date: '2026-12-13T10:00:00Z' } },
       }]);
+    } else if (url.pathname === '/repos/owner/notes/commits/1234567890abcdef') {
+      await fulfillJson({
+        sha: '1234567890abcdef',
+        commit: { message: 'Initial workspace commit', author: { name: 'Test Author', date: '2026-12-13T10:00:00Z' } },
+        stats: { total: 2, additions: 3, deletions: 1 },
+        files: [
+          { filename: 'README.md', status: 'modified', additions: 2, deletions: 1, changes: 3, patch: '@@ -1 +1,2 @@\n-old line\n+new line\n+another line' },
+          { filename: 'docs/guide.md', status: 'added', additions: 1, deletions: 0, changes: 1, patch: '@@ -0,0 +1 @@\n+Guide' },
+        ],
+      });
     } else {
       await fulfillJson({ message: 'Unexpected test endpoint: ' + url.pathname }, 404);
     }
@@ -223,6 +233,14 @@ test('Git and commit history open as separate sidebar contexts', async ({ page }
   await expect(historyPanel).toBeVisible();
   await expect(historyPanel).toContainText('Initial workspace commit');
   await expect(page.getByTestId('working-tree-panel')).toHaveCount(0);
+  await historyPanel.getByRole('button', { name: /Initial workspace commit/ }).click();
+  const commitDetail = historyPanel.getByRole('region', { name: 'Зміни коміту 1234567' });
+  await expect(commitDetail).toContainText('README.md');
+  await expect(commitDetail).toContainText('docs/guide.md');
+  await expect(commitDetail).toContainText('+new line');
+  await expect(commitDetail).toContainText('-old line');
+  await expect(commitDetail).toContainText('+3');
+  await expect(page).toHaveURL(/\/app$/);
 
   await files.click();
   await expect(files).toHaveAttribute('aria-selected', 'true');

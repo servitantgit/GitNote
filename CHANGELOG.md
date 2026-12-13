@@ -5,6 +5,7 @@
 All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
+- Show selected GitHub commit details and available per-file unified diffs directly inside GitNotes history instead of sending users to GitHub for the diff.
 
 - Route successful GitHub OAuth directly into the workspace, automatically show repository/branch selection on first connection, and restore an existing repository without reopening the picker; cover the complete flow in Chromium.
 - Update the landing-page workflow to describe the implemented GitHub repository flow and repair the migration E2E locator after removing the duplicate repository-name element.
