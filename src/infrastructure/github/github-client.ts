@@ -265,19 +265,53 @@ export class GitHubClient {
       .json() as { tree?: { sha?: string } };
     if (!commit.tree?.sha) throw new Error('GitHub returned a commit without a tree SHA.');
     const query = new URLSearchParams({ recursive: '1', cache: crypto.randomUUID() });
-    const tree = await (await this.request(
+    const recursiveTree = await (await this.request(
       `${this.repositoryPath()}/git/trees/${encodeURIComponent(commit.tree.sha)}?${query}`,
     )).json() as { truncated?: boolean; tree?: GitHubTreeEntry[] };
-    if (tree.truncated) throw new Error('The GitHub repository tree is too large to load completely.');
-    if (!Array.isArray(tree.tree)) throw new Error('GitHub returned an invalid repository tree.');
-    const unsupportedEntry = tree.tree.find(entry => entry.type === 'commit' || entry.mode === '120000');
+
+    let entries: GitHubTreeEntry[];
+    if (recursiveTree.truncated) {
+      entries = await this.loadTreeWithoutRecursion(commit.tree.sha);
+    } else {
+      if (!Array.isArray(recursiveTree.tree)) throw new Error('GitHub returned an invalid repository tree.');
+      entries = recursiveTree.tree;
+    }
+
+    const unsupportedEntry = entries.find(entry => entry.type === 'commit' || entry.mode === '120000');
     if (unsupportedEntry) throw new Error(`Repository entry "${unsupportedEntry.path}" is a submodule or symbolic link and cannot be imported as a regular file.`);
     return {
       headSha,
-      files: tree.tree
+      files: entries
         .filter((entry): entry is GitHubTreeEntry & { type: 'blob' } => entry.type === 'blob')
         .map(entry => ({ path: entry.path, sha: entry.sha, size: entry.size ?? 0, mode: entry.mode })),
     };
+  }
+
+  private async loadTreeWithoutRecursion(rootTreeSha: string): Promise<GitHubTreeEntry[]> {
+    const entries: GitHubTreeEntry[] = [];
+    const pending: Array<{ sha: string; prefix: string }> = [{ sha: rootTreeSha, prefix: '' }];
+
+    while (pending.length) {
+      const current = pending.pop()!;
+      const response = await (await this.request(
+        `${this.repositoryPath()}/git/trees/${encodeURIComponent(current.sha)}`,
+      )).json() as { truncated?: boolean; tree?: GitHubTreeEntry[] };
+      if (response.truncated) {
+        throw new Error(`GitHub returned a truncated directory tree at "${current.prefix || '/'}". The repository tree cannot be loaded completely.`);
+      }
+      if (!Array.isArray(response.tree)) {
+        throw new Error(`GitHub returned an invalid directory tree at "${current.prefix || '/'}".`);
+      }
+
+      for (const entry of response.tree) {
+        const path = current.prefix ? `${current.prefix}/${entry.path}` : entry.path;
+        const normalized = { ...entry, path };
+        entries.push(normalized);
+        if (entry.type === 'tree') pending.push({ sha: entry.sha, prefix: path });
+      }
+    }
+
+    return entries;
   }
 
   async getTree(branch: string): Promise<GitHubFile[]> {

@@ -6,6 +6,8 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
+- When GitHub marks a recursive repository tree as truncated, traverse directory trees non-recursively to build a complete metadata snapshot without fetching blob contents; reject a truncated individual directory rather than accepting an incomplete tree. Covered by GitHub client regression tests.
+
 - Revalidate GitHub-backed documents when tabs are restored or files are reopened; fetch changed blobs on demand and ask before choosing between a pre-existing local draft and the remote version. Do not interrupt edits made after the current open request began when the remote baseline has not changed.
 - Provide one explicit Save control for every editable document format: Markdown, HTML, DOCX, XLSX and PPTX. Office/HTML Save serializes the live editor buffer, persists it locally, then commits that saved content to GitHub when the document is remote-backed. Local documents save to IndexedDB; read-only PDF/images do not show Save. Markdown Save remains available during the autosave debounce and is disabled only while a write is active. Retain GitHub Discard and Working Tree Commit for their existing remote workflows.
 - Reconcile remote folder/file renames on open using a unique basename or blob-SHA match; update the local path and internal links transactionally, and refuse ambiguous matches.

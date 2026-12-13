@@ -1,6 +1,6 @@
 # Remote-first workspace: діагностика, порівняння та план переходу
 
-**Статус:** етап 0 (контракти та baseline) завершено; етап 1 (remote manifest і дерево без blob bodies) наступний.  
+**Статус:** етап 0 (контракти та baseline) завершено; етап 1 у роботі. Перший підкрок: fallback на non-recursive tree traversal для truncated recursive tree.  
 **Гілка:** `main`  
 **Базовий стан коду під час аналізу:** `70b85f857bce9593fdb85bf2c647e87d36607a35`  
 **Еталон для порівняння:** окремий репозиторій [MD-Editor](https://github.com/servitantgit/MD-Editor). Його код і deployment не змінювати.
@@ -380,7 +380,7 @@ GitNotes є наступним етапом MD-Editor для роботи з Git
 
 ## 7. Відомі ризики та рішення, які ще потрібно уточнити кодом/тестами
 
-1. **Tree truncation:** поточний GitNotes client завершує імпорт помилкою, коли recursive tree truncated. Remote-first не усуває проблему великих metadata trees; потрібен non-recursive traversal або інший перевірений механізм.
+1. **Tree truncation:** recursive tree може бути truncated. Реалізовано fallback на контрольований non-recursive traversal; якщо окремий каталог також повертає truncated, завантаження завершується явною помилкою, а неповний manifest не приймається.
 2. **Manifest ownership:** наявний `remoteFiles` вже близький до manifest, але його зв'язок з `documentId` треба послабити без втрати існуючих записів.
 3. **VFS contract:** поточний file node має посилання на локальний document. Потрібен чіткий remote-only стан без фіктивного порожнього документа.
 4. **Rename/move/delete:** логіка зараз покладається на локальні записи; перевірити кожну операцію для remote-only entries та folder subtree.
@@ -417,7 +417,9 @@ GitNotes є наступним етапом MD-Editor для роботи з Git
 - Архітектурний напрямок remote-first: **затверджений**.
 - Сумісність з MD-Editor: **обов'язкова acceptance вимога для етапів 2 і 8; gaps задокументовані**.
 - Етап 0 (контракти та baseline): **завершений**.
-- Етап 1 (remote manifest і дерево без blob bodies): **наступний, реалізація ще не почата**.
+- Етап 1 (remote manifest і дерево без blob bodies): **у роботі**; fallback для truncated recursive tree реалізовано в коді та покрито unit-тестами; решта етапу не завершена.
 - Реальні вимірювання production network / часів: **ще не виконані**.
 - Перехід коду на lazy loading: **ще не реалізований**.
 - Characterization test Stage 0: **додано; очікує CI для нового commit**.
+
+| 2026-12-13 | GitNotes `4ac9991786ee001c2fd7c7b50937d4689c6dfd58` → next commit | Stage 1 subtask: truncated tree fallback | Added non-recursive traversal after a truncated recursive tree; directory-level truncation remains a hard error. Unit regression tests cover nested paths and incomplete directory rejection. CI result is recorded after the new commit completes. |

@@ -95,13 +95,41 @@ describe('GitHubClient', () => {
     await expect(client.getRepositorySnapshot('main')).rejects.toThrow('symbolic link');
   });
 
-  it('rejects a truncated GitHub tree rather than silently loading an incomplete workspace', async () => {
+  it('falls back to complete non-recursive tree traversal when the recursive tree is truncated', async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(response({ object: { sha: 'head' } }))
-      .mockResolvedValueOnce(response({ tree: { sha: 'base' } }))
+      .mockResolvedValueOnce(response({ tree: { sha: 'root-tree' } }))
+      .mockResolvedValueOnce(response({ truncated: true, tree: [] }))
+      .mockResolvedValueOnce(response({ tree: [
+        { path: 'README.md', type: 'blob', sha: 'readme', size: 7, mode: '100644' },
+        { path: 'docs', type: 'tree', sha: 'docs-tree', mode: '040000' },
+      ] }))
+      .mockResolvedValueOnce(response({ tree: [
+        { path: 'guide.md', type: 'blob', sha: 'guide', size: 5, mode: '100644' },
+      ] }));
+    const client = new GitHubClient('token', 'owner', 'notes', fetcher);
+
+    await expect(client.getRepositorySnapshot('main')).resolves.toEqual({
+      headSha: 'head',
+      files: [
+        { path: 'README.md', sha: 'readme', size: 7, mode: '100644' },
+        { path: 'docs/guide.md', sha: 'guide', size: 5, mode: '100644' },
+      ],
+    });
+    expect(fetcher).toHaveBeenCalledTimes(5);
+    expect(String(fetcher.mock.calls[2][0])).toContain('recursive=1');
+    expect(String(fetcher.mock.calls[3][0])).toEndWith('/git/trees/root-tree');
+    expect(String(fetcher.mock.calls[4][0])).toEndWith('/git/trees/docs-tree');
+  });
+
+  it('rejects a truncated directory tree instead of returning an incomplete manifest', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(response({ object: { sha: 'head' } }))
+      .mockResolvedValueOnce(response({ tree: { sha: 'root-tree' } }))
+      .mockResolvedValueOnce(response({ truncated: true, tree: [] }))
       .mockResolvedValueOnce(response({ truncated: true, tree: [] }));
     const client = new GitHubClient('token', 'owner', 'notes', fetcher);
-    await expect(client.getTree('main')).rejects.toThrow('too large to load completely');
+    await expect(client.getRepositorySnapshot('main')).rejects.toThrow('truncated directory tree');
   });
 
   it('preserves binary blobs as base64 bytes', async () => {
