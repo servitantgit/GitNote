@@ -1325,7 +1325,7 @@ test('refreshes a Markdown search entry when content changes without a timestamp
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Без назви');
   await page.getByLabel('Назва нотатки').fill('Index refresh note');
   await page.locator('.cm-content').fill('Original indexed phrase');
-  await expect(page.locator('.save-indicator')).toHaveText('Збережено локально');
+  await waitForNoteSave(page);
   await expect.poll(async () => page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('gitnote-local');
@@ -1386,7 +1386,7 @@ test('finds a note by word prefixes and a small typo when exact search has no re
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Без назви');
   await page.getByLabel('Назва нотатки').fill('Fuzzy search note');
   await page.locator('.cm-content').fill('Planning notes contain a unique phrase for this search test.');
-  await expect(page.locator('.save-indicator')).toHaveText('Збережено локально');
+  await waitForNoteSave(page);
 
   await page.getByRole('button', { name: 'Пошук у робочому просторі' }).click();
   await page.getByLabel('Пошуковий запит').fill('plan uniqe phrase');
@@ -1487,7 +1487,7 @@ test('searches text in imported HTML without executing its scripts', async ({ pa
 test('shows local note backlinks and opens the referencing note', async ({ page }) => {
   await createNoteFromMenu(page);
   await page.getByLabel('Назва нотатки').fill('Backlink target');
-  await expect(page.locator('.save-indicator')).toHaveText('Збережено локально');
+  await waitForNoteSave(page);
   const targetPath = await page.evaluate(async () => {
     const { database } = await import('/src/infrastructure/storage/database.ts');
     return (await database.notes.toArray()).find(note => note.title === 'Backlink target')?.path ?? null;
@@ -1505,7 +1505,7 @@ test('shows local note backlinks and opens the referencing note', async ({ page 
     '[Code](' + targetName + ')',
     '```',
   ].join('\n'));
-  await expect(page.locator('.save-indicator')).toHaveText('Збережено локально');
+  await waitForNoteSave(page);
 
   await page.getByRole('tab', { name: 'Backlink target', exact: true }).click();
   await page.getByRole('button', { name: 'Показати зворотні посилання' }).click();
@@ -1520,7 +1520,7 @@ test('shows local note backlinks and opens the referencing note', async ({ page 
 test('suggests workspace files after [[ and inserts a title-based Markdown link', async ({ page }) => {
   await createNoteFromMenu(page);
   await page.getByLabel('Назва нотатки').fill('Wiki target');
-  await expect(page.locator('.save-indicator')).toHaveText('Збережено локально');
+  await waitForNoteSave(page);
   const target = await page.evaluate(async () => {
     const { database } = await import('/src/infrastructure/storage/database.ts');
     return (await database.notes.toArray()).find(note => note.title === 'Wiki target');
@@ -1557,7 +1557,7 @@ test('task checkboxes in Live and Preview update the Markdown source', async ({ 
     '- [ ] Code example, not a task',
     fence,
   ].join('\n'));
-  await expect(page.locator('.save-indicator')).toHaveText('Збережено локально');
+  await waitForNoteSave(page);
 
   const preview = page.locator('.markdown-preview');
   await page.getByRole('tab', { name: 'Live', exact: true }).click();
