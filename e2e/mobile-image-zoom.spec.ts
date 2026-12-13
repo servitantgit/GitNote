@@ -62,6 +62,11 @@ test('keeps Markdown images rendered during mobile page zoom, pan and reset in L
     return {
       visualLeft: window.visualViewport?.offsetLeft ?? 0,
       visualTop: window.visualViewport?.offsetTop ?? 0,
+      visualScale: window.visualViewport?.scale ?? 1,
+      visualWidth: window.visualViewport?.width ?? window.innerWidth,
+      visualHeight: window.visualViewport?.height ?? window.innerHeight,
+      layoutWidth: window.innerWidth,
+      layoutHeight: window.innerHeight,
       pageLeft: window.visualViewport?.pageLeft ?? window.scrollX,
       pageTop: window.visualViewport?.pageTop ?? window.scrollY,
       scrollX: window.scrollX,
