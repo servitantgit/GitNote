@@ -149,12 +149,20 @@ test('keeps Markdown images rendered during mobile page zoom in Live and Preview
         return { x, y };
       }, previewBounds);
 
-      await cdp.send('Input.synthesizeScrollGesture', {
-        ...gesturePoint,
-        xDistance: 0,
-        yDistance: -120,
-        speed: 800,
-        gestureSourceType: 'touch',
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ ...gesturePoint, id: 1, force: 1 }],
+      });
+      for (const delta of [30, 60, 90, 120]) {
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ ...gesturePoint, y: gesturePoint.y - delta, id: 1, force: 1 }],
+        });
+        await page.waitForTimeout(16);
+      }
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchEnd',
+        touchPoints: [],
       });
       await expect.poll(() => preview.evaluate(element => element.scrollTop))
         .not.toBe(beforePan.previewScrollTop);
