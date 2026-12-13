@@ -80,8 +80,10 @@ test('refreshes an open GitHub note from the branch and offers local or remote c
     { path: 'Work Notes/README.md', type: 'blob', sha: 'readme-blob-2', size: versions.get('readme-blob-2')!.length, mode: '100644' },
   ];
   await page.reload();
+  const workNotesButton = page.getByRole('button', { name: 'Work Notes', exact: true });
+  await expect(workNotesButton).toBeVisible();
   const readmeButton = page.getByRole('button', { name: 'README.md', exact: true });
-  if (!(await readmeButton.isVisible())) await page.getByRole('button', { name: 'Work Notes', exact: true }).click();
+  if (!(await readmeButton.isVisible())) await workNotesButton.click();
   await expect(readmeButton).toBeVisible();
   await page.getByRole('tab', { name: 'Source', exact: true }).click();
   await expect(page.locator('.cm-content')).toContainText('Remote version two');
