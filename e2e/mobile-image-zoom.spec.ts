@@ -140,10 +140,12 @@ test('keeps Markdown images rendered during mobile page zoom, pan and reset in L
       if (right <= left || bottom <= top) {
         throw new Error('Text paragraph does not intersect the visible visual viewport during pan.');
       }
-      const x = ((left + right) / 2 - viewport.offsetLeft) * viewport.scale;
-      const y = ((top + bottom) / 2 - viewport.offsetTop) * viewport.scale;
-      if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) {
-        throw new Error('Translated pan point is outside the emulated screen.');
+      // CDP input x/y are CSS pixels relative to the main-frame viewport.
+      // After page scaling that is the visual viewport, not screen DIP.
+      const x = (left + right) / 2 - viewport.offsetLeft;
+      const y = (top + bottom) / 2 - viewport.offsetTop;
+      if (x < 0 || y < 0 || x >= viewport.width || y >= viewport.height) {
+        throw new Error('Translated pan point is outside the visual viewport.');
       }
       return { x, y };
     }, targetBounds);
