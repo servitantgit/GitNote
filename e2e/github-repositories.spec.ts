@@ -234,13 +234,19 @@ test('Git and commit history open as separate sidebar contexts', async ({ page }
   await expect(historyPanel).toContainText('Initial workspace commit');
   await expect(page.getByTestId('working-tree-panel')).toHaveCount(0);
   await historyPanel.getByRole('button', { name: /Initial workspace commit/ }).click();
-  const commitDetail = historyPanel.getByRole('region', { name: 'Зміни коміту 1234567' });
+  const commitDetail = page.getByRole('dialog', { name: 'Зміни коміту 1234567' });
+  await expect(commitDetail).toBeVisible();
   await expect(commitDetail).toContainText('README.md');
   await expect(commitDetail).toContainText('docs/guide.md');
   await expect(commitDetail).toContainText('+new line');
   await expect(commitDetail).toContainText('-old line');
   await expect(commitDetail).toContainText('+3');
+  await expect(commitDetail.locator('.commit-history-diff-line.removed .commit-history-line-number').first()).toHaveText('1');
+  await expect(commitDetail.locator('.commit-history-diff-line.added .commit-history-line-number').nth(1)).toHaveText('1');
   await expect(page).toHaveURL(/\/app$/);
+  await commitDetail.getByRole('button', { name: 'Закрити перегляд змін' }).click();
+  await expect(commitDetail).toHaveCount(0);
+  await expect(historyPanel).toBeVisible();
 
   await files.click();
   await expect(files).toHaveAttribute('aria-selected', 'true');

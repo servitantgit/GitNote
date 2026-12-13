@@ -14,6 +14,33 @@ interface Props {
 
 const PAGE_SIZE = 30;
 
+interface NumberedPatchLine {
+  text: string;
+  oldLine: number | null;
+  newLine: number | null;
+  kind: 'added' | 'removed' | 'context' | 'hunk' | 'meta';
+}
+
+function numberPatchLines(patch: string): NumberedPatchLine[] {
+  let oldLine = 0;
+  let newLine = 0;
+  return patch.split('\n').map(text => {
+    const hunk = text.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (hunk) {
+      oldLine = Number(hunk[1]);
+      newLine = Number(hunk[2]);
+      return { text, oldLine: null, newLine: null, kind: 'hunk' };
+    }
+    if (text.startsWith('+++') || text.startsWith('---') || text.startsWith('\\')) {
+      return { text, oldLine: null, newLine: null, kind: 'meta' };
+    }
+    if (text.startsWith('+')) return { text, oldLine: null, newLine: newLine++, kind: 'added' };
+    if (text.startsWith('-')) return { text, oldLine: oldLine++, newLine: null, kind: 'removed' };
+    if (oldLine > 0 || newLine > 0) return { text, oldLine: oldLine++, newLine: newLine++, kind: 'context' };
+    return { text, oldLine: null, newLine: null, kind: 'meta' };
+  });
+}
+
 export function CommitHistoryDialog({ owner, repository, branch, token, onClose, inline = false }: Props) {
   const dialogRef = useModalDialog<HTMLElement>(!inline);
   const client = useMemo(() => token ? new GitHubClient(token, owner, repository) : null, [token, owner, repository]);
@@ -27,6 +54,7 @@ export function CommitHistoryDialog({ owner, repository, branch, token, onClose,
   const [commitDetail, setCommitDetail] = useState<GitHubCommitDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const detailDialogRef = useModalDialog<HTMLElement>(Boolean(selectedCommitSha));
   const detailRequestRef = useRef(0);
 
   useEffect(() => {
@@ -74,6 +102,18 @@ export function CommitHistoryDialog({ owner, repository, branch, token, onClose,
     }
   };
 
+  const closeCommitDetail = () => {
+    detailRequestRef.current += 1;
+    setSelectedCommitSha(null);
+    setCommitDetail(null);
+    setDetailLoading(false);
+    setDetailError(null);
+  };
+
+  const closeDetailOnBackdrop = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.target === event.currentTarget) closeCommitDetail();
+  };
+
   const loadMore = async () => {
     if (loadingMore || !hasMore || !client) return;
     setLoadingMore(true);
@@ -118,40 +158,62 @@ export function CommitHistoryDialog({ owner, repository, branch, token, onClose,
                     onClick={() => void loadCommitDetail(commit)}>
                     <span className="commit-history-entry">
                       <strong>{commit.message.split('\n')[0]}</strong>
-                      <span>{commit.authorName}{commit.authoredAt ? ` · ${new Date(commit.authoredAt).toLocaleString('uk-UA')}` : ''}</span>
-                      <code>{commit.sha.slice(0, 7)}</code>
+                      <span>{commit.authorName}{commit.authoredAt ? \` · \${new Date(commit.authoredAt).toLocaleString('uk-UA')}\` : ''} · <code>{commit.sha.slice(0, 7)}</code></span>
                     </span>
-                    <span className="commit-history-open-label">{selectedCommitSha === commit.sha ? 'Вибрано' : 'Показати зміни'}</span>
+                    <span className="commit-history-open-label">Зміни ›</span>
                   </button>
                 </li>
               ))}
             </ol>}
         {error && <p className="commit-history-error" role="alert">{error}</p>}
-        {selectedCommitSha && <section className="commit-history-detail" aria-label={`Зміни коміту ${selectedCommitSha.slice(0, 7)}`}>
-          {detailLoading ? <p role="status">Завантаження змін коміту…</p>
-            : detailError ? <p className="commit-history-error" role="alert">{detailError}</p>
-              : commitDetail && <>
-                <header className="commit-history-detail-header">
-                  <strong>{commitDetail.message.split('\n')[0] || 'Коміт без повідомлення'}</strong>
-                  <span>{commitDetail.stats.total} файлів · <span className="commit-history-added">+{commitDetail.stats.additions}</span> / <span className="commit-history-removed">−{commitDetail.stats.deletions}</span></span>
-                </header>
-                {commitDetail.files.map(file => <article className="commit-history-file" key={file.filename}>
-                  <div className="commit-history-file-header">
-                    <strong>{file.status === 'added' ? 'A' : file.status === 'removed' ? 'D' : file.status === 'renamed' ? 'R' : 'M'}</strong>
-                    <span>{file.previousFilename ? `${file.previousFilename} → ${file.filename}` : file.filename}</span>
-                    <small><span className="commit-history-added">+{file.additions}</span> / <span className="commit-history-removed">−{file.deletions}</span></small>
-                  </div>
-                  {file.patch ? <pre className="commit-history-patch">{file.patch.split('\n').map((line, index) => <span key={index} className={line.startsWith('+') && !line.startsWith('+++') ? 'added' : line.startsWith('-') && !line.startsWith('---') ? 'removed' : line.startsWith('@@') ? 'hunk' : ''}>{line}{'\n'}</span>)}</pre>
-                    : <p className="commit-history-no-patch">Текстовий diff недоступний для цього файлу (бінарний файл або обмеження GitHub).</p>}
-                </article>)}
-              </>}
-        </section>}
         {hasMore && <button type="button" className="commit-history-more" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? 'Завантаження…' : 'Завантажити ще'}</button>}
       </div>
       {!inline && <footer className="commit-history-footer"><button type="button" onClick={onClose}>Закрити</button></footer>}
     </section>
   );
+  const detailDialog = selectedCommitSha ? (
+    <div className="commit-history-detail-backdrop" onMouseDown={closeDetailOnBackdrop} onKeyDown={handleKeyDown}>
+      <section ref={detailDialogRef} className="commit-history-detail-dialog" role="dialog" aria-modal="true"
+        aria-labelledby="commit-history-detail-title" tabIndex={-1}>
+        <header className="commit-history-detail-toolbar">
+          <div>
+            <strong id="commit-history-detail-title">Зміни коміту {selectedCommitSha.slice(0, 7)}</strong>
+            <span>{commitDetail ? commitDetail.authorName : selectedCommitSha}</span>
+          </div>
+          <button type="button" className="icon-button" aria-label="Закрити перегляд змін" onClick={closeCommitDetail}><X size={18} /></button>
+        </header>
+        <div className="commit-history-detail-content">
+          {detailLoading ? <p role="status">Завантаження змін коміту…</p>
+            : detailError ? <p className="commit-history-error" role="alert">{detailError}</p>
+              : commitDetail && <>
+                <div className="commit-history-detail-summary">
+                  <strong>{commitDetail.message.split('\n')[0] || 'Коміт без повідомлення'}</strong>
+                  <span>{commitDetail.stats.total} файлів · <span className="commit-history-added">+{commitDetail.stats.additions}</span> / <span className="commit-history-removed">−{commitDetail.stats.deletions}</span></span>
+                </div>
+                {commitDetail.files.map(file => <article className="commit-history-file" key={file.filename}>
+                  <div className="commit-history-file-header">
+                    <strong>{file.status === 'added' ? 'A' : file.status === 'removed' ? 'D' : file.status === 'renamed' ? 'R' : 'M'}</strong>
+                    <span>{file.previousFilename ? \`\${file.previousFilename} → \${file.filename}\` : file.filename}</span>
+                    <small><span className="commit-history-added">+{file.additions}</span> / <span className="commit-history-removed">−{file.deletions}</span></small>
+                  </div>
+                  {file.patch ? <div className="commit-history-patch" role="region" aria-label={\`Diff файлу \${file.filename}\`}>
+                    {numberPatchLines(file.patch).map((line, index) => <div key={index} className={\`commit-history-diff-line \${line.kind}\`}>
+                      <span className="commit-history-line-number">{line.oldLine ?? ''}</span>
+                      <span className="commit-history-line-number">{line.newLine ?? ''}</span>
+                      <code>{line.text || ' '}</code>
+                    </div>)}
+                  </div> : <p className="commit-history-no-patch">Текстовий diff недоступний для цього файлу (бінарний файл або обмеження GitHub).</p>}
+                </article>)}
+              </>}
+        </div>
+        <footer className="commit-history-detail-footer">
+          <button type="button" onClick={closeCommitDetail}>Закрити</button>
+        </footer>
+      </section>
+    </div>
+  ) : null;
+
   return inline
-    ? <div className="commit-history-inline">{surface}</div>
-    : <div className="commit-history-backdrop" onMouseDown={closeOnBackdrop} onKeyDown={handleKeyDown}>{surface}</div>;
+    ? <><div className="commit-history-inline">{surface}</div>{detailDialog}</>
+    : <><div className="commit-history-backdrop" onMouseDown={closeOnBackdrop} onKeyDown={handleKeyDown}>{surface}</div>{detailDialog}</>;
 }
