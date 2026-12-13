@@ -325,3 +325,8 @@ The top bar exposes separate Search, Help and Settings actions. Selecting or cre
 - When the recursive Git tree response is marked `truncated`, GitNotes now traverses directory tree SHAs non-recursively and prefixes child paths to build the complete metadata file list. If an individual directory response is also truncated or malformed, the operation fails explicitly rather than accepting an incomplete manifest.
 - Regression tests cover the fallback across nested directories and rejection of an individually truncated directory. The change is not considered verified until Unit tests, Chromium browser tests and Production build pass for the exact resulting `main` SHA.
 - This slice does not yet remove the full initial blob download. Initial import still materializes all repository file bodies; the next Stage 1 work remains manifest persistence and remote-only VFS nodes.
+
+
+### CI diagnostic: remote-refresh browser test sequencing
+
+- CI run `49060691373` on `25461dbe64bea5094ab7c50fa8f7077bd88c85be`: Unit tests and Production build passed; Chromium failed only in `e2e/github-remote-refresh.spec.ts`. The trace showed the workspace action backdrop intercepting the second-file click because the initial README open validation had completed after the test began editing and displayed the expected local-versus-GitHub version-choice dialog. The test now explicitly verifies that dialog names README, chooses **Відкрити локальну**, and waits for it to close before opening the second file. This preserves the runtime conflict-protection behavior and does not weaken assertions or increase timeouts. The correction must pass all three CI jobs on its exact `main` SHA before the remote-first implementation continues.

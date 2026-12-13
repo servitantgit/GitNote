@@ -70,6 +70,13 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
   await page.getByRole('button', { name: 'README.md', exact: true }).click();
   await page.waitForLoadState('networkidle');
   await page.locator('.cm-content').fill('# Local edit retained');
+  // The initial open validation can finish after the editor becomes interactive.
+  // If that happens after the local edit, the app must ask which version to keep.
+  const initialVersionChoice = page.getByRole('dialog');
+  await expect(initialVersionChoice).toBeVisible();
+  await expect(initialVersionChoice).toContainText('README.md');
+  await initialVersionChoice.getByRole('button', { name: 'Відкрити локальну', exact: true }).click();
+  await expect(initialVersionChoice).toBeHidden();
   const secondOpenRequest = page.waitForRequest(request => request.url().endsWith('/git/ref/heads/main'));
   await page.getByRole('button', { name: 'second.md', exact: true }).click();
   await secondOpenRequest;
