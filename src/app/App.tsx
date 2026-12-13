@@ -622,11 +622,28 @@ export function App() {
 
   const openWorkspaceLink = useCallback((target: string): boolean => {
     if (!activeNote?.path) return false;
+    const repositoryId = activeNote.repositoryId;
     const path = resolveWorkspaceLinkPath(activeNote.path, target, window.location.origin);
     if (!path) return false;
-    const node = fileNodes.find(item => item.repositoryId === activeNote.repositoryId && item.kind === 'file' && item.path === path);
-    if (!node) return false;
-    void openFileNode(node);
+    const node = fileNodes.find(item => item.repositoryId === repositoryId && item.kind === 'file' && item.path === path);
+    if (node) {
+      void openFileNode(node);
+      return true;
+    }
+
+    // Consume valid same-origin workspace links even when the current React tree is stale.
+    // Refresh the repository-scoped VFS before deciding that the target is missing; otherwise
+    // the browser falls through to the site's public route and shows the sign-in page.
+    void listWorkspaceTree(repositoryId).then(nodes => {
+      const refreshedNode = nodes.find(item => item.repositoryId === repositoryId && item.kind === 'file' && item.path === path);
+      if (refreshedNode) {
+        void openFileNode(refreshedNode);
+        return;
+      }
+      setStorageError(`Файл "${path}" не знайдено в активному репозиторії.`);
+    }).catch(error => {
+      setStorageError(error instanceof Error ? error.message : `Не вдалося відкрити файл "${path}".`);
+    });
     return true;
   }, [activeNote, fileNodes, openFileNode]);
 

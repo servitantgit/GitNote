@@ -1,12 +1,15 @@
 import { expect, test } from '@playwright/test';
 
 test('downloads a GitHub repository into IndexedDB and switches the visible workspace without replacing local files', async ({ page }) => {
-  const markdown = '# Remote README\n\nLoaded from GitHub.';
+  const markdown = '# Remote README\n\nLoaded from GitHub.\n\n[Open linked note](/AI%20corrected/SWAM/SKID%20Weryfikacja%20temperatur.md)';
   const markdownBytes = Buffer.from(markdown, 'utf8');
+  const linkedMarkdown = '# SKID Weryfikacja temperatur\n\nOpened from an internal Markdown link.';
+  const linkedMarkdownBytes = Buffer.from(linkedMarkdown, 'utf8');
   const binaryBytes = Buffer.from([0, 1, 2, 255]);
   let remoteHead = 'remote-head';
   let remoteFiles = [
     { path: 'README.md', type: 'blob', sha: 'readme-blob', size: markdownBytes.length, mode: '100644' },
+    { path: 'AI corrected/SWAM/SKID Weryfikacja temperatur.md', type: 'blob', sha: 'linked-note-blob', size: linkedMarkdownBytes.length, mode: '100644' },
     { path: 'assets/data.bin', type: 'blob', sha: 'binary-blob', size: binaryBytes.length, mode: '100644' },
   ];
   await page.addInitScript(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-token'));
@@ -41,6 +44,8 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
       await fulfillJson({ tree: remoteFiles });
     } else if (url.pathname === '/repos/owner/notes/git/blobs/readme-blob') {
       await fulfillJson({ encoding: 'base64', content: markdownBytes.toString('base64'), size: markdownBytes.length });
+    } else if (url.pathname === '/repos/owner/notes/git/blobs/linked-note-blob') {
+      await fulfillJson({ encoding: 'base64', content: linkedMarkdownBytes.toString('base64'), size: linkedMarkdownBytes.length });
     } else if (url.pathname === '/repos/owner/notes/git/blobs/binary-blob') {
       await fulfillJson({ encoding: 'base64', content: binaryBytes.toString('base64'), size: binaryBytes.length });
     } else if (url.pathname === '/repos/owner/notes/git/trees' && route.request().method() === 'POST') {
@@ -65,6 +70,12 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   const readme = page.getByRole('button', { name: 'README.md', exact: true });
   await expect(readme).toBeVisible();
   await readme.click();
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('README');
+  await page.getByRole('tab', { name: 'Preview', exact: true }).click();
+  await page.getByRole('link', { name: 'Open linked note', exact: true }).click();
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('SKID Weryfikacja temperatur');
+  await expect(page).toHaveURL(/\\/app$/);
+  await page.getByRole('button', { name: 'README.md', exact: true }).click();
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('README');
 
   const stored = await page.evaluate(async () => {

@@ -6,7 +6,7 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
-- Fix rendered Markdown internal navigation: same-origin GitNotes URLs and relative/root-relative file links open matching files in the current note's repository workspace, including URL-encoded nested paths; external links remain browser navigation.
+- Fix rendered Markdown internal navigation: same-origin GitNotes URLs and relative/root-relative file links open matching files in the current note's repository workspace, including URL-encoded nested paths. If the in-memory file tree is stale, refresh the repository-scoped VFS before reporting a missing file; do not let valid internal links fall through to the public sign-in route. Add a Chromium click-through regression scenario.
 
 - Align README, architecture and MD-Editor reference documentation with the implemented GitHub workflows, branch-isolated workspaces, file-tree operations, attachments and current format/search limitations.
 
