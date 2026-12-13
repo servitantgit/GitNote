@@ -1,6 +1,7 @@
 import type { WorkspaceFileNode, WorkspaceFileSystem } from '../../core/domain/workspace-file-system';
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import type { RemoteFileBaseline } from '../../core/domain/working-tree';
+import type { RemoteManifestFile } from '../../core/domain/remote-manifest';
 import { normalizeWorkspacePath, parentWorkspacePath, validateWorkspaceName, workspacePathName } from '../../core/domain/workspace-file-system';
 import { database } from './database';
 import { rewriteWorkspaceMarkdownLinks } from './markdown-workspace-links';
@@ -118,6 +119,7 @@ export async function importRemoteWorkspaceFiles(
 export async function cacheRemoteWorkspaceFile(
   repositoryId: string,
   file: RemoteWorkspaceImportFile,
+  manifestFile?: RemoteManifestFile,
 ): Promise<WorkspaceFileNode> {
   if (!repositoryId.trim()) throw new Error('A repository ID is required.');
   const normalized = normalizeWorkspacePath(file.path);
@@ -139,12 +141,20 @@ export async function cacheRemoteWorkspaceFile(
       const existingNode = nodes.find(node => node.path === file.path);
       if (existingNode) {
         if (existingNode.kind === 'file' && existingNode.documentId) return existingNode;
-        throw new Error(`A workspace folder already occupies "${file.path}".`);
+        if (existingNode.kind === 'folder') throw new Error(`A workspace folder already occupies "${file.path}".`);
+        if (!manifestFile) throw new Error(`Remote manifest metadata is required to materialize "${file.path}".`);
       }
 
+      if (manifestFile && (manifestFile.path !== file.path || manifestFile.sha !== file.sha
+        || manifestFile.mode !== file.mode || manifestFile.kind !== file.kind)) {
+        throw new Error(`Downloaded file "${file.path}" does not match its remote manifest entry.`);
+      }
       const baseline = baselines.find(item => item.path === file.path);
       if (baseline && (baseline.sha !== file.sha || baseline.mode !== file.mode || baseline.kind !== file.kind)) {
         throw new Error(`Remote file "${file.path}" changed since the local repository baseline. Check GitHub changes before opening it.`);
+      }
+      if (!baseline && !manifestFile && existingNode) {
+        throw new Error(`Remote manifest metadata is required to materialize "${file.path}".`);
       }
 
       const records = file.kind === 'note' ? notes : binaries;
@@ -198,12 +208,14 @@ export async function cacheRemoteWorkspaceFile(
         }
       }
 
-      const node: WorkspaceFileNode = {
-        id: makeId(), repositoryId, path: file.path, parentPath,
-        name: file.path.split('/').at(-1)!, kind: 'file', documentId: id,
-        createdAt: now, updatedAt: now,
-      };
-      await database.fileNodes.add(node);
+      const node: WorkspaceFileNode = existingNode
+        ? { ...existingNode, documentId: id, updatedAt: now }
+        : {
+          id: makeId(), repositoryId, path: file.path, parentPath,
+          name: file.path.split('/').at(-1)!, kind: 'file', documentId: id,
+          createdAt: now, updatedAt: now,
+        };
+      await database.fileNodes.put(node);
       await database.remoteFiles.put({
         id: baseline?.id ?? `${repositoryId}:${file.path}`,
         repositoryId, path: file.path, sha: file.sha, mode: file.mode, documentId: id, kind: file.kind,
@@ -627,6 +639,7 @@ export async function applyRemoteWorkspaceRefresh(
         if (baselineByPath.has(remote.path)) continue;
         const existingNode = nodeByPath.get(remote.path);
         if (existingNode) {
+          if (!existingNode.documentId) continue;
           if (conflictingPaths.has(remote.path)) {
             await markConflict(existingNode.documentId);
             continue;

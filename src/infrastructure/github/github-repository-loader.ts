@@ -18,13 +18,12 @@ function mediaTypeForPath(path: string): string {
   return MIME_TYPES[extension] ?? detectDocumentFormat(path).mimeType ?? 'application/octet-stream';
 }
 
-/** Reads the complete branch tree as metadata only; no Git blob endpoint is called. */
-export async function readGitHubRepositoryManifest(
-  client: GitHubClient,
+/** Maps one already-read Git tree snapshot to the validated metadata-only manifest. */
+export function createGitHubRepositoryManifest(
   repositoryId: string,
   branch: string,
-): Promise<RemoteRepositoryManifest> {
-  const snapshot = await client.getRepositorySnapshot(branch);
+  snapshot: { headSha: string; files: GitHubFile[] },
+): RemoteRepositoryManifest {
   return createRemoteRepositoryManifest(
     repositoryId,
     branch,
@@ -37,6 +36,15 @@ export async function readGitHubRepositoryManifest(
       kind: detectDocumentFormat(file.path).id === 'markdown' ? 'note' : 'binary',
     })),
   );
+}
+
+/** Reads the complete branch tree as metadata only; no Git blob endpoint is called. */
+export async function readGitHubRepositoryManifest(
+  client: GitHubClient,
+  repositoryId: string,
+  branch: string,
+): Promise<RemoteRepositoryManifest> {
+  return createGitHubRepositoryManifest(repositoryId, branch, await client.getRepositorySnapshot(branch));
 }
 
 export async function downloadGitHubRepositoryFile(
@@ -74,14 +82,14 @@ export async function downloadGitHubRepositoryFile(
 export async function downloadGitHubRepositoryFiles(
   client: GitHubClient,
   branch: string,
-): Promise<{ headSha: string; files: RemoteWorkspaceImportFile[] }> {
+): Promise<{ headSha: string; files: RemoteWorkspaceImportFile[]; tree: { headSha: string; files: GitHubFile[] } }> {
   const snapshot = await client.getRepositorySnapshot(branch);
   const files: RemoteWorkspaceImportFile[] = [];
   for (const file of snapshot.files) {
     const downloaded = await downloadGitHubRepositoryFile(client, snapshot, file.path);
     if (downloaded) files.push(downloaded);
   }
-  return { headSha: snapshot.headSha, files };
+  return { headSha: snapshot.headSha, files, tree: snapshot };
 }
 
 /** Downloads a stable branch snapshot and imports it once without touching existing repository data. */

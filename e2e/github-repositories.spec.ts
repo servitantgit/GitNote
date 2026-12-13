@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('lists GitHub repositories and imports the selected branch', async ({ page }) => {
+test('lists GitHub repositories and connects the selected branch tree', async ({ page }) => {
   await page.addInitScript(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-token'));
   await page.route('https://api.github.com/**', async route => {
     if (route.request().method() === 'OPTIONS') {
@@ -48,7 +48,7 @@ test('lists GitHub repositories and imports the selected branch', async ({ page 
   await expect(page.getByLabel('Репозиторій', { exact: true })).toContainText('owner/notes');
   await expect(page.getByLabel('Гілка')).toHaveValue('main');
   await page.getByLabel('Гілка').selectOption('develop');
-  await page.getByRole('button', { name: 'Підключити й завантажити' }).click();
+  await page.getByRole('button', { name: 'Підключити' }).click();
 
   await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
   const connected = page.getByRole('region', { name: 'Додані репозиторії' });
@@ -118,7 +118,7 @@ test('keeps each imported branch in an independent local workspace', async ({ pa
   await page.goto('/app');
   const repositoryButton = page.getByRole('button', { name: 'Репозиторії GitHub', exact: true });
   await repositoryButton.click();
-  await page.getByRole('button', { name: 'Підключити й завантажити' }).click();
+  await page.getByRole('button', { name: 'Підключити' }).click();
   const activeRepository = page.getByLabel('Активний репозиторій');
   await expect(activeRepository).toHaveValue('github:owner/notes#main');
   const mainFile = page.getByRole('button', { name: 'main.md', exact: true });
@@ -144,7 +144,7 @@ test('keeps each imported branch in an independent local workspace', async ({ pa
 
   await repositoryButton.click();
   await page.getByLabel('Гілка').selectOption('develop');
-  await page.getByRole('button', { name: 'Підключити й завантажити' }).click();
+  await page.getByRole('button', { name: 'Підключити' }).click();
   await expect(activeRepository).toHaveValue('github:owner/notes#develop');
   await expect(page.getByRole('button', { name: 'develop.md', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'main.md', exact: true })).toHaveCount(0);

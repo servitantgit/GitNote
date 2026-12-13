@@ -1,6 +1,6 @@
 # Remote-first workspace: діагностика, порівняння та план переходу
 
-**Статус:** етап 0 завершено; етап 1 у роботі. Реалізовано tree truncation fallback, metadata-only manifest contract/reader та additive IndexedDB persistence. Remote-only VFS nodes і tree UI ще попереду.  
+**Статус:** етап 0 і етап 1 завершено; етап 2 частково реалізовано. Дерево будується з branch-scoped manifest без завантаження blob bodies; remote-only VFS nodes відкриваються через fetch-on-open. Явний refresh і операції Working Tree для remote-only файлів ще потребують remote-first адаптації.  
 **Гілка:** `main`  
 **Базовий стан коду під час аналізу:** `70b85f857bce9593fdb85bf2c647e87d36607a35`  
 **Еталон для порівняння:** окремий репозиторій [MD-Editor](https://github.com/servitantgit/MD-Editor). Його код і deployment не змінювати.
@@ -19,7 +19,7 @@
 - Якщо точний baseline-шлях зник після перейменування файла/каталогу, пошук перевіряє унікальний збіг за basename, потім за blob SHA. Унікальний відповідник вважається віддаленим переміщенням: resolver переносить локальний вузол, оновлює baseline і переписує внутрішні посилання. За кількох кандидатів автоматичного вибору немає.
 - Кожне відкриття GitHub-вкладки повторно перевіряє metadata tree і шлях активного файла; blob завантажується лише коли шлях/SHA/mode відрізняються від baseline. HEAD оновлюється лише після успішної перевірки/розв’язання активного файла.
 - Save виконує явне збереження поточного editable-документа: локальні документи зберігаються в IndexedDB, remote-backed документи після локального збереження commit-яться окремо. Він не публікує інші staged changes. Batch Commit у Working Tree не змінює призначення.
-- Повний початковий snapshot import і локально побудоване дерево файлів поки залишаються. Це не є завершенням Stage 1 remote-first transition.
+- Початкове підключення більше не завантажує повний snapshot blob bodies: воно зберігає manifest і проєктує remote-only VFS nodes. Явний safe refresh поки завантажує повний snapshot, а remote-only rename/move/delete відкладені до manifest-based Working Tree та sparse commit.
 
 ## 1. Архітектурне рішення
 
@@ -271,20 +271,20 @@ GitNotes є наступним етапом MD-Editor для роботи з Git
 
 - [x] Визначити manifest contract та відповідальність за snapshot HEAD: `RemoteRepositoryManifest` містить repository ID, branch, HEAD, шляхи, blob SHA, mode, size та класифікацію формату; без blob body і локального document ID.
 - [x] Зберігати всі remote paths/SHA/mode/size без завантаження blob content у branch-scoped таблиці `remoteManifests` (schema v12); існуючі `remoteFiles` записи не змінюються. Reader і store не завантажують blob bodies.
-- [ ] Побудувати VFS/tree view з remote manifest плюс локальних папок/файлів.
-- [ ] Відокремити remote-only file node від локально матеріалізованого документа.
-- [ ] Зберегти branch isolation і глобальні вкладки.
+- [x] Побудувати VFS/tree view з remote manifest плюс локальних папок/файлів; початкове підключення зберігає metadata tree і не викликає Git Blob endpoint.
+- [x] Відокремити remote-only file node від локально матеріалізованого документа: такий VFS file node не має `documentId`, note record або binary Blob.
+- [x] Зберегти branch isolation і глобальні вкладки; manifest та VFS nodes scoped до repository workspace ID, який включає branch.
 - [x] Перевірити великі дерева: recursive tree може повертати `truncated`; реалізовано контрольований non-recursive traversal за directory tree SHA. Якщо окрема директорія також truncated або malformed, manifest відхиляється, а неповне дерево не приймається.
 
 Критерій завершення: підключення показує повне дерево без викликів Git blob endpoint для всіх файлів.
 
 ### Етап 2. Fetch-on-open і локальний кеш
 
-- [ ] Відкриття remote-only файла отримує blob за SHA/path і створює локальний document/blob record.
-- [ ] Перевіряти SHA до використання кешу; повторно завантажувати тільки коли remote SHA змінився або кеш відсутній.
-- [ ] Захистити від race: файл/гілка може змінитися під час завантаження; відповідь має бути прив'язана до snapshot/branch і перевірена перед застосуванням.
-- [ ] Показувати loading/error/large-file стани для одного файла, не блокуючи дерево та інші вкладки.
-- [ ] Зберегти форматний dispatch Markdown/Office/HTML/PDF/image та відкриття невідомих файлів як download/fallback.
+- [x] Відкриття remote-only файла отримує blob за SHA з manifest і створює локальний document/Blob record; матеріалізує існуючий VFS node, не створюючи дубль.
+- [x] Перевіряти вміст через immutable blob SHA та очікуваний розмір; повторне відкриття використовує локальний документ і не завантажує blob повторно.
+- [x] Запит прив'язаний до repository/branch manifest snapshot; якщо branch HEAD змінився після snapshot, відкрита вкладка додатково проходить наявну перевірку версії файла й explicit local/remote choice.
+- [ ] Додати окремий per-file loading state і зрозуміле попередження для дуже великих файлів; помилки наразі показуються через загальний workspace error.
+- [x] Зберегти форматний dispatch Markdown/Office/HTML/PDF/image та fallback для інших файлів через чинний binary document handler.
 - [ ] Реалізувати окремий MD-Editor legacy reader/adapter за розділами 4.1–4.4; не переносити legacy write conventions у native GitNotes writer.
 - [ ] Відновлення відкритих вкладок має lazy-load тільки вміст документів, потрібних цим вкладкам.
 
@@ -417,9 +417,11 @@ GitNotes є наступним етапом MD-Editor для роботи з Git
 - Архітектурний напрямок remote-first: **затверджений**.
 - Сумісність з MD-Editor: **обов'язкова acceptance вимога для етапів 2 і 8; gaps задокументовані**.
 - Етап 0 (контракти та baseline): **завершений**.
-- Етап 1 (remote manifest і дерево без blob bodies): **у роботі**; fallback для truncated recursive tree реалізовано; `RemoteRepositoryManifest`, metadata-only reader і branch-scoped IndexedDB persistence додані та покриті unit/E2E тестами. Remote-only VFS nodes і tree UI ще не реалізовані.
+- Етап 1 (remote manifest і дерево без blob bodies): **завершений**; branch-scoped manifest зберігається в IndexedDB, VFS/tree показує remote-only nodes без порожніх локальних документів, початкове підключення не завантажує blob bodies.
+- Етап 2 (fetch-on-open): **частково завершений**; remote-only Markdown та binary nodes матеріалізуються при відкритті, повторне відкриття використовує кеш. Окремий loading/large-file UX та legacy interoperability adapter ще не завершені.
+- Етапи 3–8: **не розпочаті**.
 - Реальні вимірювання production network / часів: **ще не виконані**.
-- Перехід коду на lazy loading: **ще не реалізований**.
+- Обмеження поточного проміжного стану: явний safe refresh досі завантажує повний blob snapshot; remote-only nodes не можна rename/move/delete до завершення manifest-based Working Tree overlay і sparse commit.
 - Characterization test Stage 0: **додано; CI run `49042288909` пройшов успішно**.
 
 | 2026-12-13 | GitNotes `a7ecbd65c69702dcb4c334362a9b13083d66facd` | Stage 1: manifest contract and metadata reader | Added a validated metadata-only manifest contract and a GitHub tree reader that makes no blob requests. Unit tests cover metadata mapping and path/mode/size validation. CI run `49062243395` passed Unit tests, Chromium and Production build. |
@@ -435,3 +437,13 @@ CI run `49064096554` on `ba06d8ef50907eb3b9cc6232fe065b15644354f7` passed Unit t
 - Two migration tests (schema v6 and schema v1) still asserted native IndexedDB version `110`. Dexie schema v12 correctly opens at native version `120`; the assertions were stale after the new additive schema.
 - The v11→v12 migration fixture seeds a note under `github:owner/repo#main`, but the app opens the local workspace by default. The test incorrectly expected that inactive repository note to appear in the active Markdown editor. The migration must be verified through persisted database records, not an unrelated active-tab UI assertion.
 - The remote-refresh test used Playwright `fill()` on CodeMirror's contenteditable surface after switching tabs. CI observed the second edit appended to the original text (`# Local second retained# Original second`). The regression test now waits for the expected remote source text, explicitly selects all editor content, inserts the replacement, and asserts the resulting editor text before checking IndexedDB.
+
+
+### Implementation note: manifest-backed VFS and fetch-on-open
+
+- Initial repository connection now calls the metadata-only tree reader and persists the branch manifest; it no longer calls `getBlobBase64` for every path.
+- `persistRemoteManifestWorkspace()` atomically persists the manifest and projects remote paths into VFS folders/file nodes. A remote-only file node intentionally has no `documentId` and no corresponding local note or binary record.
+- Opening a remote-only node fetches the exact blob SHA from the saved branch manifest. The returned bytes are validated against the manifest size and then materialized into the existing VFS node; the per-document `remoteFiles` baseline is created at that time. Reopening the cached document does not request the blob again.
+- Rename/move/delete actions and drag operations are withheld for remote-only files and folders containing them. This is a temporary safety boundary until Stage 3 supports metadata-only local overlays and commit planning.
+- Reconnect preserves the previous manifest if the live branch HEAD has advanced. A refresh advances the manifest only when the apply cycle has no local conflicts; materialized `remoteFiles` baselines override their manifest entries during inspection after a partial refresh.
+- Explicit safe refresh still downloads the full snapshot at this stage. This is not yet a complete remote-first implementation.

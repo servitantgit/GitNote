@@ -108,7 +108,11 @@ export function WorkspaceFileTree({
     onMove(source, targetParentPath);
   };
 
+  const hasRemoteOnlyDescendants = (node: WorkspaceFileNode) => node.kind === 'folder'
+    && nodes.some(item => item.kind === 'file' && !item.documentId && item.path.startsWith(node.path + '/'));
+
   const renderActions = (node: WorkspaceFileNode): ReactNode => {
+    if ((node.kind === 'file' && !node.documentId) || hasRemoteOnlyDescendants(node)) return null;
     const menuOpen = openMenuPath === node.path;
     const validTargets = folderOptions.filter(option => option.path !== node.path
       && !(node.kind === 'folder' && option.path.startsWith(node.path + '/')));
@@ -180,8 +184,8 @@ export function WorkspaceFileTree({
                 className={`file-tree-row folder-row${selected ? ' selected' : ''}`}
                 style={{ paddingLeft: 8 + depth * 16 }}
                 aria-expanded={isExpanded}
-                draggable={!disabled}
-                onDragStart={event => { event.dataTransfer.setData('text/plain', node.path); event.dataTransfer.effectAllowed = 'move'; }}
+                draggable={!disabled && !hasRemoteOnlyDescendants(node)}
+                onDragStart={event => { if (hasRemoteOnlyDescendants(node)) return; event.dataTransfer.setData('text/plain', node.path); event.dataTransfer.effectAllowed = 'move'; }}
                 onDragEnd={() => setDropTargetPath(null)}
                 onDragOver={event => { if (!disabled) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setDropTargetPath(node.path); } }}
                 onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTargetPath(null); }}
@@ -206,8 +210,8 @@ export function WorkspaceFileTree({
             className={`file-tree-row file-row${selectedPath === node.parentPath ? ' in-selected-folder' : ''}${activeDocumentId === node.documentId ? ' active-file' : ''}`}
             aria-current={activeDocumentId === node.documentId ? 'page' : undefined}
             style={{ paddingLeft: 28 + depth * 16 }}
-            draggable={!disabled}
-            onDragStart={event => { event.dataTransfer.setData('text/plain', node.path); event.dataTransfer.effectAllowed = 'move'; }}
+            draggable={!disabled && Boolean(node.documentId)}
+            onDragStart={event => { if (!node.documentId) return; event.dataTransfer.setData('text/plain', node.path); event.dataTransfer.effectAllowed = 'move'; }}
             onDragEnd={() => setDropTargetPath(null)}
             onClick={() => { setOpenMenuPath(null); onOpenFile(node); }}
             title={node.path}

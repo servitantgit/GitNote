@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('downloads a GitHub repository into IndexedDB and switches the visible workspace without replacing local files', async ({ page }) => {
+test('loads a GitHub repository tree and lazily materializes opened files without replacing local files', async ({ page }) => {
   const markdown = '# Remote README\n\nLoaded from GitHub.\n\n[Open linked note](/AI%20corrected/SWAM/SKID%20Weryfikacja%20temperatur.md)\n\n[Missing linked note](/AI%20corrected/SWAM/NotFound.md)';
   const markdownBytes = Buffer.from(markdown, 'utf8');
   const linkedMarkdown = '# SKID Weryfikacja temperatur\n\nOpened from an internal Markdown link.';
@@ -14,6 +14,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   ];
   await page.addInitScript(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-token'));
   const gitWrites: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
+  const blobRequests: string[] = [];
   await page.route('https://api.github.com/**', async route => {
     if (route.request().method() === 'OPTIONS') {
       await route.fulfill({ status: 204, headers: {
@@ -27,6 +28,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
       status, json, headers: { 'access-control-allow-origin': '*' },
     });
     const url = new URL(route.request().url());
+    if (url.pathname.includes('/git/blobs/')) blobRequests.push(url.pathname);
     const requestBody = route.request().postDataJSON() as Record<string, unknown> | null;
     if (['POST', 'PATCH'].includes(route.request().method())) gitWrites.push({ method: route.request().method(), path: url.pathname, body: requestBody ?? {} });
     if (url.pathname === '/user/repos') {
@@ -63,14 +65,57 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
   await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
   await expect(page.getByLabel('Репозиторій', { exact: true })).toContainText('owner/notes');
-  await page.getByRole('button', { name: 'Підключити й завантажити' }).click();
+  await page.getByRole('button', { name: 'Підключити', exact: true }).click();
 
   const repositorySelect = page.getByLabel('Активний репозиторій');
   await expect(repositorySelect).toHaveValue('github:owner/notes#main');
   const readme = page.getByRole('button', { name: 'README.md', exact: true });
   await expect(readme).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Дії: README.md' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Дії: assets' })).toHaveCount(0);
+  expect(blobRequests).toEqual([]);
+  const initialRemoteState = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('gitnote-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const result = await new Promise<{ manifests: Array<{ repositoryId: string; branch: string; files: Array<{ path: string }> }>; nodes: Array<{ repositoryId: string; path: string; kind: string; documentId?: string }>; notes: Array<{ repositoryId: string }>; binaries: Array<{ repositoryId: string }> }>((resolve, reject) => {
+      const transaction = db.transaction(['remoteManifests', 'fileNodes', 'notes', 'binaryDocuments'], 'readonly');
+      const manifests = transaction.objectStore('remoteManifests').getAll();
+      const nodes = transaction.objectStore('fileNodes').getAll();
+      const notes = transaction.objectStore('notes').getAll();
+      const binaries = transaction.objectStore('binaryDocuments').getAll();
+      transaction.oncomplete = () => resolve({ manifests: manifests.result, nodes: nodes.result, notes: notes.result, binaries: binaries.result });
+      transaction.onerror = () => reject(transaction.error);
+    });
+    db.close();
+    return result;
+  });
+  const repositoryId = 'github:owner/notes#main';
+  expect(initialRemoteState.manifests).toEqual(expect.arrayContaining([
+    expect.objectContaining({ repositoryId, branch: 'main', files: expect.arrayContaining([
+      expect.objectContaining({ path: 'README.md', sha: 'readme-blob' }),
+      expect.objectContaining({ path: 'assets/data.bin', sha: 'binary-blob' }),
+    ]) }),
+  ]));
+  expect(initialRemoteState.nodes.filter(node => node.repositoryId === repositoryId && node.kind === 'file')
+    .every(node => !node.documentId)).toBe(true);
+  expect(initialRemoteState.notes.some(note => note.repositoryId === repositoryId)).toBe(false);
+  expect(initialRemoteState.binaries.some(file => file.repositoryId === repositoryId)).toBe(false);
+
   await readme.click();
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('README');
+  await expect.poll(() => blobRequests).toEqual(['/repos/owner/notes/git/blobs/readme-blob']);
+  await page.getByRole('button', { name: 'assets', exact: true }).click();
+  await page.getByRole('button', { name: 'data.bin', exact: true }).click();
+  await expect.poll(() => blobRequests).toEqual([
+    '/repos/owner/notes/git/blobs/readme-blob',
+    '/repos/owner/notes/git/blobs/binary-blob',
+  ]);
+  await readme.click();
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('README');
+  expect(blobRequests).toHaveLength(2);
   await page.getByRole('tab', { name: 'Preview', exact: true }).click();
   // Simulate a file added to GitHub after this branch was first imported locally.
   remoteFiles = [

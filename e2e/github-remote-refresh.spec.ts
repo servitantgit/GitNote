@@ -65,7 +65,7 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
   await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
   await expect(page.getByLabel('Репозиторій', { exact: true })).toContainText('owner/notes');
-  await page.getByRole('button', { name: 'Підключити й завантажити' }).click();
+  await page.getByRole('button', { name: 'Підключити' }).click();
   await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
   const initialOpenValidation = page.waitForRequest(request => request.url().endsWith('/git/ref/heads/main'));
   await page.getByRole('button', { name: 'README.md', exact: true }).click();
@@ -77,6 +77,18 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
   await editor.press('Control+A');
   await page.keyboard.insertText('# Local edit retained');
   await expect(editor).toHaveText('# Local edit retained');
+  const cleanOpenRequest = page.waitForRequest(request => request.url().endsWith('/git/ref/heads/main'));
+  await page.getByRole('button', { name: 'clean.md', exact: true }).click();
+  await cleanOpenRequest;
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(editor).toContainText('# Clean v1');
+  const deletedOpenRequest = page.waitForRequest(request => request.url().endsWith('/git/ref/heads/main'));
+  await page.getByRole('button', { name: 'deleted.md', exact: true }).click();
+  await deletedOpenRequest;
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(editor).toContainText('# Remove me');
   const secondOpenRequest = page.waitForRequest(request => request.url().endsWith('/git/ref/heads/main'));
   await page.getByRole('button', { name: 'second.md', exact: true }).click();
   await secondOpenRequest;

@@ -14,6 +14,7 @@ import { SettingsDialog } from '../modules/settings/SettingsDialog';
 import { HelpDialog } from '../modules/help/HelpDialog';
 import { WorkspaceActionDialog, type WorkspaceActionDialogRequest, type WorkspaceActionDialogResult } from '../modules/workspace/WorkspaceActionDialog';
 import type { BinaryDocumentRecord, DocumentRecord } from '../core/domain/document-source';
+import { createRemoteRepositoryManifest } from '../core/domain/remote-manifest';
 import { binaryDocumentSource, documentSource } from '../infrastructure/storage/local-document-source';
 import { applyRemoteWorkspaceRefresh, workspaceFileSystem } from '../infrastructure/storage/local-workspace-file-system';
 import { resolveRemoteWorkspaceConflict } from '../infrastructure/storage/remote-workspace-conflicts';
@@ -36,8 +37,9 @@ import { printMarkdownDocument } from '../modules/documents/markdown-print';
 import { githubBranchWorkspaceId, WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType, type WorkspaceSnapshot } from '../core/domain/workspace';
 import { GitHubConnectionDialog, type GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
 import { GitHubApiError, GitHubClient, GitHubConflictError, GitHubRateLimitError } from '../infrastructure/github/github-client';
-import { downloadGitHubRepositoryFile, downloadGitHubRepositoryFiles, importGitHubRepository } from '../infrastructure/github/github-repository-loader';
+import { createGitHubRepositoryManifest, downloadGitHubRepositoryFile, downloadGitHubRepositoryFiles, readGitHubRepositoryManifest } from '../infrastructure/github/github-repository-loader';
 import { cacheRemoteWorkspaceFile } from '../infrastructure/storage/local-workspace-file-system';
+import { persistRemoteManifestWorkspace, remoteManifestStore } from '../infrastructure/storage/remote-manifest-store';
 import { commitWorkingTree, commitWorkspaceDocument } from '../infrastructure/github/commit-working-tree';
 import { readGitHubAccessToken } from '../infrastructure/github/github-session';
 import './app.css';
@@ -953,12 +955,53 @@ export function App() {
   }, [binaryDocumentRecords, persistWorkspace, workspace]);
 
   const openFileNode = useCallback(async (node: WorkspaceFileNode) => {
-    if (!node.documentId) return;
-    const note = notes.find(item => item.id === node.documentId);
-    if (note) openNote(note);
-    else await openBinaryDocument(node.documentId);
-    if (window.matchMedia('(max-width: 700px)').matches) setSidebarOpen(false);
-  }, [notes, openNote, openBinaryDocument]);
+    try {
+      let documentId = node.documentId;
+      if (!documentId) {
+        const repository = workspace?.repositories.find(item => item.id === node.repositoryId);
+        if (!repository || node.repositoryId === LOCAL_REPOSITORY_ID) {
+          throw new Error(`Локальний файл "${node.path}" не має документа.`);
+        }
+        const token = readGitHubAccessToken();
+        if (!token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
+        const branch = repository.selectedBranch ?? repository.defaultBranch;
+        const manifest = await remoteManifestStore.get(node.repositoryId, branch);
+        const remoteFile = manifest?.files.find(file => file.path === node.path);
+        if (!manifest || !remoteFile) {
+          throw new Error(`Файл "${node.path}" відсутній у збереженому manifest гілки "${branch}". Оновіть дерево GitHub.`);
+        }
+        const client = new GitHubClient(token, repository.owner, repository.name);
+        const downloaded = await downloadGitHubRepositoryFile(client, {
+          headSha: manifest.headSha,
+          files: [{ path: remoteFile.path, sha: remoteFile.sha, size: remoteFile.size, mode: remoteFile.mode }],
+        }, node.path);
+        if (!downloaded) throw new Error(`Не вдалося завантажити "${node.path}" за SHA з manifest.`);
+        const cachedNode = await cacheRemoteWorkspaceFile(node.repositoryId, downloaded, remoteFile);
+        documentId = cachedNode.documentId;
+        if (!documentId) throw new Error(`Файл "${node.path}" не отримав локальний document ID після завантаження.`);
+        await refreshFileNodes(node.repositoryId);
+        if (downloaded.kind === 'note') {
+          const meta = (await documentSource.list()).find(item => item.id === documentId);
+          if (!meta) throw new Error(`Не знайдено метадані нотатки "${node.path}" після завантаження.`);
+          const note = { ...meta, ...await documentSource.read(documentId) };
+          setNotes(current => current.some(item => item.id === note.id)
+            ? current.map(item => item.id === note.id ? note : item)
+            : [...current, note]);
+          openNote(note);
+        } else {
+          await openBinaryDocument(documentId);
+        }
+      } else {
+        const note = notes.find(item => item.id === documentId);
+        if (note) openNote(note);
+        else await openBinaryDocument(documentId);
+      }
+      setStorageError(null);
+      if (window.matchMedia('(max-width: 700px)').matches) setSidebarOpen(false);
+    } catch (error) {
+      setStorageError(error instanceof Error ? error.message : `Не вдалося відкрити "${node.path}".`);
+    }
+  }, [notes, openNote, openBinaryDocument, workspace, refreshFileNodes]);
 
   const openWorkspaceLink = useCallback((target: string): boolean => {
     if (!activeNote?.path) return false;
@@ -1008,6 +1051,11 @@ export function App() {
       diagnostic.remoteTree = 'requesting';
       const snapshot = await client.getRepositorySnapshot(branch);
       diagnostic.remoteTree = `loaded; head=${snapshot.headSha}; files=${snapshot.files.length}`;
+      const currentManifest = createGitHubRepositoryManifest(repositoryId, branch, snapshot);
+      const storedManifest = await remoteManifestStore.get(repositoryId, branch);
+      if (!storedManifest || storedManifest.headSha === currentManifest.headSha) {
+        await persistRemoteManifestWorkspace(currentManifest);
+      }
       const remoteFile = snapshot.files.find(file => file.path === path);
       if (!remoteFile) {
         diagnostic.remoteFile = 'not found (exact, case-sensitive path match)';
@@ -1023,7 +1071,8 @@ export function App() {
       const downloaded = await downloadGitHubRepositoryFile(client, snapshot, path);
       if (!downloaded) throw new Error('The target disappeared from the snapshot before blob download.');
       diagnostic.blobDownload = `downloaded; kind=${downloaded.kind}`;
-      const cachedNode = await cacheRemoteWorkspaceFile(repositoryId, downloaded);
+      const manifestFile = currentManifest.files.find(file => file.path === path);
+      const cachedNode = await cacheRemoteWorkspaceFile(repositoryId, downloaded, manifestFile);
       diagnostic.localCache = `cached; nodeId=${cachedNode.id}; documentId=${cachedNode.documentId ?? '(missing)'}`;
       const refreshedNodes = await listWorkspaceTree(repositoryId);
       if (workspace?.activeRepositoryId === repositoryId) setFileNodes(refreshedNodes);
@@ -1228,10 +1277,25 @@ export function App() {
     });
     manager.activateRepository(repositoryId);
     try {
-      if (!headSha) {
-        const client = new GitHubClient(token, repository.owner.login, repository.name);
-        headSha = (await importGitHubRepository(client, repositoryId, selection.branch)).headSha;
-      }
+      const client = new GitHubClient(token, repository.owner.login, repository.name);
+      const currentManifest = await readGitHubRepositoryManifest(client, repositoryId, selection.branch);
+      const [storedManifest, cachedBaseline] = await Promise.all([
+        remoteManifestStore.get(repositoryId, selection.branch),
+        database.remoteFiles.where('repositoryId').equals(repositoryId).toArray(),
+      ]);
+      const baselineManifest = storedManifest ?? (existing?.lastKnownHead && cachedBaseline.length
+        ? createRemoteRepositoryManifest(
+          repositoryId, selection.branch, existing.lastKnownHead,
+          cachedBaseline.map(file => ({ path: file.path, sha: file.sha, size: 0, mode: file.mode, kind: file.kind })),
+        )
+        : undefined);
+      const manifest = baselineManifest && baselineManifest.headSha !== currentManifest.headSha
+        ? baselineManifest
+        : currentManifest;
+      await persistRemoteManifestWorkspace(manifest);
+      headSha = baselineManifest && baselineManifest.headSha !== currentManifest.headSha
+        ? (existing?.lastKnownHead ?? baselineManifest.headSha)
+        : currentManifest.headSha;
       const metas = await documentSource.list();
       setNotes(await Promise.all(metas.map(async meta => ({ ...meta, ...await documentSource.read(meta.id) }))));
     } catch (error) {
@@ -1381,6 +1445,9 @@ export function App() {
       }
       const conflictingPaths = new Set(inspection.changes.filter(change => change.conflictsWithLocal).map(change => change.path));
       const applied = await applyRemoteWorkspaceRefresh(activeRepositoryId, snapshot.files, conflictingPaths);
+      if (applied.conflicts === 0) {
+        await persistRemoteManifestWorkspace(createGitHubRepositoryManifest(activeRepositoryId, branch, snapshot.tree));
+      }
 
       const metadata = await documentSource.list();
       const refreshedNotes = await Promise.all(metadata.map(async meta => ({ ...meta, ...await documentSource.read(meta.id) })));

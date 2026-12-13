@@ -6,13 +6,15 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
+- Switch new GitHub branch connections to metadata-only manifests and remote-only VFS nodes. Initial connect no longer downloads every blob or creates empty local documents; opening a remote-only node fetches its blob by manifest SHA and materializes it into the existing VFS node. Preserve the previous manifest across a changed HEAD/reconnect and do not advance it through unresolved local conflicts. Remote-only rename/move/delete remain disabled until manifest-based Working Tree support is implemented.
+
 - Stabilize Chromium regression coverage for Dexie schema v12: expect the correct native database version, verify remote-backed migration records without assuming they are the active editor tab, and replace CodeMirror content only after confirming the loaded source and explicitly selecting it.
 
 - Persist metadata-only GitHub branch manifests in a new additive IndexedDB v12 table, with branch-scoped store operations and migration coverage that preserves existing notes and remote baseline records.
 
 - Correct the remote-manifest traversal-path regression assertion to expect the shared path validator's relative-segment error; the unsafe path was already rejected correctly.
 
-- Define a validated metadata-only GitHub branch manifest and a tree reader that maps paths, blob SHAs, modes, sizes and file kinds without fetching blob bodies; connection flow remains on the existing full import until the manifest is wired into remote-only VFS integration.
+- Define a validated metadata-only GitHub branch manifest and a tree reader that maps paths, blob SHAs, modes, sizes and file kinds without fetching blob bodies; this is now wired into initial connection and remote-only VFS tree projection.
 
 - Fix remote-refresh Chromium test sequencing by awaiting the initial GitHub branch-validation request before editing README, then verifying no version-choice modal is pending before opening the next file.
 - When GitHub marks a recursive repository tree as truncated, traverse directory trees non-recursively to build a complete metadata snapshot without fetching blob contents; reject a truncated individual directory rather than accepting an incomplete tree. Covered by GitHub client regression tests.

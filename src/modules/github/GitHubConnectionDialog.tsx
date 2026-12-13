@@ -107,7 +107,7 @@ export function GitHubConnectionDialog({ connectedRepositories, onConnect, onClo
             </div>
           ) : (
             <>
-              <p className="github-connection-description">Оберіть репозиторій і гілку. GitNotes завантажить їхні файли в локальне сховище.</p>
+              <p className="github-connection-description">Оберіть репозиторій і гілку. Спочатку завантажується дерево файлів; вміст кожного файла отримується під час його відкриття.</p>
               {loadingRepositories ? <p role="status">Завантаження репозиторіїв…</p> : (
                 <>
                   <label htmlFor="github-repository-select">Репозиторій</label>
@@ -126,7 +126,7 @@ export function GitHubConnectionDialog({ connectedRepositories, onConnect, onClo
               {error && <p className="github-connection-error" role="alert">{error}</p>}
               <footer className="github-connection-footer">
                 <button type="button" className="github-connection-secondary" onClick={onClose}>Закрити</button>
-                <button type="button" className="github-connection-primary" onClick={connect} disabled={!selected || !selectedBranch || loadingRepositories || loadingBranches || connecting}>{connecting ? 'Завантаження файлів…' : alreadyImported ? 'Відкрити репозиторій' : 'Підключити й завантажити'}</button>
+                <button type="button" className="github-connection-primary" onClick={connect} disabled={!selected || !selectedBranch || loadingRepositories || loadingBranches || connecting}>{connecting ? 'Завантаження дерева…' : alreadyImported ? 'Відкрити репозиторій' : 'Підключити'}</button>
               </footer>
             </>
           )}

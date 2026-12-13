@@ -32,7 +32,7 @@ export interface RemoteRepositoryInspection {
  * This is deliberately read-only: it never changes local documents or the baseline.
  */
 export function compareRemoteRepository(
-  baseline: RemoteFileBaseline[],
+  baseline: Array<Pick<RemoteFileBaseline, 'path' | 'sha' | 'mode'>>,
   remoteFiles: RemoteRepositoryFile[],
   localChanges: WorkingTreeChange[],
 ): RemoteRepositoryChange[] {
