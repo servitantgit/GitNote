@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EditorState } from '@codemirror/state';
 import type { DocumentScrollPosition } from '../modules/editor/navigation/scroll-position';
-import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, Trash2, Check, AlertCircle, LoaderCircle, X, LockKeyhole, FilePlus2, Plus, Github, Copy, RotateCcw, Save, Files, History } from 'lucide-react';
+import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, Trash2, Check, AlertCircle, LoaderCircle, X, LockKeyhole, FilePlus2, Plus, Github, Copy, RotateCcw, Save, Files, History, LogOut } from 'lucide-react';
 import { WorkspaceCreateMenu } from '../modules/workspace/WorkspaceCreateMenu';
 import { createOfficeDocumentBlob, type OfficeDocumentKind } from '../modules/documents/create-office-document';
 import { EditorWorkspace } from '../modules/editor/EditorWorkspace';
@@ -42,7 +42,8 @@ import { createGitHubRepositoryManifest, downloadGitHubRepositoryFile, downloadG
 import { cacheRemoteWorkspaceFile } from '../infrastructure/storage/local-workspace-file-system';
 import { persistRemoteManifestWorkspace, remoteManifestStore } from '../infrastructure/storage/remote-manifest-store';
 import { commitWorkingTree, commitWorkspaceDocument } from '../infrastructure/github/commit-working-tree';
-import { readGitHubAccessToken } from '../infrastructure/github/github-session';
+import { announceGitNotesLogout, clearGitHubAccessToken, readGitHubAccessToken } from '../infrastructure/github/github-session';
+import { clearGitNotesBrowserData } from '../infrastructure/storage/logout-cleanup';
 import './app.css';
 
 const SearchDialog = lazy(() => import('../modules/search/SearchDialog').then(module => ({ default: module.SearchDialog })));
@@ -117,6 +118,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [githubConnectionOpen, setGithubConnectionOpen] = useState(false);
+  const [logoutInProgress, setLogoutInProgress] = useState(false);
   const [workspaceDialog, setWorkspaceDialog] = useState<WorkspaceActionDialogRequest | null>(null);
   const [attachmentsNoteId, setAttachmentsNoteId] = useState<string | null>(null);
   const [notes, setNotes] = useState<DocumentRecord[]>([]);
@@ -146,6 +148,7 @@ export function App() {
   const [saveState, setSaveState] = useState<SaveState>('loading');
   const [storageError, setStorageError] = useState<string | null>(null);
   const managerRef = useRef<WorkspaceManager | null>(null);
+  const logoutInProgressRef = useRef(false);
   const saveSequence = useRef(0);
   const saveTimer = useRef<number | null>(null);
   const dirtyNoteIds = useRef(new Set<string>());
@@ -224,6 +227,7 @@ export function App() {
   notesRef.current = notes;
 
   const persistWorkspace = useCallback((manager: WorkspaceManager) => {
+    if (logoutInProgressRef.current) return;
     const snapshot = manager.getSnapshot();
     setWorkspace(snapshot);
     void workspaceStore.save(snapshot).catch(error => {
@@ -290,6 +294,73 @@ export function App() {
     setWorkspaceDialog(null);
     resolve?.(result);
   }, []);
+
+  const logout = useCallback(async () => {
+    if (logoutInProgressRef.current) return;
+
+    const binarySaveInProgress = Object.values(binaryUiState).some(state => state.saveState === 'saving');
+    if (saveState === 'saving' || binarySaveInProgress || workingTreeCommitting || remoteChecking
+      || remoteFileLoadingPaths.size > 0 || githubConnectionOpen) {
+      setStorageError('Спочатку дочекайтеся завершення поточної операції, а потім вийдіть з акаунта.');
+      return;
+    }
+
+    try {
+      const binaryMetas = await binaryDocumentSource.list();
+      const repositoryIds = new Set<string>([
+        LOCAL_REPOSITORY_ID,
+        ...(workspace?.repositories.map(repository => repository.id) ?? []),
+        ...notes.map(note => note.repositoryId),
+        ...binaryMetas.map(document => document.repositoryId),
+      ]);
+      const changesByRepository = await Promise.all(
+        [...repositoryIds].map(repositoryId => readWorkingTree(repositoryId, notes)),
+      );
+      const unsavedDocumentIds = new Set(
+        changesByRepository.flatMap(changes => changes.map(change => change.documentId).filter((id): id is string => Boolean(id))),
+      );
+      for (const [id, state] of Object.entries(binaryUiState)) {
+        if (state.dirty || state.saveState === 'error') unsavedDocumentIds.add(id);
+      }
+      const attachmentCount = await database.noteAttachments.count();
+      const unsavedDocumentCount = unsavedDocumentIds.size;
+      const hasUnsavedData = unsavedDocumentCount > 0 || attachmentCount > 0;
+      const details = [
+        unsavedDocumentCount ? 'Документів і файлових змін, не збережених у GitHub: ' + unsavedDocumentCount + '.' : '',
+        attachmentCount ? 'Вкладень, які зараз зберігаються лише в браузері: ' + attachmentCount + '.' : '',
+        'Після підтвердження буде очищено локальні документи, Blobs, індекси, manifests, Git-базові версії та стан робочого простору. Вміст репозиторіїв GitHub не змінюється.',
+      ].filter(Boolean).join('\n\n');
+      const confirmed = await requestWorkspaceConfirmation({
+        title: 'Вийти з акаунта?',
+        message: hasUnsavedData
+          ? 'Є локальні дані, які ще не збережені в GitHub. Якщо продовжити, їх буде видалено з цього браузера.'
+          : 'Завершити сеанс і очистити локальний кеш GitNotes?',
+        details,
+        confirmLabel: 'Вийти й очистити дані',
+        danger: true,
+        warning: true,
+      });
+      if (!confirmed) return;
+
+      logoutInProgressRef.current = true;
+      setLogoutInProgress(true);
+      if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+      saveSequence.current += 1;
+      remoteOpenSequenceRef.current += 1;
+      remoteFileOpenSequenceRef.current += 1;
+
+      announceGitNotesLogout();
+      await clearGitNotesBrowserData();
+      clearGitHubAccessToken();
+      database.close();
+      window.location.replace('/');
+    } catch (error) {
+      logoutInProgressRef.current = false;
+      setLogoutInProgress(false);
+      setStorageError('Не вдалося безпечно завершити вихід. Повторіть спробу. ' + (error instanceof Error ? error.message : String(error)));
+    }
+  }, [binaryUiState, githubConnectionOpen, notes, remoteChecking, remoteFileLoadingPaths, requestWorkspaceConfirmation, saveState, workingTreeCommitting, workspace]);
 
   const openNote = useCallback((note: DocumentRecord) => {
     remoteFileOpenSequenceRef.current += 1;
@@ -1110,9 +1181,11 @@ export function App() {
       const client = new GitHubClient(token, repository.owner, repository.name);
       diagnostic.remoteTree = 'requesting';
       const snapshot = await client.getRepositorySnapshot(branch);
+      if (logoutInProgressRef.current) return;
       diagnostic.remoteTree = `loaded; head=${snapshot.headSha}; files=${snapshot.files.length}`;
       const currentManifest = createGitHubRepositoryManifest(repositoryId, branch, snapshot);
       const storedManifest = await remoteManifestStore.get(repositoryId, branch);
+      if (logoutInProgressRef.current) return;
       if (!storedManifest || storedManifest.headSha === currentManifest.headSha) {
         await persistRemoteManifestWorkspace(currentManifest);
       }
@@ -1129,10 +1202,12 @@ export function App() {
       diagnostic.remoteFile = `found; sha=${remoteFile.sha}; size=${remoteFile.size}; mode=${remoteFile.mode}`;
       diagnostic.blobDownload = 'requesting';
       const downloaded = await downloadGitHubRepositoryFile(client, snapshot, path);
+      if (logoutInProgressRef.current) return;
       if (!downloaded) throw new Error('The target disappeared from the snapshot before blob download.');
       diagnostic.blobDownload = `downloaded; kind=${downloaded.kind}`;
       const manifestFile = currentManifest.files.find(file => file.path === path);
       const cachedNode = await cacheRemoteWorkspaceFile(repositoryId, downloaded, manifestFile);
+      if (logoutInProgressRef.current) return;
       diagnostic.localCache = `cached; nodeId=${cachedNode.id}; documentId=${cachedNode.documentId ?? '(missing)'}`;
       const refreshedNodes = await listWorkspaceTree(repositoryId);
       if (workspace?.activeRepositoryId === repositoryId) setFileNodes(refreshedNodes);
@@ -1316,7 +1391,7 @@ export function App() {
     const token = readGitHubAccessToken();
     if (!token) return null;
     const manifest = await remoteManifestStore.get(repositoryId, branch);
-    if (!manifest) return null;
+    if (!manifest || logoutInProgressRef.current) return null;
 
     const remoteImage = await downloadRemoteWorkspaceImage(
       new GitHubClient(token, repository.owner, repository.name),
@@ -1324,7 +1399,7 @@ export function App() {
       notePath,
       target,
     );
-    if (!remoteImage) return null;
+    if (!remoteImage || logoutInProgressRef.current) return null;
     const manifestFile = manifest.files.find(file => file.path === remoteImage.path);
     if (!manifestFile) return null;
     await cacheRemoteWorkspaceFile(repositoryId, remoteImage, manifestFile);
@@ -1734,6 +1809,7 @@ export function App() {
           {(workspace?.repositories ?? [LOCAL_REPOSITORY]).map(repository => <option key={repository.id} value={repository.id}>{repository.id === LOCAL_REPOSITORY_ID ? repository.name : `${repository.owner}/${repository.name} · ${repository.selectedBranch ?? repository.defaultBranch}`}</option>)}
         </select></label>
         <div className="top-actions">
+          {readGitHubAccessToken() && <button className="icon-button" aria-label={logoutInProgress ? 'Вихід…' : 'Вийти з акаунта'} title="Вийти з акаунта й очистити локальні дані" onClick={() => void logout()} disabled={logoutInProgress || saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteFileLoadingPaths.size > 0 || githubConnectionOpen || Object.values(binaryUiState).some(state => state.saveState === 'saving')}><LogOut size={18} /></button>}
           <button className="icon-button" aria-label="Репозиторії GitHub" title="Підключити репозиторій GitHub" onClick={() => setGithubConnectionOpen(true)} disabled={saveState === 'loading'}><Github size={18} /></button>
           <button className="icon-button" aria-label="Пошук у робочому просторі" title="Пошук по всіх локальних нотатках і документах" onClick={() => setSearchOpen(true)} disabled={saveState === 'loading'}><Search size={18} /></button>
           <button className="icon-button" aria-label="Довідка" title="Довідка" onClick={() => setHelpOpen(true)}><CircleHelp size={18} /></button>

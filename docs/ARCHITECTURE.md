@@ -34,7 +34,7 @@ The cleanup guarantee covers storage and caches controlled by GitNotes. It must 
 - Save persists the active editable document to its cloud repository according to the established per-document workflow. Working Tree Commit remains a separate explicit batch publication operation. No automatic commit or push while typing.
 - Repository tree metadata is loaded before file bodies; remote blobs are fetched on demand. A full local clone is not required for sign-in or tree display.
 - Unsaved changes are the sole intended exception to cloud-persisted user content and must be explicitly resolved before logout or destructive session cleanup.
-- The current implementation does not yet satisfy the full logout-cleanup contract; treat it as planned work and add behavior-level tests before calling it implemented.
+- The logout workflow is implemented in the application shell and `src/infrastructure/storage/logout-cleanup.ts`. It counts repository Working Tree changes, unsaved binary-viewer edits and browser-only note attachments before showing a destructive confirmation. Confirmation clears all Dexie data tables except device-level `settings` in one transaction, then removes GitNotes-prefixed Cache Storage entries and the current tab's GitHub token. The session lifecycle module broadcasts logout through BroadcastChannel with a storage-event fallback; other tabs clear their token, close the database connection and return to the public landing page. Logout does not call GitHub or mutate cloud repositories. GitHub mutation-throttle/rate-limit timestamps remain in localStorage. The OAuth grant is not revoked; only the app's local session token is cleared. The current application does not register a service worker.
 
 ## Current implementation
 

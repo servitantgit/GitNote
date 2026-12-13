@@ -3,7 +3,8 @@ import ReactDOM from 'react-dom/client';
 import { App } from './app/App';
 import { LandingPage } from './modules/landing/LandingPage';
 import './shared/styles/global.css';
-import { GITHUB_TOKEN_STORAGE_KEY } from './infrastructure/github/github-session';
+import { clearGitHubAccessToken, GITHUB_TOKEN_STORAGE_KEY, subscribeToGitNotesLogout } from './infrastructure/github/github-session';
+import { database } from './infrastructure/storage/database';
 
 function consumeGitHubOAuthCallback(): boolean {
   const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
@@ -28,6 +29,17 @@ const githubAuthorized = consumeGitHubOAuthCallback();
 
 function AppEntry() {
   const [pathname, setPathname] = useState(window.location.pathname);
+
+  useEffect(() => {
+    let handled = false;
+    return subscribeToGitNotesLogout(() => {
+      if (handled) return;
+      handled = true;
+      clearGitHubAccessToken();
+      database.close();
+      window.location.replace('/');
+    });
+  }, []);
 
   useEffect(() => {
     const updatePath = () => setPathname(window.location.pathname);
