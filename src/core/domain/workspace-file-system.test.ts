@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeWorkspacePath, parentWorkspacePath, resolveWorkspaceAssetPath, validateWorkspaceName, workspacePathName } from './workspace-file-system';
+import { normalizeWorkspacePath, parentWorkspacePath, resolveWorkspaceAssetPath, resolveWorkspaceLinkPath, validateWorkspaceName, workspacePathName } from './workspace-file-system';
 
 describe('workspace path rules', () => {
   it('normalizes separators and redundant outer separators', () => {
@@ -45,5 +45,30 @@ describe('workspace asset path resolution', () => {
     expect(resolveWorkspaceAssetPath('Notes/Plan.md', '#section')).toBeNull();
     expect(resolveWorkspaceAssetPath('Notes/Plan.md', '../../secret.png')).toBeNull();
     expect(resolveWorkspaceAssetPath('Notes/Plan.md', '%E0%A4%A.png')).toBeNull();
+  });
+});
+
+
+describe('workspace Markdown link resolution', () => {
+  const origin = 'https://gitnotes.pages.dev';
+
+  it('resolves same-origin absolute GitNotes URLs including encoded nested paths', () => {
+    expect(resolveWorkspaceLinkPath('Index.md', 'https://gitnotes.pages.dev/AI%20corrected/SWAM/SWAM%20Weryfikacja%20temperatur.md', origin))
+      .toBe('AI corrected/SWAM/SWAM Weryfikacja temperatur.md');
+  });
+
+  it('resolves root-relative and note-relative destinations', () => {
+    expect(resolveWorkspaceLinkPath('Notes/Index.md', '/AI%20corrected/SWAM/Guide.md', origin))
+      .toBe('AI corrected/SWAM/Guide.md');
+    expect(resolveWorkspaceLinkPath('Notes/Index.md', '../Projects/Guide%20one.md', origin))
+      .toBe('Projects/Guide one.md');
+  });
+
+  it('does not intercept external URLs, fragments, malformed URLs or paths escaping the workspace', () => {
+    expect(resolveWorkspaceLinkPath('Notes/Index.md', 'https://example.com/Guide.md', origin)).toBeNull();
+    expect(resolveWorkspaceLinkPath('Notes/Index.md', 'mailto:test@example.com', origin)).toBeNull();
+    expect(resolveWorkspaceLinkPath('Notes/Index.md', '#section', origin)).toBeNull();
+    expect(resolveWorkspaceLinkPath('Notes/Index.md', '../../secret.md', origin)).toBeNull();
+    expect(resolveWorkspaceLinkPath('Notes/Index.md', 'https://gitnotes.pages.dev/%E0%A4%A', origin)).toBeNull();
   });
 });

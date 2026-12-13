@@ -168,6 +168,7 @@ The approved target and diagnostic plan are maintained in `docs/Remote-first-wor
 - [x] Persistent IndexedDB search index using per-document extracted text and a multi-entry bigram/trigram index for exact substring candidate selection and prefix/typo fallback.
 - [x] Navigate from global search results to matching Markdown source ranges and highlight the available occurrences.
 - [x] Backlinks panel for local Markdown links to other notes in the same repository. It uses Lezer link nodes and VFS-relative path resolution; it does not create a persistent index.
+- [x] Preview navigation for same-origin absolute GitNotes URLs, root-relative paths and note-relative Markdown links; URL-encoded paths are decoded and resolved only within the source note's repository. External URLs, fragments and unsafe paths are not intercepted.
 - [ ] Define and hide exact GitNotes-owned marker files only if GitNotes starts generating them. The current app creates no marker files, so the VFS tree applies no hidden-file filter and keeps user dotfiles visible.
 
 ### Stage 3: images and attachments

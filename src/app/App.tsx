@@ -18,7 +18,7 @@ import { binaryDocumentSource, documentSource } from '../infrastructure/storage/
 import { applyRemoteWorkspaceRefresh, workspaceFileSystem } from '../infrastructure/storage/local-workspace-file-system';
 import { resolveRemoteWorkspaceConflict } from '../infrastructure/storage/remote-workspace-conflicts';
 import { resolveLocalWorkspaceImage } from '../infrastructure/storage/local-workspace-image-resolver';
-import { parentWorkspacePath, validateWorkspaceName, workspacePathName, type WorkspaceFileNode } from '../core/domain/workspace-file-system';
+import { parentWorkspacePath, resolveWorkspaceLinkPath, validateWorkspaceName, workspacePathName, type WorkspaceFileNode } from '../core/domain/workspace-file-system';
 import { WorkspaceFileTree } from '../modules/workspace/WorkspaceFileTree';
 import { WorkingTreePanel } from '../modules/workspace/WorkingTreePanel';
 import { CommitHistoryDialog } from '../modules/workspace/CommitHistoryDialog';
@@ -619,6 +619,16 @@ export function App() {
     else await openBinaryDocument(node.documentId);
     if (window.matchMedia('(max-width: 700px)').matches) setSidebarOpen(false);
   }, [notes, openNote, openBinaryDocument]);
+
+  const openWorkspaceLink = useCallback((target: string): boolean => {
+    if (!activeNote?.path) return false;
+    const path = resolveWorkspaceLinkPath(activeNote.path, target, window.location.origin);
+    if (!path) return false;
+    const node = fileNodes.find(item => item.repositoryId === activeNote.repositoryId && item.kind === 'file' && item.path === path);
+    if (!node) return false;
+    void openFileNode(node);
+    return true;
+  }, [activeNote, fileNodes, openFileNode]);
 
   const importBinaryDocument = useCallback(async (file: File) => {
     try {
@@ -1226,7 +1236,7 @@ export function App() {
                         </div>}
               </div>;
             })}
-            {activeNote && <div className="workspace-document-panel"><EditorWorkspace documentId={activeNote.id} editorStates={editorStatesRef.current} backlinks={activeBacklinks} onOpenBacklink={openBacklink} linkSuggestions={workspaceLinkSuggestions} scrollPosition={scrollPositionsRef.current.get(activeNote.id)} onScrollPositionChange={handleScrollPositionChange} mode={mode} onModeChange={setMode}
+            {activeNote && <div className="workspace-document-panel"><EditorWorkspace documentId={activeNote.id} editorStates={editorStatesRef.current} backlinks={activeBacklinks} onOpenBacklink={openBacklink} onOpenWorkspaceLink={openWorkspaceLink} linkSuggestions={workspaceLinkSuggestions} scrollPosition={scrollPositionsRef.current.get(activeNote.id)} onScrollPositionChange={handleScrollPositionChange} mode={mode} onModeChange={setMode}
                 lineWrapping={preferences.lineWrapping} lineNumbersEnabled={preferences.lineNumbers}
                 fontSize={preferences.editorFontSize} outlineOpenByDefault={preferences.outlineOpenByDefault}
                 minimapOpenByDefault={preferences.minimapOpenByDefault}

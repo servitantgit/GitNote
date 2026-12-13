@@ -6,6 +6,8 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
+- Fix rendered Markdown internal navigation: same-origin GitNotes URLs and relative/root-relative file links open matching files in the current note's repository workspace, including URL-encoded nested paths; external links remain browser navigation.
+
 - Align README, architecture and MD-Editor reference documentation with the implemented GitHub workflows, branch-isolated workspaces, file-tree operations, attachments and current format/search limitations.
 
 - Clarify the per-format import policy: local file-picker allowlist versus full regular-file GitHub snapshots, preserved unsupported blobs, download-only export and no cross-format conversion.

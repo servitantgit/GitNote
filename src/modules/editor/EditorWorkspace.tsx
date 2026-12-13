@@ -52,6 +52,7 @@ interface Props {
   outlineOpenByDefault: boolean; minimapOpenByDefault: boolean;
   backlinks: BacklinkItem[];
   onOpenBacklink: (documentId: string) => void;
+  onOpenWorkspaceLink: (target: string) => boolean;
   linkSuggestions: WorkspaceLinkTarget[];
 }
 
@@ -126,7 +127,7 @@ export function EditorWorkspace({
   resolveAttachment,
   notePath,
   resolveWorkspaceImage,
-  searchNavigation, lineWrapping, lineNumbersEnabled, fontSize, outlineOpenByDefault, minimapOpenByDefault, backlinks, onOpenBacklink, linkSuggestions,
+  searchNavigation, lineWrapping, lineNumbersEnabled, fontSize, outlineOpenByDefault, minimapOpenByDefault, backlinks, onOpenBacklink, onOpenWorkspaceLink, linkSuggestions,
 }: Props) {
   const editorRef = useRef<EditorView | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -357,6 +358,18 @@ export function EditorWorkspace({
   useEffect(() => {
     const preview = previewRef.current;
     if (!preview) return;
+    const onWorkspaceLinkClick = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const anchor = target.closest<HTMLAnchorElement>('a[href]');
+      if (!anchor || anchor.target === '_blank' || anchor.hasAttribute('download')) return;
+      if (onOpenWorkspaceLink(anchor.href)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    preview.addEventListener('click', onWorkspaceLinkClick);
     const onTaskChange = (event: Event) => {
       const target = event.target;
       if (!(target instanceof HTMLInputElement) || !target.matches('input[data-task-index]')) return;
@@ -368,8 +381,11 @@ export function EditorWorkspace({
       if (next !== content) onContentChange(next);
     };
     preview.addEventListener('change', onTaskChange);
-    return () => preview.removeEventListener('change', onTaskChange);
-  }, [content, onContentChange]);
+    return () => {
+      preview.removeEventListener('click', onWorkspaceLinkClick);
+      preview.removeEventListener('change', onTaskChange);
+    };
+  }, [content, onContentChange, onOpenWorkspaceLink]);
 
   const previewReady = rendered?.content === content;
   const wordCount = content.trim() ? content.trim().split(/\s+/u).length : 0;

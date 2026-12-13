@@ -51,6 +51,26 @@ export function workspacePathName(path: string): string {
   return normalized.slice(normalized.lastIndexOf('/') + 1);
 }
 
+/** Resolve an internal Markdown link to a repository-relative workspace path.
+ * Absolute URLs are accepted only when they use the current GitNotes origin.
+ * Relative destinations are resolved against the note directory; root-relative
+ * destinations are resolved from the repository root.
+ */
+export function resolveWorkspaceLinkPath(documentPath: string, target: string, currentOrigin: string): string | null {
+  const value = String(target ?? '').trim();
+  if (!value || value.startsWith('#')) return null;
+  try {
+    if (/^[a-z][a-z\\d+.-]*:/i.test(value) || value.startsWith('//')) {
+      const url = new URL(value, currentOrigin);
+      if (url.origin !== new URL(currentOrigin).origin || (url.protocol !== 'http:' && url.protocol !== 'https:')) return null;
+      return resolveWorkspaceAssetPath(documentPath, url.pathname);
+    }
+    return resolveWorkspaceAssetPath(documentPath, value);
+  } catch {
+    return null;
+  }
+}
+
 /** Resolve a Markdown image target against the directory containing its note. */
 export function resolveWorkspaceAssetPath(documentPath: string, target: string): string | null {
   let value = String(target ?? '').trim();
