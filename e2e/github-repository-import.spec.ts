@@ -77,6 +77,8 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   await expect(page).toHaveURL(/\/app$/);
   await page.getByRole('button', { name: 'README.md', exact: true }).click();
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('README');
+  await page.getByRole('tab', { name: 'Source', exact: true }).click();
+  await expect(page.locator('.cm-content')).toBeVisible();
 
   const stored = await page.evaluate(async () => {
     const request = indexedDB.open('gitnote-local');
