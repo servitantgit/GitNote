@@ -113,6 +113,12 @@ export function CommitHistoryDialog({ owner, repository, branch, token, onClose,
   const closeDetailOnBackdrop = (event: MouseEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget) closeCommitDetail();
   };
+  const handleDetailKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      closeCommitDetail();
+    }
+  };
 
   const loadMore = async () => {
     if (loadingMore || !hasMore || !client) return;
@@ -172,7 +178,7 @@ export function CommitHistoryDialog({ owner, repository, branch, token, onClose,
     </section>
   );
   const detailDialog = selectedCommitSha ? (
-    <div className="commit-history-detail-backdrop" onMouseDown={closeDetailOnBackdrop} onKeyDown={handleKeyDown}>
+    <div className="commit-history-detail-backdrop" onMouseDown={closeDetailOnBackdrop} onKeyDown={handleDetailKeyDown}>
       <section ref={detailDialogRef} className="commit-history-detail-dialog" role="dialog" aria-modal="true"
         aria-labelledby="commit-history-detail-title" tabIndex={-1}>
         <header className="commit-history-detail-toolbar">
