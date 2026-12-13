@@ -26,7 +26,7 @@ describe('createRemoteRepositoryManifest', () => {
 
   it('rejects unsafe, duplicate and file-parent paths', () => {
     expect(() => createRemoteRepositoryManifest('repo', 'main', 'head', [{ ...file, path: '../escape.md' }]))
-      .toThrow('Unsafe repository path');
+      .toThrow('relative segments');
     expect(() => createRemoteRepositoryManifest('repo', 'main', 'head', [file, file]))
       .toThrow('Duplicate path');
     expect(() => createRemoteRepositoryManifest('repo', 'main', 'head', [

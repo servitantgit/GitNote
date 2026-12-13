@@ -322,6 +322,9 @@ The top bar exposes separate Search, Help and Settings actions. Selecting or cre
 
 ## Remote-first migration progress
 
+The first manifest-contract CI run (`49063113828`, commit `4018ddf224e9e4c07e4b7322fc46eb4647ee4e0a`) passed Production build; Unit tests found one assertion mismatch in the new path-validation test. `normalizeWorkspacePath()` rejected `../escape.md` with its shared relative-segment error before the manifest-specific validation branch. The path rejection itself worked; the test now asserts that established error contract. Chromium was still running when this diagnostic was recorded.
+
+
 ## Remote repository manifest (initial implementation slice)
 
 The remote-first transition now has a typed metadata-only contract in `src/core/domain/remote-manifest.ts`. A manifest is scoped to one repository workspace and branch and records the snapshot HEAD plus each regular file's repository-relative path, blob SHA, Git mode, size and note/binary classification. It contains no blob body and no local document ID. `readGitHubRepositoryManifest()` reads the branch tree and constructs this contract without calling the Git blob endpoint. The contract validates paths, duplicate/file-parent collisions, supported regular-file modes, SHA and size. This is a foundation only: the current connection flow still uses the existing full import; IndexedDB persistence, remote-only VFS nodes and lazy materialization are not yet enabled.

@@ -6,6 +6,8 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
+- Correct the remote-manifest traversal-path regression assertion to expect the shared path validator's relative-segment error; the unsafe path was already rejected correctly.
+
 - Define a validated metadata-only GitHub branch manifest and a tree reader that maps paths, blob SHAs, modes, sizes and file kinds without fetching blob bodies; connection flow remains on the existing full import until persistence and remote-only VFS integration are complete.
 
 - Fix remote-refresh Chromium test sequencing by awaiting the initial GitHub branch-validation request before editing README, then verifying no version-choice modal is pending before opening the next file.
