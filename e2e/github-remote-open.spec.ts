@@ -82,8 +82,8 @@ test('refreshes an open GitHub note from the branch and offers local or remote c
   await page.reload();
   const workNotesButton = page.getByRole('button', { name: 'Work Notes', exact: true });
   await expect(workNotesButton).toBeVisible();
+  await expect(workNotesButton).toHaveAttribute('aria-expanded', 'true');
   const readmeButton = page.getByRole('button', { name: 'README.md', exact: true });
-  if (!(await readmeButton.isVisible())) await workNotesButton.click();
   await expect(readmeButton).toBeVisible();
   await page.getByRole('tab', { name: 'Source', exact: true }).click();
   await expect(page.locator('.cm-content')).toContainText('Remote version two');

@@ -68,6 +68,7 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
   await page.getByRole('button', { name: 'Підключити й завантажити' }).click();
   await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'README.md', exact: true }).click();
+  await page.waitForLoadState('networkidle');
   await page.locator('.cm-content').fill('# Local edit retained');
   const secondOpenRequest = page.waitForRequest(request => request.url().endsWith('/git/ref/heads/main'));
   await page.getByRole('button', { name: 'second.md', exact: true }).click();

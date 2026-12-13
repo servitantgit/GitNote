@@ -81,7 +81,7 @@ const PdfDocumentViewer = lazy(() => import('../modules/documents/PdfDocumentVie
 const ImageDocumentViewer = lazy(() => import('../modules/documents/ImageDocumentViewer').then(module => ({ default: module.ImageDocumentViewer })));
 const IMPORT_ACCEPT = getImportableDocumentExtensions().map(extension => `.${extension}`).join(',');
 
-type SaveState = 'loading' | 'saved' | 'saving' | 'error';
+type SaveState = 'loading' | 'saved' | 'pending' | 'saving' | 'error';
 
 function makeNote(title = 'Без назви', content = '', parentPath = 'Notes', repositoryId = LOCAL_REPOSITORY_ID): DocumentRecord {
   const now = Date.now();
@@ -356,9 +356,10 @@ export function App() {
     if (pendingNotes.length === 0) return;
 
     const sequence = ++saveSequence.current;
-    setSaveState('saving');
+    setSaveState('pending');
     const timer = window.setTimeout(() => {
       saveTimer.current = null;
+      setSaveState('saving');
       void Promise.all(pendingNotes.map(async note => {
         if (dirtyNoteIds.current.has(note.id)) {
           await documentSource.write(note.id, note.content, note.baseSha);
@@ -377,7 +378,7 @@ export function App() {
             }
           }
           setStorageError(null);
-          setSaveState(dirtyNoteIds.current.size === 0 ? 'saved' : 'saving');
+          setSaveState(dirtyNoteIds.current.size === 0 && dirtyTitleNoteIds.current.size === 0 ? 'saved' : 'pending');
         })
         .catch(error => {
           if (saveSequence.current === sequence) {
@@ -1544,8 +1545,9 @@ export function App() {
   };
 
   const saveLabel = saveState === 'saving' ? 'Збереження…'
-    : saveState === 'error' ? 'Помилка збереження'
-      : saveState === 'loading' ? 'Завантаження…' : 'Збережено локально';
+    : saveState === 'pending' ? 'Є незбережені зміни'
+      : saveState === 'error' ? 'Помилка збереження'
+        : saveState === 'loading' ? 'Завантаження…' : 'Збережено локально';
 
   const isRemoteRepository = activeRepositoryId !== LOCAL_REPOSITORY_ID;
   const activeTabRepository = activeTab ? workspace?.repositories.find(repository => repository.id === activeTab.repositoryId) : null;
@@ -1663,7 +1665,7 @@ export function App() {
               ? <button type="button" className="document-save-button" aria-label="Save" title="Зберегти нотатку локально" disabled={workingTreeCommitting || saveState === 'saving'} onClick={() => void flushPendingNoteSaves()}><Save size={15} />Save</button>
               : <><button type="button" className="document-save-button" aria-label="Save" title="Зберегти цей файл на GitHub" disabled={activeNote.syncState === 'clean' || workingTreeCommitting || saveState === 'saving' || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void saveActiveDocumentToGitHub(activeNote.id, 'note')}><Save size={15} />Save</button>
                 <button type="button" className="document-save-button document-discard-button" aria-label="Discard локальні зміни" title="Відкинути локальні зміни й завантажити версію з GitHub" disabled={(activeNote.syncState === 'clean' && !dirtyNoteIds.current.has(activeNote.id) && !dirtyTitleNoteIds.current.has(activeNote.id)) || !activeNote.baseSha || workingTreeCommitting || saveState === 'saving' || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void discardActiveDocument(activeNote.id, 'note')}><RotateCcw size={15} />Discard</button></>}
-            <span className={`save-indicator ${saveState}`} title={storageError ?? saveLabel}>{saveState === 'saving' ? <LoaderCircle size={14} /> : saveState === 'error' ? <AlertCircle size={14} /> : <Check size={14} />}{saveLabel}</span>
+            <span className={`save-indicator ${saveState}`} title={storageError ?? saveLabel}>{saveState === 'saving' ? <LoaderCircle size={14} /> : saveState === 'pending' ? <Save size={14} /> : saveState === 'error' ? <AlertCircle size={14} /> : <Check size={14} />}{saveLabel}</span>
             <DocumentActions onDownload={() => downloadDocument(new Blob([activeNote.content], { type: 'text/markdown;charset=utf-8' }), `${activeNote.title || 'Без назви'}.md`)} onPrint={() => { void printMarkdownDocument(activeNote.content, activeNote.title || 'Без назви').catch(error => setStorageError(error instanceof Error ? error.message : 'Не вдалося надрукувати нотатку.')); }} />
             {!remoteAllowed && <span className="local-only-indicator" title="Віддалені Git-операції для цього репозиторію вимкнені"><LockKeyhole size={13} />Локально</span>}<button className="icon-button delete-note-button" aria-label="Видалити нотатку" title="Видалити нотатку" onClick={() => void deleteActiveNote()}><Trash2 size={16} /></button><button className="attachment-button" type="button" aria-label="Вкладені файли" title="Керувати вкладеними файлами нотатки" onClick={() => setAttachmentsNoteId(activeNote.id)}><Paperclip size={16} />Вкладені файли</button>
           </div></div>}

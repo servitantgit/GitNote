@@ -548,6 +548,7 @@ test('creates a note, autosaves its content and restores it after reload', async
   await createNoteFromMenu(page);
   await expect(page.getByRole('tab', { name: 'Без назви', exact: true })).toHaveCount(1);
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Без назви');
+  await page.clock.install();
   await page.getByLabel('Назва нотатки').fill('Browser test note');
 
   const editor = page.locator('.cm-content');
@@ -555,9 +556,11 @@ test('creates a note, autosaves its content and restores it after reload', async
 
   const saveIndicator = page.locator('.save-indicator');
   const saveButton = page.locator('.document-header:not(.binary-document-header) .document-save-button');
+  await expect(saveIndicator).toHaveText('Є незбережені зміни');
   await expect(saveButton).toBeEnabled();
   await saveButton.click();
   await expect(saveIndicator).toHaveText('Збережено локально');
+  await page.clock.uninstall();
   await page.reload();
 
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Browser test note');
