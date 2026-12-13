@@ -1,0 +1,17 @@
+.file-tree-row.is-loading {
+  cursor: progress;
+  opacity: .78;
+}
+
+.file-tree-loading-icon {
+  color: var(--accent) !important;
+  animation: remote-file-loading-spin .8s linear infinite;
+}
+
+@keyframes remote-file-loading-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .file-tree-loading-icon { animation: none; }
+}
