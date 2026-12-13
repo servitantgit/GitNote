@@ -146,17 +146,12 @@ test('keeps Markdown images rendered during mobile page zoom, pan and reset in L
       return { x, y };
     }, panSurfaceBounds);
 
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchStart',
-      touchPoints: [{ ...gesturePoint, id: 1, force: 1 }],
-    });
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchMove',
-      touchPoints: [{ ...gesturePoint, y: gesturePoint.y - 240, id: 1, force: 1 }],
-    });
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchEnd',
-      touchPoints: [],
+    await cdp.send('Input.synthesizeScrollGesture', {
+      ...gesturePoint,
+      xDistance: 0,
+      yDistance: 240,
+      speed: 800,
+      gestureSourceType: 'touch',
     });
     await expect.poll(async () => (await readPanState()).visualTop)
       .not.toBe(beforePan.visualTop);
