@@ -74,7 +74,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   await page.getByRole('tab', { name: 'Preview', exact: true }).click();
   await page.getByRole('link', { name: 'Open linked note', exact: true }).click();
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('SKID Weryfikacja temperatur');
-  await expect(page).toHaveURL(/\\/app$/);
+  await expect(page).toHaveURL(/\/app$/);
   await page.getByRole('button', { name: 'README.md', exact: true }).click();
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('README');
 
