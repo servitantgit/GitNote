@@ -358,7 +358,8 @@ GitNotes є наступним етапом MD-Editor для роботи з Git
 - [ ] IndexedDB integration: lazy materialization, restart, cache reuse, quota/error, migration з уже імпортованого full snapshot.
 - [ ] Playwright з GitHub API fixtures: tree-only connect, one-file fetch, repeated open cache hit, multi-format open, branch switch, refresh, conflict resolution, commit sparse cache.
 - [x] Playwright fixture для MD-Editor `[[path|alias]]`: Preview відкриває існуючу remote note без зміни source; unit tests охоплюють backlinks, root/relative/basename resolution і code examples.
-- [ ] Playwright fixtures для relative/root images із remote-only cache, raw HTML images, URL-encoded asset paths і різниці між note-owned GitNotes attachments та repository assets.
+- [x] Playwright fixture для note-relative remote-only Markdown image: fetch рівно одного image blob за manifest SHA, Preview отримує Blob URL, а image зберігається у binaryDocuments/remoteFiles без зміни Markdown source.
+- [ ] Playwright fixtures для relative/root images у raw HTML Preview, URL-encoded HTML asset paths і різниці між note-owned GitNotes attachments та repository assets.
 - [ ] Real GitHub integration на окремому тестовому репозиторії: connect, tree, open, edit, commit, external remote change, refresh, conflict, resolution.
 - [ ] Performance fixture з великою кількістю шляхів і сумарним розміром blobs у гігабайтах (без реального завантаження всіх blobs).
 - [ ] Переконатися, що перший екран залежить від розміру metadata tree, а не від сумарного розміру всіх файлів.
@@ -422,7 +423,7 @@ GitNotes є наступним етапом MD-Editor для роботи з Git
 - Сумісність з MD-Editor: **обов'язкова acceptance вимога для етапів 2 і 8; gaps задокументовані**.
 - Етап 0 (контракти та baseline): **завершений**.
 - Етап 1 (remote manifest і дерево без blob bodies): **завершений**; branch-scoped manifest зберігається в IndexedDB, VFS/tree показує remote-only nodes без порожніх локальних документів, початкове підключення не завантажує blob bodies.
-- Етап 2 (fetch-on-open): **частково завершений**; remote-only Markdown та binary nodes матеріалізуються при відкритті, повторне відкриття використовує кеш, per-file loading/race guard і large-file confirmation реалізовані. MD-Editor wiki-link Preview/navigation і backlinks для матеріалізованих нотаток реалізовані; remote-only images/raw HTML та lazy restore open tabs залишаються.
+- Етап 2 (fetch-on-open): **частково завершений**; remote-only Markdown та binary nodes матеріалізуються при відкритті, повторне відкриття використовує кеш, per-file loading/race guard і large-file confirmation реалізовані. MD-Editor wiki-link Preview/navigation і backlinks для матеріалізованих нотаток реалізовані. Markdown Preview завантажує remote-only repository images за SHA з branch manifest і кешує їх як звичайні binary VFS files; relative/root assets у raw HTML Preview та lazy restore open tabs залишаються.
 - Етапи 3–8: **не розпочаті**.
 - Реальні вимірювання production network / часів: **ще не виконані**.
 - Обмеження поточного проміжного стану: явний safe refresh досі завантажує повний blob snapshot; remote-only nodes не можна rename/move/delete до завершення manifest-based Working Tree overlay і sparse commit.
@@ -459,3 +460,6 @@ CI run `49064096554` on `ba06d8ef50907eb3b9cc6232fe065b15644354f7` passed Unit t
 - Rename/move/delete actions and drag operations are withheld for remote-only files and folders containing them. This is a temporary safety boundary until Stage 3 supports metadata-only local overlays and commit planning.
 - Reconnect preserves the previous manifest if the live branch HEAD has advanced. A refresh advances the manifest only when the apply cycle has no local conflicts; materialized `remoteFiles` baselines override their manifest entries during inspection after a partial refresh.
 - Explicit safe refresh still downloads the full snapshot at this stage. This is not yet a complete remote-first implementation.
+
+
+| 2026-12-13 | GitNotes `0d3162294c8ccbaca68af9450557e1931de48ac3` → next main commit | Stage 2: remote-only Markdown image assets | Markdown Preview resolves a repository-relative/root-relative image against the active note's branch manifest, fetches only the exact image blob SHA, validates byte size, and persists the image through the normal binary VFS/cache path. Unit and Chromium regression coverage verify source preservation, lazy single-blob loading and baseline materialization. |

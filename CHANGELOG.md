@@ -6,6 +6,8 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
+- Resolve remote-only repository image references in Markdown Preview by fetching only the referenced branch-manifest blob and caching it as a normal binary workspace file; preserve Markdown source and remote baseline.
+
 - Read MD-Editor legacy wiki links (`[[target]]`, `[[path/to/note]]`, `[[target|alias]]`) in Preview and Backlinks without rewriting Markdown source; resolve root/relative/basename targets and ignore code examples.
 
 - Align branch-switch and remote-link regression fixtures with lazy materialization: wait for initial remote validation before editing and retain linked remote files in mocked branch snapshots.

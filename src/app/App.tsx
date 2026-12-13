@@ -19,6 +19,7 @@ import { binaryDocumentSource, documentSource } from '../infrastructure/storage/
 import { applyRemoteWorkspaceRefresh, workspaceFileSystem } from '../infrastructure/storage/local-workspace-file-system';
 import { resolveRemoteWorkspaceConflict } from '../infrastructure/storage/remote-workspace-conflicts';
 import { resolveLocalWorkspaceImage } from '../infrastructure/storage/local-workspace-image-resolver';
+import { downloadRemoteWorkspaceImage } from '../infrastructure/github/remote-workspace-image-resolver';
 import { parentWorkspacePath, resolveWorkspaceLinkPath, validateWorkspaceName, workspacePathName, type WorkspaceFileNode } from '../core/domain/workspace-file-system';
 import { WorkspaceFileTree } from '../modules/workspace/WorkspaceFileTree';
 import { WorkingTreePanel } from '../modules/workspace/WorkingTreePanel';
@@ -1302,10 +1303,36 @@ export function App() {
     return attachment.content;
   }, []);
 
-  const resolveWorkspaceImage = useCallback(
-    (notePath: string, target: string) => resolveLocalWorkspaceImage(activeNote?.repositoryId ?? activeRepositoryId, notePath, target),
-    [activeNote?.repositoryId, activeRepositoryId],
-  );
+  const resolveWorkspaceImage = useCallback(async (notePath: string, target: string): Promise<Blob | null> => {
+    const repositoryId = activeNote?.repositoryId ?? activeRepositoryId;
+    const localImage = await resolveLocalWorkspaceImage(repositoryId, notePath, target);
+    if (localImage || repositoryId === LOCAL_REPOSITORY_ID) return localImage;
+
+    const repository = workspace?.repositories.find(item => item.id === repositoryId);
+    if (!repository) return null;
+    const branch = activeTab?.repositoryId === repositoryId
+      ? activeTab.branch
+      : repository.selectedBranch ?? repository.defaultBranch;
+    const token = readGitHubAccessToken();
+    if (!token) return null;
+    const manifest = await remoteManifestStore.get(repositoryId, branch);
+    if (!manifest) return null;
+
+    const remoteImage = await downloadRemoteWorkspaceImage(
+      new GitHubClient(token, repository.owner, repository.name),
+      manifest,
+      notePath,
+      target,
+    );
+    if (!remoteImage) return null;
+    const manifestFile = manifest.files.find(file => file.path === remoteImage.path);
+    if (!manifestFile) return null;
+    await cacheRemoteWorkspaceFile(repositoryId, remoteImage, manifestFile);
+    if (managerRef.current?.getSnapshot().activeRepositoryId === repositoryId) {
+      await refreshFileNodes(repositoryId);
+    }
+    return remoteImage.content;
+  }, [activeNote?.repositoryId, activeRepositoryId, activeTab, refreshFileNodes, workspace]);
 
   const handleEditorContentChange = useCallback((content: string) => {
     const noteId = activeNoteIdRef.current;
