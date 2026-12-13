@@ -9,7 +9,6 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   let remoteHead = 'remote-head';
   let remoteFiles = [
     { path: 'README.md', type: 'blob', sha: 'readme-blob', size: markdownBytes.length, mode: '100644' },
-    { path: 'AI corrected/SWAM/SKID Weryfikacja temperatur.md', type: 'blob', sha: 'linked-note-blob', size: linkedMarkdownBytes.length, mode: '100644' },
     { path: 'assets/data.bin', type: 'blob', sha: 'binary-blob', size: binaryBytes.length, mode: '100644' },
   ];
   await page.addInitScript(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-token'));
@@ -72,6 +71,11 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   await readme.click();
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('README');
   await page.getByRole('tab', { name: 'Preview', exact: true }).click();
+  // Simulate a file added to GitHub after this branch was first imported locally.
+  remoteFiles = [
+    ...remoteFiles,
+    { path: 'AI corrected/SWAM/SKID Weryfikacja temperatur.md', type: 'blob', sha: 'linked-note-blob', size: linkedMarkdownBytes.length, mode: '100644' },
+  ];
   await page.getByRole('link', { name: 'Open linked note', exact: true }).click();
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('SKID Weryfikacja temperatur');
   await expect(page).toHaveURL(/\/app$/);
@@ -110,6 +114,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   expect(stored.binaries.find(file => file.repositoryId === 'github:owner/notes#main' && file.path === 'assets/data.bin')?.bytes).toEqual([0, 1, 2, 255]);
   expect(stored.remoteFiles).toEqual(expect.arrayContaining([
     expect.objectContaining({ repositoryId: 'github:owner/notes#main', path: 'README.md', sha: 'readme-blob', mode: '100644', kind: 'note' }),
+    expect.objectContaining({ repositoryId: 'github:owner/notes#main', path: 'AI corrected/SWAM/SKID Weryfikacja temperatur.md', sha: 'linked-note-blob', mode: '100644', kind: 'note' }),
     expect.objectContaining({ repositoryId: 'github:owner/notes#main', path: 'assets/data.bin', sha: 'binary-blob', mode: '100644', kind: 'binary' }),
   ]));
   const localNote = stored.notes.find(note => note.repositoryId === 'local-workspace' && note.title === 'Моя перша нотатка');

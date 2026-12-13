@@ -37,6 +37,7 @@ import { githubBranchWorkspaceId, WorkspaceManager, workspaceTabDocumentId, work
 import { GitHubConnectionDialog, type GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
 import { GitHubClient, GitHubConflictError, GitHubRateLimitError } from '../infrastructure/github/github-client';
 import { downloadGitHubRepositoryFile, downloadGitHubRepositoryFiles, importGitHubRepository } from '../infrastructure/github/github-repository-loader';
+import { cacheRemoteWorkspaceFile } from '../infrastructure/storage/local-workspace-file-system';
 import { commitWorkingTree } from '../infrastructure/github/commit-working-tree';
 import { readGitHubAccessToken } from '../infrastructure/github/github-session';
 import './app.css';
@@ -631,21 +632,56 @@ export function App() {
       return true;
     }
 
-    // Consume valid same-origin workspace links even when the current React tree is stale.
-    // Refresh the repository-scoped VFS before deciding that the target is missing; otherwise
-    // the browser falls through to the site's public route and shows the sign-in page.
-    void listWorkspaceTree(repositoryId).then(nodes => {
-      const refreshedNode = nodes.find(item => item.repositoryId === repositoryId && item.kind === 'file' && item.path === path);
-      if (refreshedNode) {
-        void openFileNode(refreshedNode);
-        return;
+    const repository = workspace?.repositories.find(item => item.id === repositoryId);
+    if (!repository || repositoryId === LOCAL_REPOSITORY_ID) {
+      void listWorkspaceTree(repositoryId).then(nodes => {
+        const refreshedNode = nodes.find(item => item.repositoryId === repositoryId && item.kind === 'file' && item.path === path);
+        if (refreshedNode) {
+          void openFileNode(refreshedNode);
+          return;
+        }
+        setStorageError(`Файл "${path}" не знайдено в активному робочому просторі.`);
+      }).catch(error => {
+        setStorageError(error instanceof Error ? error.message : `Не вдалося відкрити файл "${path}".`);
+      });
+      return true;
+    }
+
+    const token = readGitHubAccessToken();
+    if (!token) {
+      setStorageError('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
+      return true;
+    }
+    const branch = repository.selectedBranch ?? repository.defaultBranch;
+    void (async () => {
+      const client = new GitHubClient(token, repository.owner, repository.name);
+      const snapshot = await client.getRepositorySnapshot(branch);
+      const remoteFile = snapshot.files.find(file => file.path === path);
+      if (!remoteFile) throw new Error(`Файл "${path}" не знайдено у гілці "${branch}" репозиторію GitHub.`);
+      const downloaded = await downloadGitHubRepositoryFile(client, snapshot, path);
+      if (!downloaded) throw new Error(`GitHub не повернув вміст файла "${path}".`);
+      const cachedNode = await cacheRemoteWorkspaceFile(repositoryId, downloaded);
+      const refreshedNodes = await listWorkspaceTree(repositoryId);
+      if (workspace?.activeRepositoryId === repositoryId) setFileNodes(refreshedNodes);
+
+      if (!cachedNode.documentId) throw new Error(`Файл "${path}" не має локального документа.`);
+      if (downloaded.kind === 'note') {
+        const meta = (await documentSource.list()).find(item => item.id === cachedNode.documentId);
+        if (!meta) throw new Error(`Не вдалося прочитати метадані нотатки "${path}".`);
+        const note = { ...meta, ...await documentSource.read(meta.id) };
+        setNotes(current => current.some(item => item.id === note.id)
+          ? current.map(item => item.id === note.id ? note : item)
+          : [...current, note]);
+        setStorageError(null);
+        openNote(note);
+      } else {
+        await openBinaryDocument(cachedNode.documentId);
       }
-      setStorageError(`Файл "${path}" не знайдено в активному репозиторії.`);
-    }).catch(error => {
-      setStorageError(error instanceof Error ? error.message : `Не вдалося відкрити файл "${path}".`);
+    })().catch(error => {
+      setStorageError(error instanceof Error ? error.message : `Не вдалося завантажити файл "${path}" із GitHub.`);
     });
     return true;
-  }, [activeNote, fileNodes, openFileNode]);
+  }, [activeNote, fileNodes, openFileNode, openNote, openBinaryDocument, workspace]);
 
   const importBinaryDocument = useCallback(async (file: File) => {
     try {

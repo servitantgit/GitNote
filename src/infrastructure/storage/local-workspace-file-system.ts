@@ -114,6 +114,105 @@ export async function importRemoteWorkspaceFiles(
   return { noteCount: notes.length, binaryCount: binaries.length };
 }
 
+/** Adds one lazily fetched remote file to an existing repository cache without replacing local data. */
+export async function cacheRemoteWorkspaceFile(
+  repositoryId: string,
+  file: RemoteWorkspaceImportFile,
+): Promise<WorkspaceFileNode> {
+  if (!repositoryId.trim()) throw new Error('A repository ID is required.');
+  const normalized = normalizeWorkspacePath(file.path);
+  if (!normalized || normalized !== file.path
+    || normalized.split('/').some(segment => validateWorkspaceName(segment) !== segment)) {
+    throw new Error(`Unsafe repository path: ${file.path}`);
+  }
+  if (!file.sha.trim()) throw new Error(`Missing remote blob SHA for "${file.path}".`);
+
+  return database.transaction(
+    'rw', database.fileNodes, database.notes, database.binaryDocuments, database.remoteFiles,
+    async () => {
+      const [nodes, notes, binaries, baselines] = await Promise.all([
+        database.fileNodes.where('repositoryId').equals(repositoryId).toArray(),
+        database.notes.where('repositoryId').equals(repositoryId).toArray(),
+        database.binaryDocuments.where('repositoryId').equals(repositoryId).toArray(),
+        database.remoteFiles.where('repositoryId').equals(repositoryId).toArray(),
+      ]);
+      const existingNode = nodes.find(node => node.path === file.path);
+      if (existingNode) {
+        if (existingNode.kind === 'file' && existingNode.documentId) return existingNode;
+        throw new Error(`A workspace folder already occupies "${file.path}".`);
+      }
+
+      const baseline = baselines.find(item => item.path === file.path);
+      if (baseline && (baseline.sha !== file.sha || baseline.mode !== file.mode || baseline.kind !== file.kind)) {
+        throw new Error(`Remote file "${file.path}" changed since the local repository baseline. Check GitHub changes before opening it.`);
+      }
+
+      const records = file.kind === 'note' ? notes : binaries;
+      const recordById = baseline ? records.find(record => record.id === baseline.documentId) : undefined;
+      const recordByPath = records.find(record => record.path === file.path);
+      const existingRecord = recordById ?? recordByPath;
+      if (existingRecord) {
+        if (existingRecord.path !== file.path || existingRecord.syncState === 'local'
+          || existingRecord.syncState === 'conflict' || existingRecord.baseSha !== file.sha) {
+          throw new Error(`Local data already exists at "${file.path}" and was preserved. Resolve the local change before loading the remote file.`);
+        }
+        if (baseline && existingRecord.id !== baseline.documentId) {
+          throw new Error(`The remote baseline for "${file.path}" points to a different local document.`);
+        }
+      }
+
+      const now = Date.now();
+      const id = existingRecord?.id ?? baseline?.documentId ?? makeId();
+      const nodeByPath = new Map(nodes.map(node => [node.path, node]));
+      let parentPath = '';
+      for (const segment of file.path.split('/').slice(0, -1)) {
+        const folderPath = parentPath ? `${parentPath}/${segment}` : segment;
+        const parent = nodeByPath.get(folderPath);
+        if (parent?.kind === 'file') throw new Error(`A file already occupies parent path "${folderPath}".`);
+        if (!parent) {
+          const folder: WorkspaceFileNode = {
+            id: makeId(), repositoryId, path: folderPath, parentPath, name: segment,
+            kind: 'folder', createdAt: now, updatedAt: now,
+          };
+          await database.fileNodes.add(folder);
+          nodeByPath.set(folderPath, folder);
+        }
+        parentPath = folderPath;
+      }
+
+      if (!existingRecord) {
+        if (file.kind === 'note') {
+          const name = file.path.split('/').at(-1)!;
+          await database.notes.add({
+            id, repositoryId, title: name.replace(/\.(md|markdown|mdown|mkd)$/i, '') || name,
+            path: file.path, content: file.content, baseSha: file.sha, baseMode: file.mode,
+            syncState: 'clean', createdAt: now, updatedAt: now,
+          });
+        } else {
+          const name = file.path.split('/').at(-1)!;
+          await database.binaryDocuments.add({
+            id, repositoryId, title: name, path: file.path, content: file.content,
+            mediaType: file.content.type || file.mediaType, size: file.content.size,
+            baseSha: file.sha, baseMode: file.mode, syncState: 'clean', createdAt: now, updatedAt: now,
+          });
+        }
+      }
+
+      const node: WorkspaceFileNode = {
+        id: makeId(), repositoryId, path: file.path, parentPath,
+        name: file.path.split('/').at(-1)!, kind: 'file', documentId: id,
+        createdAt: now, updatedAt: now,
+      };
+      await database.fileNodes.add(node);
+      await database.remoteFiles.put({
+        id: baseline?.id ?? `${repositoryId}:${file.path}`,
+        repositoryId, path: file.path, sha: file.sha, mode: file.mode, documentId: id, kind: file.kind,
+      });
+      return node;
+    },
+  );
+}
+
 function makeId(): string {
   return crypto.randomUUID();
 }
