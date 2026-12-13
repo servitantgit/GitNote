@@ -9,6 +9,33 @@
 5. Modules communicate through small contracts; do not introduce plugin infrastructure without a concrete need.
 6. UI styles are scoped by module, with shared tokens in `src/shared/styles`.
 
+
+
+## Approved product boundary: cloud workspace and ephemeral browser data
+
+GitNotes is a browser-accessible cloud editor/workspace, not a local-first editor and not a permanent local document store. Persistent user documents and attachments belong in the connected cloud repository. IndexedDB and other browser storage are temporary working-cache mechanisms for lazy-loaded content, editor state and in-progress changes. The fact that the current implementation persists records locally does not change the product identity.
+
+The current local-only workspace and local persistence paths are legacy implementation facts to be migrated, not a second supported permanent storage destination. Preserve existing user data safely during migration; do not extend local-only storage as a parallel product mode.
+
+### Logout lifecycle and data isolation
+
+Logout is an account/session lifecycle operation, not a Git operation. It must:
+
+1. Detect unsaved changes and require an explicit user decision before leaving; never silently discard pending edits.
+2. Clear the current authentication/session credentials.
+3. Clear all GitNotes-controlled account data and app-managed caches, including document text/Blobs, note-owned attachment Blobs, search indexes, repository manifests/baselines, workspace/repository registrations, open tabs and editor state.
+4. Leave cloud repositories and their contents untouched.
+5. Return to the public sign-in surface and ensure a later session, including a different account, cannot access the previous account's local data.
+
+The cleanup guarantee covers storage and caches controlled by GitNotes. It must not claim to erase browser/OS-managed HTTP cache or every trace outside application control. Any service-worker/Cache Storage usage introduced later must be included in the logout cleanup contract.
+
+### Persistence and Git operation boundaries
+
+- Save persists the active editable document to its cloud repository according to the established per-document workflow. Working Tree Commit remains a separate explicit batch publication operation. No automatic commit or push while typing.
+- Repository tree metadata is loaded before file bodies; remote blobs are fetched on demand. A full local clone is not required for sign-in or tree display.
+- Unsaved changes are the sole intended exception to cloud-persisted user content and must be explicitly resolved before logout or destructive session cleanup.
+- The current implementation does not yet satisfy the full logout-cleanup contract; treat it as planned work and add behavior-level tests before calling it implemented.
+
 ## Current implementation
 
 - `src/main.tsx`: lightweight entry routing. `/` renders the public landing page and `/app` renders the existing workspace; no routing dependency is introduced.

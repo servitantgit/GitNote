@@ -37,6 +37,19 @@ These instructions are mandatory for every task in this repository.
 - Notes own their attachments. Do not introduce one shared global attachment folder. Deleting a note must not leave unmanaged attachment clutter.
 - Preserve the IndexedDB database name gitnote-local for compatibility with existing local data.
 
+
+
+### 3.1 Approved cloud-workspace boundary (supersedes older local-workspace wording)
+
+- GitNotes is a cloud editor/workspace accessible through a browser without installation. The user's persistent working documents and attachments belong in the connected cloud repository, not in a permanent browser-local workspace.
+- Browser storage (including IndexedDB) is a temporary working cache for performance, lazy-loaded content, editor state and in-progress changes. Its existence does not make GitNotes local-first and must not be presented as a separate permanent user-data destination.
+- Local-only workspace entry and local-only document persistence are legacy/current implementation paths, not the approved product destination. Do not expand them as a parallel product mode; migrate them deliberately without silently losing existing data.
+- Explicit Save and Git Working Tree Commit remain distinct. Save persists the current editable document to its cloud repository according to the established per-document workflow; Working Tree Commit publishes a reviewed batch. Do not introduce automatic commits or pushes while typing.
+- Logout must resolve unsaved changes explicitly, revoke/clear the current app session and remove all GitNotes-controlled user content and account-specific working data from browser storage, including cached documents/blobs, note attachments, search indexes, repository manifests/baselines, workspace/tab state and credentials. It must not delete or alter cloud repository content.
+- After logout, the next session must not be able to display data from the previous account. Account-scoped cache isolation and logout cleanup are security requirements, not optional housekeeping.
+- Do not claim that JavaScript can erase every browser/OS trace or all browser-managed HTTP cache. The guarantee is complete cleanup of GitNotes-controlled storage and app-managed caches; browser-managed remnants outside that control must not be misrepresented.
+- Before logout, if unsaved changes exist, present an explicit decision and do not silently discard them. The user-approved policy allows an exception only for unresolved unsaved work that is explicitly handled before leaving; no silent data loss.
+
 ## 4. Architecture and implementation rules
 
 - Keep React + TypeScript + Vite and CodeMirror 6.

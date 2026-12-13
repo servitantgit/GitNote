@@ -18,6 +18,34 @@ Desktop/laptop is the primary work environment. Mobile is intended mainly for qu
 
 **MD-Editor compatibility is read-only and one-way.** GitNotes must correctly read supported legacy Markdown notes and repository assets created by MD-Editor, preserving source and established link/asset semantics. Use a separate legacy-read compatibility layer. New GitNotes files may use native conventions; reverse compatibility with MD-Editor is not required. Editing a legacy file must not silently destroy unsupported syntax or asset references.
 
+
+
+## Approved architecture boundary: cloud workspace, temporary local cache
+
+This decision is authoritative for the product direction and supersedes older wording in this document that describes a separate local-only workspace as a product mode.
+
+GitNotes is a cloud editor/workspace accessed through a browser without installation. The user's persistent working documents and attachments belong in the connected cloud repository. Browser storage, including IndexedDB, is a temporary working cache used for performance, lazy file loading, editor state and in-progress changes. It is not a second permanent user repository and does not make the product local-first.
+
+The current code still contains local persistence paths, a local-workspace entry, local attachment/cache records and persisted workspace/tab state. These are implementation facts and migration inputs, not the approved end-state. Documentation must distinguish them from the target architecture. Do not silently remove or invalidate existing data during migration, and do not expand local-only persistence as a parallel product mode.
+
+### Session and logout contract
+
+- Provide an explicit account-level Logout action, separate from editor/document actions and settings.
+- Before logout, detect unsaved work and require an explicit resolution. Never silently discard it or imply it has been saved remotely when it has not.
+- On confirmed logout, clear the current authentication/session material and all GitNotes-controlled account data in browser storage: cached text and binary documents, note-owned attachment Blobs, search indexes, remote manifests and baselines, workspace/repository registrations, open-tab/editor state and other account-scoped caches.
+- Do not delete, modify or reset any cloud repository content as part of logout. Logout ends the browser session and removes its local working copy; it is not repository deletion or Git revert.
+- Enforce account isolation so a subsequent login cannot see the previous account's cached content. Test logout followed by login as the same and a different account.
+- Clear app-managed Cache Storage/service-worker entries and app-managed persisted state where present. Do not promise deletion of browser/OS-managed HTTP caches or every forensic trace beyond application control.
+- After logout, return to the public sign-in surface. A subsequent login rebuilds the workspace from cloud metadata and fetches document bodies on demand.
+
+### Save, Git and local-cache boundaries
+
+- Save and Git Working Tree Commit are different operations. Save persists the current editable document to its cloud repository under the established document workflow; Working Tree Commit remains the explicit reviewed batch operation. No automatic commit/push while typing.
+- The remote-first loading model remains: load repository metadata/tree first, fetch file bodies on demand, and retain only the local cache/drafts needed for the active working session. Do not download every repository blob just to display the tree.
+- Unsaved edits are the only intended exception to the rule that persistent user documents live in the cloud. They must be visible and explicitly handled before logout or any operation that would discard them.
+
+This is an approved target architecture, not a claim that logout cleanup or the complete cloud-only lifecycle is already implemented. Track the migration and its tests as implementation work.
+
 ## Approved product and technical decisions
 
 - React, TypeScript and Vite.
