@@ -5,8 +5,6 @@ Authoritative branch: main
 Repository: https://github.com/servitantgit/GitNote
 Deployment: https://gitnotes.pages.dev/
 
-Deployment: https://gitnotes.pages.dev/
-
 **Master product roadmap:** [docs/ROADMAP.md](ROADMAP.md). Use it for product direction, chronological decisions, milestone ordering and unresolved user decisions. This document remains the implementation reference; `docs/Remote-first-workspace.md` remains the detailed technical migration plan.
 
 This document records the repository's current implementation and approved direction. Source code and tests on main remain authoritative if this document becomes stale.
