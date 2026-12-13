@@ -12,9 +12,10 @@ interface Props {
   onError: (error: Error) => void;
   printRequest: number;
   downloadRequest: number;
+  saveRequest: number;
 }
 
-export function HtmlDocumentViewer({ document, editable = true, theme, onSave, onDirtyChange, onError, printRequest, downloadRequest }: Props) {
+export function HtmlDocumentViewer({ document, editable = true, theme, onSave, onDirtyChange, onError, printRequest, downloadRequest, saveRequest }: Props) {
   const controller = useMemo(() => createViewerController(), []);
   const viewerState = useViewerState(controller);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -27,6 +28,11 @@ export function HtmlDocumentViewer({ document, editable = true, theme, onSave, o
       rootRef.current?.querySelector<HTMLIFrameElement>('[data-testid="sandboxed-html-preview"]')?.contentWindow?.postMessage('gitnote:print', '*');
     }
   }, [controller, printRequest, viewerState.loading, viewerState.kind]);
+
+  useEffect(() => {
+    if (saveRequest === 0 || viewerState.loading || !viewerState.kind) return;
+    void controller.save().catch(error => onErrorRef.current(error instanceof Error ? error : new Error(String(error))));
+  }, [controller, saveRequest, viewerState.loading, viewerState.kind]);
 
   useEffect(() => {
     if (downloadRequest === 0 || viewerState.loading || !viewerState.kind) return;
@@ -49,6 +55,7 @@ export function HtmlDocumentViewer({ document, editable = true, theme, onSave, o
         theme={theme}
         htmlPreview
         allowSave
+        hideSaveAction
         allowDownload
         fileMenu={false}
         controller={controller}

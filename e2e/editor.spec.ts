@@ -174,8 +174,7 @@ async function importOfficeFile(page: import('@playwright/test').Page, name: str
 
 async function saveOfficeFile(page: import('@playwright/test').Page) {
   await expect(page.locator('.save-indicator')).toHaveText('Є незбережені зміни');
-  // GitNotes disables the Office file menu; the engine's supported host save shortcut remains available.
-  await page.keyboard.press('Control+s');
+  await page.locator('.binary-document-header .document-save-button').click();
   await expect(page.locator('.save-indicator')).toHaveText('Збережено локально');
 }
 
@@ -382,6 +381,22 @@ test('uses the active dark theme for HTML viewer chrome and source scrollbar', a
   await testInfo.attach('html-dark-theme', { body: await page.screenshot(), contentType: 'image/png' });
 });
 
+test('saves edited HTML source through the shared Save control', async ({ page }) => {
+  const html = '<!doctype html><html><head><meta charset="utf-8"><title>Original HTML</title></head><body><h1>Original HTML body</h1></body></html>';
+  await importOfficeFile(page, 'Save.html', 'text/html', Buffer.from(html));
+  await expect(page.getByTestId('html-document-viewer')).toBeVisible();
+  await page.getByTestId('de-code-toggle').click();
+  const source = page.locator('.html-document-viewer .cm-content');
+  await expect(source).toBeVisible();
+  await source.fill(html.replace('Original HTML body', 'Saved HTML body'));
+  await expect(page.locator('.save-indicator')).toHaveText('Є незбережені зміни');
+  await page.locator('.binary-document-header .document-save-button').click();
+  await expect(page.locator('.save-indicator')).toHaveText('Збережено локально');
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Save.html', exact: true })).toBeVisible();
+  await expect(page.locator('.html-document-viewer')).toContainText('Saved HTML body');
+});
+
 test('keeps HTML source and sandboxed preview scrolling independent', async ({ page }) => {
   const paragraphs = Array.from({ length: 90 }, (_, index) =>
     '<p>HTML section ' + (index + 1) + ' with enough content to occupy space in the rendered document.</p>',
@@ -539,6 +554,7 @@ test('creates a note, autosaves its content and restores it after reload', async
   await editor.fill('# Persisted heading\n\nText saved by the browser test.');
 
   const saveIndicator = page.locator('.save-indicator');
+  await page.locator('.document-header:not(.binary-document-header) .document-save-button').click();
   await expect(saveIndicator).toHaveText('Збереження…');
   await expect(saveIndicator).toHaveText('Збережено локально');
   await page.reload();
@@ -1213,6 +1229,7 @@ test('imports PDF into the dedicated read-only viewer and downloads the original
   await expect(page.getByTestId('pdf-document-viewer')).toBeVisible();
   await expect(page.locator('.pdf-document-frame')).toHaveAttribute('src', /^blob:/);
   await expect(page.getByRole('button', { name: 'Завантажити файл' })).toBeEnabled();
+  await expect(page.locator('.binary-document-header .document-save-button')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Друкувати файл' })).toBeEnabled();
 
   const downloadPromise = page.waitForEvent('download');

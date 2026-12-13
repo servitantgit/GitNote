@@ -85,6 +85,8 @@ export interface DocViewerProps {
   allowEdit?: boolean
   /** Show the Save/Download button and enable Ctrl+S. Default true. */
   allowSave?: boolean
+  /** Hide only the toolbar Save/Download control when the host provides a shared Save action. */
+  hideSaveAction?: boolean
   /**
    * Allow downloading files to the user's device (the save fallback without `onSave`, "Download image").
    * With `onSave`, saving still works when this is false. Default true.
@@ -781,7 +783,7 @@ function Viewer(props: DocViewerProps) {
               {editing ? t.bar.view : t.bar.edit}
             </button>
           )}
-          {client && canSave && ((editing && !readOnly) || dirty) && (
+          {!props.hideSaveAction && client && canSave && ((editing && !readOnly) || dirty) && (
             <button type="button" className={dirty ? 'de-mode de-save-dirty' : 'de-mode'} disabled={saving} onClick={() => void save()} title={t.bar.saveTitle}>
               <Icon name="save" size={16} />
               {saving ? t.bar.saving : dirty || onSave ? t.bar.save : t.bar.download}

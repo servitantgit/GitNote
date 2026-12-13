@@ -11,9 +11,10 @@ interface Props {
   onError: (error: Error) => void;
   printRequest: number;
   downloadRequest: number;
+  saveRequest: number;
 }
 
-export function OfficeDocumentViewer({ document, editable = true, onSave, onDirtyChange, onError, printRequest, downloadRequest }: Props) {
+export function OfficeDocumentViewer({ document, editable = true, onSave, onDirtyChange, onError, printRequest, downloadRequest, saveRequest }: Props) {
   const controller = useMemo(() => createViewerController(), []);
   const viewerState = useViewerState(controller);
   const savedBlob = useRef<Blob | null>(null);
@@ -23,6 +24,11 @@ export function OfficeDocumentViewer({ document, editable = true, onSave, onDirt
   useEffect(() => {
     if (printRequest > 0 && !viewerState.loading && viewerState.kind) controller.print();
   }, [controller, printRequest, viewerState.loading, viewerState.kind]);
+
+  useEffect(() => {
+    if (saveRequest === 0 || viewerState.loading || !viewerState.kind) return;
+    void controller.save().catch(error => onErrorRef.current(error instanceof Error ? error : new Error(String(error))));
+  }, [controller, saveRequest, viewerState.loading, viewerState.kind]);
 
   useEffect(() => {
     if (downloadRequest === 0 || viewerState.loading || !viewerState.kind) return;
@@ -38,6 +44,7 @@ export function OfficeDocumentViewer({ document, editable = true, onSave, onDirt
         name={document.title}
         editable={editable}
         allowSave
+        hideSaveAction
         allowDownload
         fileMenu={false}
         controller={controller}

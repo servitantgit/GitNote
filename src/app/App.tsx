@@ -120,6 +120,8 @@ export function App() {
   const [selectedFolderPath, setSelectedFolderPath] = useState('');
   const [binaryDocumentRecords, setBinaryDocumentRecords] = useState<Record<string, BinaryDocumentRecord>>({});
   const [binaryUiState, setBinaryUiState] = useState<Record<string, { dirty: boolean; saveState: SaveState; printRequest: number; downloadRequest: number }>>({});
+  const [binarySaveRequests, setBinarySaveRequests] = useState<Record<string, number>>({});
+  const pendingBinaryGitHubSaveRef = useRef(new Set<string>());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
   const activeTabElementRef = useRef<HTMLDivElement | null>(null);
@@ -696,10 +698,6 @@ export function App() {
     const tab = snapshot?.tabs.find(item => workspaceTabDocumentId(item) === documentId);
     const repository = snapshot?.repositories.find(item => item.id === tab?.repositoryId);
     if (!manager || !tab || !repository || repository.id === LOCAL_REPOSITORY_ID || snapshot?.activeRepositoryId !== repository.id) return;
-    if (documentType === 'binary' && binaryUiState[documentId]?.dirty) {
-      setStorageError('Спочатку збережіть зміни документа локально, потім натисніть Save для GitHub.');
-      return;
-    }
     const token = readGitHubAccessToken();
     if (!token) {
       setStorageError('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
@@ -750,7 +748,19 @@ export function App() {
     } finally {
       setWorkingTreeCommitting(false);
     }
-  }, [binaryDocumentRecords, binaryUiState, flushPendingNoteSaves, persistWorkspace, workingTreeCommitting]);
+  }, [binaryDocumentRecords, flushPendingNoteSaves, persistWorkspace, workingTreeCommitting]);
+
+  const requestBinarySave = useCallback((documentId: string, publishToGitHub: boolean) => {
+    const document = binaryDocumentRecords[documentId];
+    if (!document || workingTreeCommitting) return;
+    if (publishToGitHub && !binaryUiState[documentId]?.dirty) {
+      void saveActiveDocumentToGitHub(documentId, 'binary');
+      return;
+    }
+    if (publishToGitHub) pendingBinaryGitHubSaveRef.current.add(documentId);
+    setBinaryUiState(current => ({ ...current, [documentId]: { ...(current[documentId] ?? { dirty: false, saveState: 'saved', printRequest: 0, downloadRequest: 0 }), saveState: 'saving' } }));
+    setBinarySaveRequests(current => ({ ...current, [documentId]: (current[documentId] ?? 0) + 1 }));
+  }, [binaryDocumentRecords, binaryUiState, saveActiveDocumentToGitHub, workingTreeCommitting]);
 
   const refreshAfterRelocation = useCallback(async (pathChanges: Map<string, string>) => {
     const metadata = await documentSource.list();
@@ -1583,10 +1593,8 @@ export function App() {
             })}
           </div>
           {activeBinaryDocument && activeBinaryUi && <div className="document-header binary-document-header" aria-label="Дії з документом"><div className="document-actions">
-            {activeBinaryDocument.repositoryId !== LOCAL_REPOSITORY_ID && <>
-              <button type="button" className="document-save-button" aria-label="Save на GitHub" title="Зберегти цей файл на GitHub" disabled={activeBinaryDocument.syncState === 'clean' || activeBinaryUi.dirty || workingTreeCommitting || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void saveActiveDocumentToGitHub(activeBinaryDocument.id, 'binary')}><Save size={15} />Save</button>
-              <button type="button" className="document-save-button document-discard-button" aria-label="Discard локальні зміни" title="Відкинути локальні зміни й завантажити версію з GitHub" disabled={(activeBinaryDocument.syncState === 'clean' && !activeBinaryUi.dirty) || !activeBinaryDocument.baseSha || activeBinaryUi.saveState === 'saving' || workingTreeCommitting || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void discardActiveDocument(activeBinaryDocument.id, 'binary')}><RotateCcw size={15} />Discard</button>
-            </>}
+            {activeBinaryHandler?.capabilities.edit && <button type="button" className="document-save-button" aria-label="Save" title={activeBinaryDocument.repositoryId === LOCAL_REPOSITORY_ID ? 'Зберегти документ локально' : 'Зберегти цей файл на GitHub'} disabled={(!activeBinaryUi.dirty && (activeBinaryDocument.repositoryId === LOCAL_REPOSITORY_ID || activeBinaryDocument.syncState === 'clean')) || activeBinaryUi.saveState === 'saving' || workingTreeCommitting || (activeBinaryDocument.repositoryId !== LOCAL_REPOSITORY_ID && activeTab?.repositoryId !== activeRepositoryId)} onClick={() => requestBinarySave(activeBinaryDocument.id, activeBinaryDocument.repositoryId !== LOCAL_REPOSITORY_ID)}><Save size={15} />Save</button>}
+            {activeBinaryDocument.repositoryId !== LOCAL_REPOSITORY_ID && <button type="button" className="document-save-button document-discard-button" aria-label="Discard локальні зміни" title="Відкинути локальні зміни й завантажити версію з GitHub" disabled={(activeBinaryDocument.syncState === 'clean' && !activeBinaryUi.dirty) || !activeBinaryDocument.baseSha || activeBinaryUi.saveState === 'saving' || workingTreeCommitting || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void discardActiveDocument(activeBinaryDocument.id, 'binary')}><RotateCcw size={15} />Discard</button>}
             <span className={`save-indicator ${activeBinaryUi.saveState}`} title={storageError ?? undefined}>{activeBinaryUi.saveState === 'saving' ? <LoaderCircle size={14} /> : activeBinaryUi.saveState === 'error' ? <AlertCircle size={14} /> : <Check size={14} />}{activeBinaryUi.saveState === 'saving' ? 'Збереження…' : activeBinaryUi.saveState === 'error' ? 'Помилка збереження' : activeBinaryUi.dirty ? 'Є незбережені зміни' : 'Збережено локально'}</span>
             <DocumentActions
               onDownload={activeBinaryHandler?.capabilities.export ? () => {
@@ -1607,10 +1615,10 @@ export function App() {
             <button className="icon-button delete-note-button" aria-label="Видалити документ" title="Видалити документ" onClick={() => void deleteActiveBinaryDocument()}><Trash2 size={16} /></button>
           </div></div>}
           {activeNote && <div className="document-header"><div className="document-title-wrap"><div className="breadcrumb">Нотатки <span>/</span> {activeTabRepository?.name ?? 'Репозиторій'}</div><input className="document-title-input" aria-label="Назва нотатки" value={activeNote.title} onChange={event => updateActiveNote({ title: event.target.value })} placeholder="Без назви" /></div><div className="document-actions">
-            {activeNote.repositoryId !== LOCAL_REPOSITORY_ID && <>
-              <button type="button" className="document-save-button" aria-label="Save на GitHub" title="Зберегти цей файл на GitHub" disabled={activeNote.syncState === 'clean' || workingTreeCommitting || saveState === 'saving' || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void saveActiveDocumentToGitHub(activeNote.id, 'note')}><Save size={15} />Save</button>
-              <button type="button" className="document-save-button document-discard-button" aria-label="Discard локальні зміни" title="Відкинути локальні зміни й завантажити версію з GitHub" disabled={(activeNote.syncState === 'clean' && !dirtyNoteIds.current.has(activeNote.id) && !dirtyTitleNoteIds.current.has(activeNote.id)) || !activeNote.baseSha || workingTreeCommitting || saveState === 'saving' || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void discardActiveDocument(activeNote.id, 'note')}><RotateCcw size={15} />Discard</button>
-            </>}
+            {activeNote.repositoryId === LOCAL_REPOSITORY_ID
+              ? <button type="button" className="document-save-button" aria-label="Save" title="Зберегти нотатку локально" disabled={(!dirtyNoteIds.current.has(activeNote.id) && !dirtyTitleNoteIds.current.has(activeNote.id)) || workingTreeCommitting || saveState === 'saving'} onClick={() => void flushPendingNoteSaves()}><Save size={15} />Save</button>
+              : <><button type="button" className="document-save-button" aria-label="Save" title="Зберегти цей файл на GitHub" disabled={activeNote.syncState === 'clean' || workingTreeCommitting || saveState === 'saving' || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void saveActiveDocumentToGitHub(activeNote.id, 'note')}><Save size={15} />Save</button>
+                <button type="button" className="document-save-button document-discard-button" aria-label="Discard локальні зміни" title="Відкинути локальні зміни й завантажити версію з GitHub" disabled={(activeNote.syncState === 'clean' && !dirtyNoteIds.current.has(activeNote.id) && !dirtyTitleNoteIds.current.has(activeNote.id)) || !activeNote.baseSha || workingTreeCommitting || saveState === 'saving' || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void discardActiveDocument(activeNote.id, 'note')}><RotateCcw size={15} />Discard</button></>}
             <span className={`save-indicator ${saveState}`} title={storageError ?? saveLabel}>{saveState === 'saving' ? <LoaderCircle size={14} /> : saveState === 'error' ? <AlertCircle size={14} /> : <Check size={14} />}{saveLabel}</span>
             <DocumentActions onDownload={() => downloadDocument(new Blob([activeNote.content], { type: 'text/markdown;charset=utf-8' }), `${activeNote.title || 'Без назви'}.md`)} onPrint={() => { void printMarkdownDocument(activeNote.content, activeNote.title || 'Без назви').catch(error => setStorageError(error instanceof Error ? error.message : 'Не вдалося надрукувати нотатку.')); }} />
             {!remoteAllowed && <span className="local-only-indicator" title="Віддалені Git-операції для цього репозиторію вимкнені"><LockKeyhole size={13} />Локально</span>}<button className="icon-button delete-note-button" aria-label="Видалити нотатку" title="Видалити нотатку" onClick={() => void deleteActiveNote()}><Trash2 size={16} /></button><button className="attachment-button" type="button" aria-label="Вкладені файли" title="Керувати вкладеними файлами нотатки" onClick={() => setAttachmentsNoteId(activeNote.id)}><Paperclip size={16} />Вкладені файли</button>
@@ -1621,14 +1629,22 @@ export function App() {
               const target = resolveDocumentOpenTarget(document.title, document.mediaType);
               const { viewer, capabilities } = target.handler;
               const ui = binaryUiState[documentId] ?? { dirty: false, saveState: 'saved' as SaveState, printRequest: 0, downloadRequest: 0 };
-              const active = tab.id === workspace.activeTabId; const save = (content: Blob) => saveBinaryDocument(documentId, content);
+              const active = tab.id === workspace.activeTabId; const save = async (content: Blob) => {
+                try {
+                  await saveBinaryDocument(documentId, content);
+                } catch (error) {
+                  pendingBinaryGitHubSaveRef.current.delete(documentId);
+                  throw error;
+                }
+                if (pendingBinaryGitHubSaveRef.current.delete(documentId)) await saveActiveDocumentToGitHub(documentId, 'binary');
+              };
               const dirty = (value: boolean) => setBinaryUiState(current => ({ ...current, [documentId]: { ...(current[documentId] ?? ui), dirty: value } }));
               const error = (value: Error) => setStorageError(value.message);
               return <div key={`${tab.id}:${document.updatedAt}`} className="workspace-document-panel" style={{ display: active ? 'flex' : 'none' }} aria-hidden={!active}>
                 {viewer === 'image' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження переглядача зображень…</div>}><ImageDocumentViewer document={document} /></Suspense>
                   : viewer === 'pdf' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження переглядача PDF…</div>}><PdfDocumentViewer document={document} printRequest={ui.printRequest} /></Suspense>
-                    : viewer === 'html' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження редактора HTML…</div>}><HtmlDocumentViewer document={document} editable={capabilities.edit} theme={preferences.theme === 'system' ? 'auto' : preferences.theme === 'black' ? 'dark' : preferences.theme} onSave={save} onDirtyChange={dirty} onError={error} printRequest={ui.printRequest} downloadRequest={ui.downloadRequest} /></Suspense>
-                      : viewer === 'office' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження редактора документа…</div>}><OfficeDocumentViewer document={document} editable={capabilities.edit} onSave={save} onDirtyChange={dirty} onError={error} printRequest={ui.printRequest} downloadRequest={ui.downloadRequest} /></Suspense>
+                    : viewer === 'html' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження редактора HTML…</div>}><HtmlDocumentViewer document={document} editable={capabilities.edit} theme={preferences.theme === 'system' ? 'auto' : preferences.theme === 'black' ? 'dark' : preferences.theme} onSave={save} onDirtyChange={dirty} onError={error} printRequest={ui.printRequest} downloadRequest={ui.downloadRequest} saveRequest={binarySaveRequests[documentId] ?? 0} /></Suspense>
+                      : viewer === 'office' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження редактора документа…</div>}><OfficeDocumentViewer document={document} editable={capabilities.edit} onSave={save} onDirtyChange={dirty} onError={error} printRequest={ui.printRequest} downloadRequest={ui.downloadRequest} saveRequest={binarySaveRequests[documentId] ?? 0} /></Suspense>
                         : <div className="unsupported-document-viewer" role="status">
                           <strong>{document.title}</strong>
                           <p>Перегляд цього формату поки не підтримується. Оригінальний файл можна завантажити.</p>
