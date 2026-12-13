@@ -5,6 +5,8 @@
 All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
+- Add a ChatGPT-style desktop sidebar: collapse/restore from the top bar, resize with a pointer or keyboard within 220–420px, and persist the chosen width; preserve the mobile drawer. Add Chromium regression coverage.
+
 - Keep GitHub commit history compact and open a separate line-numbered diff dialog for a selected commit, showing changed files, statuses and per-file additions/deletions.
 
 - Route successful GitHub OAuth directly into the workspace, automatically show repository/branch selection on first connection, and restore an existing repository without reopening the picker; cover the complete flow in Chromium.
