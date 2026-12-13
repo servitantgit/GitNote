@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RemoteFileBaseline, WorkingTreeChange } from '../../core/domain/working-tree';
-import { buildWorkingTreeCommitPlan } from './commit-working-tree';
+import { buildDocumentCommitPlan, buildWorkingTreeCommitPlan } from './commit-working-tree';
 const baseline: RemoteFileBaseline[] = [
   { id: 'repo:old.md', repositoryId: 'repo', path: 'old.md', sha: 'old-blob', mode: '100755', documentId: 'moved', kind: 'note' },
   { id: 'repo:edit.pdf', repositoryId: 'repo', path: 'edit.pdf', sha: 'pdf-old', mode: '100644', documentId: 'edited', kind: 'binary' },
@@ -54,5 +54,18 @@ describe('Working Tree commit plan', () => {
     ], baseline, [
       { id: 'edited', repositoryId: 'repo', title: 'edit.pdf', path: 'edit.pdf', content: new Blob(), mediaType: 'application/pdf', size: 0, syncState: 'conflict', baseSha: 'pdf-old', baseMode: '100644', createdAt: 1, updatedAt: 3, kind: 'binary' },
     ])).rejects.toThrow('Resolve the conflict');
+  });
+
+  it('builds a Save plan for only the selected document', () => {
+    const documents = [
+      { id: 'moved', repositoryId: 'repo', title: 'New', path: 'new.md', content: 'changed', syncState: 'dirty' as const, baseSha: 'old-blob', baseMode: '100755' as const, createdAt: 1, updatedAt: 5, kind: 'note' as const },
+      { id: 'edited', repositoryId: 'repo', title: 'edit.pdf', path: 'edit.pdf', content: new Blob([new Uint8Array([0, 1])]), mediaType: 'application/pdf', size: 2, syncState: 'dirty' as const, baseSha: 'pdf-old', baseMode: '100644' as const, createdAt: 1, updatedAt: 6, kind: 'binary' as const },
+    ];
+    const plan = buildDocumentCommitPlan('moved', baseline, documents);
+    expect(plan.changes).toEqual([
+      { path: 'new.md', action: 'write', contentBase64: 'Y2hhbmdlZA==', mode: '100755' },
+      { path: 'old.md', action: 'delete' },
+    ]);
+    expect(plan.documents.map(document => document.id)).toEqual(['moved']);
   });
 });

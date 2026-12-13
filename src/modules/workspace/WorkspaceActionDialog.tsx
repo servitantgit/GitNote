@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type MouseEvent, type KeyboardEvent } from 'react';
-import { AlertTriangle, FilePlus2, Pencil, Trash2, X } from 'lucide-react';
+import { AlertTriangle, FilePlus2, GitBranch, Pencil, Trash2, X } from 'lucide-react';
 import { useModalDialog } from '../../shared/ui/use-modal-dialog';
 import './workspace-action-dialog.css';
 
@@ -13,6 +13,16 @@ type PromptRequest = {
   confirmLabel: string;
 };
 
+type VersionChoiceRequest = {
+  id: number;
+  type: 'version-choice';
+  title: string;
+  message: string;
+  details?: string;
+  localLabel: string;
+  remoteLabel: string;
+};
+
 type ConfirmRequest = {
   id: number;
   type: 'confirm';
@@ -23,7 +33,7 @@ type ConfirmRequest = {
   danger?: boolean;
 };
 
-export type WorkspaceActionDialogRequest = PromptRequest | ConfirmRequest;
+export type WorkspaceActionDialogRequest = PromptRequest | ConfirmRequest | VersionChoiceRequest;
 export type WorkspaceActionDialogResult = string | boolean | null;
 
 interface Props {
@@ -35,7 +45,7 @@ export function WorkspaceActionDialog({ request, onResolve }: Props) {
   const dialogRef = useModalDialog<HTMLElement>();
   const [value, setValue] = useState(request.type === 'prompt' ? request.initialValue : '');
   const closeOnBackdrop = (event: MouseEvent<HTMLDivElement>) => {
-    if (event.target === event.currentTarget) onResolve(request.type === 'prompt' ? null : false);
+    if (event.target === event.currentTarget) onResolve(request.type === 'prompt' ? null : request.type === 'version-choice' ? null : false);
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') onResolve(request.type === 'prompt' ? null : false);
@@ -46,7 +56,8 @@ export function WorkspaceActionDialog({ request, onResolve }: Props) {
   };
   const Icon = request.type === 'prompt'
     ? request.title === 'Створити папку' ? FilePlus2 : Pencil
-    : request.danger ? AlertTriangle : Trash2;
+    : request.type === 'version-choice' ? GitBranch
+      : request.danger ? AlertTriangle : Trash2;
 
   return (
     <div className="workspace-action-backdrop" onMouseDown={closeOnBackdrop} onKeyDown={handleKeyDown}>
@@ -68,6 +79,16 @@ export function WorkspaceActionDialog({ request, onResolve }: Props) {
               <button type="submit" className="primary">{request.confirmLabel}</button>
             </footer>
           </form>
+        ) : request.type === 'version-choice' ? (
+          <div className="workspace-action-content">
+            <p>{request.message}</p>
+            {request.details && <p className="workspace-action-details">{request.details}</p>}
+            <footer className="workspace-action-footer">
+              <button type="button" className="secondary" data-modal-autofocus onClick={() => onResolve('local')}>{request.localLabel}</button>
+              <button type="button" className="primary" onClick={() => onResolve('remote')}>{request.remoteLabel}</button>
+              <button type="button" className="secondary" onClick={() => onResolve(null)}>Скасувати</button>
+            </footer>
+          </div>
         ) : (
           <div className="workspace-action-content">
             <p>{request.message}</p>

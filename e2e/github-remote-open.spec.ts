@@ -1,0 +1,108 @@
+import { expect, test } from '@playwright/test';
+
+test('refreshes an open GitHub note from the branch and offers local or remote content when both changed', async ({ page }) => {
+  const versions = new Map<string, Buffer>([
+    ['readme-blob-1', Buffer.from('# Initial version\n\nLoaded from GitHub.', 'utf8')],
+    ['readme-blob-2', Buffer.from('# Remote version two\n\nFetched after reload.', 'utf8')],
+    ['readme-blob-3', Buffer.from('# Remote version three\n\nChanged again.', 'utf8')],
+  ]);
+  let remoteHead = 'remote-head-1';
+  let remoteFiles = [
+    { path: 'README.md', type: 'blob', sha: 'readme-blob-1', size: versions.get('readme-blob-1')!.length, mode: '100644' },
+  ];
+  const writes: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
+
+  await page.addInitScript(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-token'));
+  await page.route('https://api.github.com/**', async route => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS',
+        'access-control-allow-headers': 'authorization, x-github-api-version, accept, content-type',
+      }});
+      return;
+    }
+    const fulfillJson = (json: unknown, status = 200) => route.fulfill({
+      status, json, headers: { 'access-control-allow-origin': '*' },
+    });
+    const url = new URL(route.request().url());
+    const method = route.request().method();
+    const body = route.request().postDataJSON() as Record<string, unknown> | null;
+    if (['POST', 'PATCH'].includes(method)) writes.push({ method, path: url.pathname, body: body ?? {} });
+
+    if (url.pathname === '/user/repos') {
+      await fulfillJson([{
+        id: 42, name: 'notes', full_name: 'owner/notes', private: true,
+        description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' },
+      }]);
+    } else if (url.pathname === '/repos/owner/notes/branches') {
+      await fulfillJson([{ name: 'main', commit: { sha: remoteHead } }]);
+    } else if (url.pathname === '/repos/owner/notes/git/ref/heads/main') {
+      await fulfillJson({ object: { sha: remoteHead } });
+    } else if (url.pathname === `/repos/owner/notes/git/commits/${remoteHead}`) {
+      await fulfillJson({ tree: { sha: 'remote-tree' } });
+    } else if (url.pathname === '/repos/owner/notes/git/trees/remote-tree') {
+      await fulfillJson({ tree: remoteFiles });
+    } else if (url.pathname.startsWith('/repos/owner/notes/git/blobs/')) {
+      const sha = url.pathname.split('/').at(-1)!;
+      const bytes = versions.get(sha);
+      if (!bytes) {
+        await fulfillJson({ message: `Unknown blob ${sha}` }, 404);
+      } else {
+        await fulfillJson({ encoding: 'base64', content: bytes.toString('base64'), size: bytes.length });
+      }
+    } else if (url.pathname === '/repos/owner/notes/git/blobs' && method === 'POST') {
+      await fulfillJson({ sha: 'saved-local-blob' });
+    } else if (url.pathname === '/repos/owner/notes/git/trees' && method === 'POST') {
+      await fulfillJson({ sha: 'saved-tree' });
+    } else if (url.pathname === '/repos/owner/notes/git/commits' && method === 'POST') {
+      await fulfillJson({ sha: 'saved-commit', html_url: 'https://github.com/owner/notes/commit/saved-commit' });
+    } else if (url.pathname === '/repos/owner/notes/git/refs/heads/main' && method === 'PATCH') {
+      remoteHead = 'saved-commit';
+      await fulfillJson({ ref: 'refs/heads/main', object: { sha: remoteHead } });
+    } else {
+      await fulfillJson({ message: `Unexpected endpoint: ${method} ${url.pathname}` }, 404);
+    }
+  });
+
+  await page.goto('/app');
+  await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
+  await expect(page.getByLabel('Репозиторій', { exact: true })).toContainText('owner/notes');
+  await page.getByRole('button', { name: 'Підключити й завантажити' }).click();
+  await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'README.md', exact: true }).click();
+  await page.getByRole('tab', { name: 'Source', exact: true }).click();
+  await expect(page.locator('.cm-content')).toContainText('Initial version');
+
+  // A browser reload restores the local tab, then validates its content against GitHub.
+  remoteHead = 'remote-head-2';
+  remoteFiles = [
+    { path: 'README.md', type: 'blob', sha: 'readme-blob-2', size: versions.get('readme-blob-2')!.length, mode: '100644' },
+  ];
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'Source', exact: true }).click();
+  await expect(page.locator('.cm-content')).toContainText('Remote version two');
+
+  // A locally edited file and a newer GitHub blob require an explicit choice.
+  await page.locator('.cm-content').fill('# Local draft\n\nKeep this local version.');
+  await page.waitForTimeout(500);
+  remoteHead = 'remote-head-3';
+  remoteFiles = [
+    { path: 'README.md', type: 'blob', sha: 'readme-blob-3', size: versions.get('readme-blob-3')!.length, mode: '100644' },
+  ];
+  await page.getByRole('button', { name: 'README.md', exact: true }).click();
+  const choice = page.getByRole('dialog', { name: 'Є локальна та віддалена версії' });
+  await expect(choice).toBeVisible();
+  await choice.getByRole('button', { name: 'Відкрити локальну' }).click();
+  await expect(page.locator('.cm-content')).toContainText('Local draft');
+  const save = page.getByRole('button', { name: 'Save на GitHub' });
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(page.getByTestId('working-tree-panel')).toContainText('Збережено на GitHub: saved-c');
+  await expect(save).toBeDisabled();
+  expect(writes.some(write => write.method === 'POST' && write.path.endsWith('/git/blobs'))).toBe(true);
+  expect(writes.filter(write => write.method === 'POST' && write.path.endsWith('/git/commits'))).toHaveLength(1);
+  expect(writes.some(write => write.method === 'PATCH' && write.path.endsWith('/git/refs/heads/main')
+    && write.body.sha === 'saved-commit' && write.body.force === false)).toBe(true);
+});

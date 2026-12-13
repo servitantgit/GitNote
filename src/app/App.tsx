@@ -1,14 +1,14 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EditorState } from '@codemirror/state';
 import type { DocumentScrollPosition } from '../modules/editor/navigation/scroll-position';
-import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, Trash2, Check, AlertCircle, LoaderCircle, X, LockKeyhole, FilePlus2, Plus, Github, Copy } from 'lucide-react';
+import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, Trash2, Check, AlertCircle, LoaderCircle, X, LockKeyhole, FilePlus2, Plus, Github, Copy, Save } from 'lucide-react';
 import { WorkspaceCreateMenu } from '../modules/workspace/WorkspaceCreateMenu';
 import { createOfficeDocumentBlob, type OfficeDocumentKind } from '../modules/documents/create-office-document';
 import { EditorWorkspace } from '../modules/editor/EditorWorkspace';
 import { findBacklinks } from '../modules/editor/backlinks';
 import type { EditorMode } from '../modules/editor/types';
 import type { SearchMatchRange } from '../modules/search/search-query';
-import { settingsStore, workspaceStore } from '../infrastructure/storage/database';
+import { database, settingsStore, workspaceStore } from '../infrastructure/storage/database';
 import { DEFAULT_PREFERENCES, type AppPreferences } from '../modules/settings/preferences';
 import { SettingsDialog } from '../modules/settings/SettingsDialog';
 import { HelpDialog } from '../modules/help/HelpDialog';
@@ -38,7 +38,7 @@ import { GitHubConnectionDialog, type GitHubRepositorySelection } from '../modul
 import { GitHubApiError, GitHubClient, GitHubConflictError, GitHubRateLimitError } from '../infrastructure/github/github-client';
 import { downloadGitHubRepositoryFile, downloadGitHubRepositoryFiles, importGitHubRepository } from '../infrastructure/github/github-repository-loader';
 import { cacheRemoteWorkspaceFile } from '../infrastructure/storage/local-workspace-file-system';
-import { commitWorkingTree } from '../infrastructure/github/commit-working-tree';
+import { commitWorkingTree, commitWorkspaceDocument } from '../infrastructure/github/commit-working-tree';
 import { readGitHubAccessToken } from '../infrastructure/github/github-session';
 import './app.css';
 
@@ -139,6 +139,10 @@ export function App() {
   const scrollPositionsRef = useRef(new Map<string, DocumentScrollPosition>());
   const workspaceDialogResolverRef = useRef<((result: WorkspaceActionDialogResult) => void) | null>(null);
   const workspaceDialogSequenceRef = useRef(0);
+  const refreshRemoteDocumentRef = useRef<((documentId: string, documentType: 'note' | 'binary', repositoryId: string, branch: string, sequence: number) => Promise<void>) | null>(null);
+  const remoteOpenSequenceRef = useRef(0);
+  const startupRemoteTabRef = useRef<string | null>(null);
+  const notesRef = useRef<DocumentRecord[]>([]);
 
   const updatePreferences = useCallback((next: AppPreferences) => {
     const value = next.rememberSidebarState && !preferences.rememberSidebarState ? { ...next, sidebarOpen } : next;
@@ -198,6 +202,7 @@ export function App() {
     ? binaryUiState[activeBinaryDocument.id] ?? { dirty: false, saveState: 'saved' as SaveState, printRequest: 0, downloadRequest: 0 }
     : null;
   activeNoteIdRef.current = activeNote?.id ?? null;
+  notesRef.current = notes;
 
   const persistWorkspace = useCallback((manager: WorkspaceManager) => {
     const snapshot = manager.getSnapshot();
@@ -251,6 +256,11 @@ export function App() {
     setWorkspaceDialog({ ...options, id: ++workspaceDialogSequenceRef.current, type: 'confirm' });
   }), []);
 
+  const requestWorkspaceVersionChoice = useCallback((options: Omit<Extract<WorkspaceActionDialogRequest, { type: 'version-choice' }>, 'id' | 'type'>) => new Promise<'local' | 'remote' | null>(resolve => {
+    workspaceDialogResolverRef.current = result => resolve(result === 'local' || result === 'remote' ? result : null);
+    setWorkspaceDialog({ ...options, id: ++workspaceDialogSequenceRef.current, type: 'version-choice' });
+  }), []);
+
   const resolveWorkspaceDialog = useCallback((result: WorkspaceActionDialogResult) => {
     const resolve = workspaceDialogResolverRef.current;
     workspaceDialogResolverRef.current = null;
@@ -261,10 +271,16 @@ export function App() {
   const openNote = useCallback((note: DocumentRecord) => {
     const manager = managerRef.current;
     if (!manager) return;
-    const repository = workspace?.repositories.find(item => item.id === note.repositoryId);
-    manager.openTab(tabForNote(note, repository?.selectedBranch ?? repository?.defaultBranch ?? 'main'));
+    const snapshot = manager.getSnapshot();
+    const repository = snapshot.repositories.find(item => item.id === note.repositoryId);
+    const existing = snapshot.tabs.find(tab => workspaceTabDocumentType(tab) === 'note' && workspaceTabDocumentId(tab) === note.id);
+    const branch = existing?.branch ?? repository?.selectedBranch ?? repository?.defaultBranch ?? 'main';
+    manager.openTab(tabForNote(note, branch));
     persistWorkspace(manager);
-  }, [persistWorkspace, workspace]);
+    const sequence = ++remoteOpenSequenceRef.current;
+    startupRemoteTabRef.current = `note:${note.id}:${branch}`;
+    void refreshRemoteDocumentRef.current?.(note.id, 'note', note.repositoryId, branch, sequence);
+  }, [persistWorkspace]);
 
   const openBacklink = useCallback((noteId: string) => {
     const note = notes.find(item => item.id === noteId);
@@ -380,7 +396,7 @@ export function App() {
     if (updates.content !== undefined) dirtyNoteIds.current.add(activeNote.id);
     if (updates.title !== undefined) dirtyTitleNoteIds.current.add(activeNote.id);
     setNotes(current => current.map(note => note.id === activeNote.id
-      ? { ...note, ...updates, updatedAt: Date.now() }
+      ? { ...note, ...updates, syncState: note.syncState === 'conflict' ? 'conflict' : note.path ? 'dirty' : 'local', updatedAt: Date.now() }
       : note));
     if (updates.title !== undefined && managerRef.current) {
       const manager = managerRef.current;
@@ -474,7 +490,238 @@ export function App() {
     setSaveState('saved');
   }, [notes, saveState]);
 
-  const refreshAfterRelocation = useCallback(async (pathChanges: Map<string, string>) => {
+  const refreshRemoteDocument = useCallback(async (
+    documentId: string,
+    documentType: 'note' | 'binary',
+    repositoryId: string,
+    branch: string,
+    sequence: number,
+  ) => {
+    if (repositoryId === LOCAL_REPOSITORY_ID) return;
+    try {
+      const repository = workspace?.repositories.find(item => item.id === repositoryId);
+      if (!repository) throw new Error('Репозиторій для цієї вкладки більше не підключений.');
+      const token = readGitHubAccessToken();
+      if (!token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
+      const client = new GitHubClient(token, repository.owner, repository.name);
+      let record: DocumentRecord | BinaryDocumentRecord;
+      if (documentType === 'note') {
+        const meta = (await documentSource.list()).find(item => item.id === documentId);
+        if (!meta) return;
+        record = { ...meta, ...await documentSource.read(documentId) };
+      } else {
+        record = await binaryDocumentSource.read(documentId);
+      }
+      if (!record.path) return;
+
+      const snapshot = await client.getRepositorySnapshot(branch);
+      if (sequence !== remoteOpenSequenceRef.current) return;
+      const manager = managerRef.current;
+      if (manager) {
+        manager.registerRepository({ ...repository, lastKnownHead: snapshot.headSha });
+        persistWorkspace(manager);
+      }
+      const baseline = await database.remoteFiles.where('documentId').equals(documentId).first();
+      const remotePath = baseline?.path ?? record.path;
+      const remoteFile = snapshot.files.find(file => file.path === remotePath);
+      const currentNote = documentType === 'note' ? notesRef.current.find(note => note.id === documentId) : undefined;
+      const localDirty = record.syncState !== 'clean'
+        || (currentNote ? dirtyNoteIds.current.has(documentId) || dirtyTitleNoteIds.current.has(documentId) : false)
+        || (documentType === 'binary' && Boolean(binaryUiState[documentId]?.dirty));
+      const baseSha = baseline?.sha ?? record.baseSha;
+      const baseMode = baseline?.mode ?? record.baseMode;
+      const remoteChanged = remoteFile
+        ? remoteFile.sha !== baseSha || remoteFile.mode !== baseMode
+        : Boolean(baseline || baseSha);
+      if (!remoteChanged && !localDirty) return;
+      if (!remoteFile && !baseline && !baseSha) return;
+
+      const change: RemoteRepositoryChange = {
+        id: `${remoteFile ? (baseline || baseSha ? 'modified' : 'added') : 'deleted'}:${remotePath}`,
+        kind: remoteFile ? (baseline || baseSha ? 'modified' : 'added') : 'deleted',
+        path: remotePath,
+        baseSha,
+        remoteSha: remoteFile?.sha,
+        conflictsWithLocal: true,
+      };
+      const downloaded = remoteFile
+        ? await downloadGitHubRepositoryFile(client, snapshot, remotePath)
+        : null;
+      if (sequence !== remoteOpenSequenceRef.current) return;
+
+      let choice: 'local' | 'remote' = 'remote';
+      if (localDirty) {
+        const selected = await requestWorkspaceVersionChoice({
+          title: 'Є локальна та віддалена версії',
+          message: `Файл «${record.path}» має локальні дані, які відрізняються від GitHub.`,
+          details: 'Оберіть, яку версію відкрити. Автоматичного об’єднання вмісту не буде.',
+          localLabel: 'Відкрити локальну',
+          remoteLabel: remoteFile ? 'Відкрити з GitHub' : 'Прийняти видалення',
+        });
+        if (!selected) return;
+        choice = selected;
+      }
+      if (sequence !== remoteOpenSequenceRef.current) return;
+
+      const pendingNotes = notesRef.current.filter(note =>
+        dirtyNoteIds.current.has(note.id) || dirtyTitleNoteIds.current.has(note.id),
+      );
+      if (pendingNotes.length) {
+        if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
+        saveTimer.current = null;
+        saveSequence.current += 1;
+        await Promise.all(pendingNotes.map(async note => {
+          if (dirtyNoteIds.current.has(note.id)) await documentSource.write(note.id, note.content, note.baseSha);
+          if (dirtyTitleNoteIds.current.has(note.id)) await documentSource.rename(note.id, note.title);
+        }));
+        for (const note of pendingNotes) {
+          const latest = notesRef.current.find(item => item.id === note.id);
+          if (latest?.updatedAt === note.updatedAt) {
+            dirtyNoteIds.current.delete(note.id);
+            dirtyTitleNoteIds.current.delete(note.id);
+          }
+        }
+        setSaveState(dirtyNoteIds.current.size || dirtyTitleNoteIds.current.size ? 'saving' : 'saved');
+        if (dirtyNoteIds.current.size || dirtyTitleNoteIds.current.size) setNotes(current => [...current]);
+      }
+
+      if (documentType === 'binary' && choice === 'local' && binaryUiState[documentId]?.dirty) {
+        await resolveRemoteWorkspaceConflict(repositoryId, change, downloaded, 'keep-local');
+        setStorageError(null);
+        return;
+      }
+
+      await resolveRemoteWorkspaceConflict(
+        repositoryId,
+        change,
+        downloaded,
+        choice === 'remote' ? 'take-remote' : 'keep-local',
+      );
+
+      if (documentType === 'note') {
+        if (choice === 'remote') {
+          editorStatesRef.current.delete(documentId);
+          scrollPositionsRef.current.delete(documentId);
+          dirtyNoteIds.current.delete(documentId);
+          dirtyTitleNoteIds.current.delete(documentId);
+        }
+        const meta = (await documentSource.list()).find(item => item.id === documentId);
+        if (!meta) {
+          setNotes(current => current.filter(note => note.id !== documentId));
+        } else {
+          const refreshed = { ...meta, ...await documentSource.read(documentId) };
+          setNotes(current => current.some(note => note.id === documentId)
+            ? current.map(note => note.id === documentId ? refreshed : note)
+            : [...current, refreshed]);
+        }
+      } else if (choice === 'remote' && !remoteFile) {
+        setBinaryDocumentRecords(current => { const next = { ...current }; delete next[documentId]; return next; });
+        setBinaryUiState(current => { const next = { ...current }; delete next[documentId]; return next; });
+      } else {
+        const refreshed = await binaryDocumentSource.read(documentId);
+        if (choice === 'remote' || !binaryUiState[documentId]?.dirty) {
+          setBinaryDocumentRecords(current => ({ ...current, [documentId]: refreshed }));
+        }
+        if (choice === 'remote') {
+          setBinaryUiState(current => ({
+            ...current,
+            [documentId]: { dirty: false, saveState: 'saved', printRequest: 0, downloadRequest: 0 },
+          }));
+        }
+      }
+
+      if (choice === 'remote' && !remoteFile) {
+        const currentManager = managerRef.current;
+        currentManager?.closeTab(`${documentType}:${documentId}`);
+        if (currentManager) persistWorkspace(currentManager);
+      }
+      await refreshFileNodes(repositoryId);
+      setStorageError(null);
+    } catch (error) {
+      setStorageError(error instanceof Error ? error.message : 'Не вдалося перевірити версію файла на GitHub.');
+    }
+  }, [binaryUiState, persistWorkspace, refreshFileNodes, requestWorkspaceVersionChoice, workspace]);
+  refreshRemoteDocumentRef.current = refreshRemoteDocument;
+
+  useEffect(() => {
+    if (!workspace || saveState === 'loading' || !activeTab || activeTab.repositoryId === LOCAL_REPOSITORY_ID) return;
+    const key = `${activeTab.id}:${activeTab.branch}`;
+    if (startupRemoteTabRef.current === key) return;
+    startupRemoteTabRef.current = key;
+    const sequence = ++remoteOpenSequenceRef.current;
+    void refreshRemoteDocument(
+      workspaceTabDocumentId(activeTab),
+      workspaceTabDocumentType(activeTab),
+      activeTab.repositoryId,
+      activeTab.branch,
+      sequence,
+    );
+  }, [activeTab, refreshRemoteDocument, saveState, workspace]);
+
+  const saveActiveDocumentToGitHub = useCallback(async (documentId: string, documentType: 'note' | 'binary') => {
+    if (workingTreeCommitting) return;
+    const manager = managerRef.current;
+    const snapshot = manager?.getSnapshot();
+    const tab = snapshot?.tabs.find(item => workspaceTabDocumentId(item) === documentId);
+    const repository = snapshot?.repositories.find(item => item.id === tab?.repositoryId);
+    if (!tab || !repository || repository.id === LOCAL_REPOSITORY_ID) return;
+    if (documentType === 'binary' && binaryUiState[documentId]?.dirty) {
+      setStorageError('Спочатку збережіть зміни документа локально, потім натисніть Save для GitHub.');
+      return;
+    }
+    const token = readGitHubAccessToken();
+    if (!token) {
+      setStorageError('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
+      return;
+    }
+    setWorkingTreeCommitting(true);
+    setStorageError(null);
+    setWorkingTreeError(null);
+    try {
+      if (documentType === 'note') await flushPendingNoteSaves();
+      const path = documentType === 'note'
+        ? notesRef.current.find(note => note.id === documentId)?.path ?? documentId
+        : binaryDocumentRecords[documentId]?.path ?? documentId;
+      const result = await commitWorkspaceDocument(
+        new GitHubClient(token, repository.owner, repository.name),
+        repository.id,
+        tab.branch,
+        repository.lastKnownHead ?? '',
+        documentId,
+        `Update ${path}`,
+      );
+      if (!result) {
+        setWorkingTreeNotice('Немає локальних змін для збереження на GitHub.');
+        return;
+      }
+      if (documentType === 'note') {
+        const meta = (await documentSource.list()).find(item => item.id === documentId);
+        if (meta) {
+          const refreshed = { ...meta, ...await documentSource.read(documentId) };
+          setNotes(current => current.map(note => note.id === documentId ? refreshed : note));
+        }
+      } else {
+        const refreshed = await binaryDocumentSource.read(documentId);
+        setBinaryDocumentRecords(current => ({ ...current, [documentId]: refreshed }));
+        setBinaryUiState(current => ({
+          ...current,
+          [documentId]: { dirty: false, saveState: 'saved', printRequest: 0, downloadRequest: 0 },
+        }));
+      }
+      manager.registerRepository({ ...repository, lastKnownHead: result.commit.sha });
+      persistWorkspace(manager);
+      setRemoteInspection(null);
+      setRemoteCheckError(null);
+      setWorkingTreeNotice(`Збережено на GitHub: ${result.commit.sha.slice(0, 7)}`);
+      setWorkingTreeError(null);
+    } catch (error) {
+      setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти файл на GitHub.');
+    } finally {
+      setWorkingTreeCommitting(false);
+    }
+  }, [binaryDocumentRecords, binaryUiState, flushPendingNoteSaves, persistWorkspace, workingTreeCommitting]);
+
+ = useCallback(async (pathChanges: Map<string, string>) => {
     const metadata = await documentSource.list();
     const refreshedNotes = await Promise.all(metadata.map(async meta => ({
       ...meta,
@@ -603,11 +850,17 @@ export function App() {
         document = await binaryDocumentSource.read(id);
         setBinaryDocumentRecords(current => ({ ...current, [id]: document! }));
       }
-      const repository = workspace?.repositories.find(item => item.id === document.repositoryId);
-      manager.openTab(tabForBinary(document, repository?.selectedBranch ?? repository?.defaultBranch ?? 'main'));
+      const snapshot = manager.getSnapshot();
+      const repository = snapshot.repositories.find(item => item.id === document.repositoryId);
+      const existing = snapshot.tabs.find(tab => workspaceTabDocumentType(tab) === 'binary' && workspaceTabDocumentId(tab) === id);
+      const branch = existing?.branch ?? repository?.selectedBranch ?? repository?.defaultBranch ?? 'main';
+      manager.openTab(tabForBinary(document, branch));
       persistWorkspace(manager);
       setBinaryUiState(current => ({ ...current, [id]: current[id] ?? { dirty: false, saveState: 'saved', printRequest: 0, downloadRequest: 0 } }));
       setStorageError(null);
+      const sequence = ++remoteOpenSequenceRef.current;
+      startupRemoteTabRef.current = `binary:${id}:${branch}`;
+      void refreshRemoteDocumentRef.current?.(id, 'binary', document.repositoryId, branch, sequence);
     } catch (error) {
       setStorageError(error instanceof Error ? error.message : 'Не вдалося відкрити документ.');
     }
@@ -760,6 +1013,8 @@ export function App() {
     setBinaryUiState(current => ({ ...current, [documentId]: { ...(current[documentId] ?? { dirty: false, saveState: 'saved', printRequest: 0, downloadRequest: 0 }), saveState: 'saving' } }));
     try {
       await binaryDocumentSource.write(documentId, content);
+      const refreshed = await binaryDocumentSource.read(documentId);
+      setBinaryDocumentRecords(current => ({ ...current, [documentId]: refreshed }));
       setBinaryUiState(current => ({ ...current, [documentId]: { ...(current[documentId] ?? { dirty: false, saveState: 'saved', printRequest: 0, downloadRequest: 0 }), dirty: false, saveState: 'saved' } }));
       setStorageError(null);
     } catch (error) {
@@ -1285,12 +1540,19 @@ export function App() {
               const binary = !isNote ? binaryDocumentRecords[documentId] : null;
               const title = note?.title || binary?.title || tab.title || 'Без назви'; const inactive = tab.repositoryId !== activeRepositoryId;
               return <div ref={tab.id === workspace.activeTabId ? activeTabElementRef : undefined} className={`document-tab${tab.id === workspace.activeTabId ? ' active' : ''}${inactive ? ' inactive' : ''}`} key={tab.id}>
-                <button role="tab" aria-selected={tab.id === workspace.activeTabId} onClick={() => { managerRef.current?.selectTab(tab.id); if (managerRef.current) persistWorkspace(managerRef.current); }} title={inactive ? 'Репозиторій не активний. Локальне редагування доступне.' : title}>{inactive && <LockKeyhole size={12} />}<span>{title}</span>{binaryUiState[documentId]?.dirty && <span aria-label="Є незбережені зміни">•</span>}</button>
+                <button role="tab" aria-selected={tab.id === workspace.activeTabId} onClick={() => {
+                  const manager = managerRef.current;
+                  manager?.selectTab(tab.id);
+                  if (manager) persistWorkspace(manager);
+                  if (isNote) { const selected = notes.find(item => item.id === documentId); if (selected) openNote(selected); }
+                  else void openBinaryDocument(documentId);
+                }} title={inactive ? 'Репозиторій не активний. Локальне редагування доступне.' : title}>{inactive && <LockKeyhole size={12} />}<span>{title}</span>{binaryUiState[documentId]?.dirty && <span aria-label="Є незбережені зміни">•</span>}</button>
                 <button className="tab-close" aria-label="Закрити вкладку" title={`Закрити ${title}`} onClick={() => closeTab(tab.id)}><X size={13} /></button>
               </div>;
             })}
           </div>
           {activeBinaryDocument && activeBinaryUi && <div className="document-header binary-document-header" aria-label="Дії з документом"><div className="document-actions">
+            {activeBinaryDocument.repositoryId !== LOCAL_REPOSITORY_ID && <button type="button" className="document-save-button" aria-label="Save на GitHub" title="Зберегти цей файл на GitHub" disabled={activeBinaryDocument.syncState === 'clean' || activeBinaryUi.dirty || workingTreeCommitting} onClick={() => void saveActiveDocumentToGitHub(activeBinaryDocument.id, 'binary')}><Save size={15} />Save</button>}
             <span className={`save-indicator ${activeBinaryUi.saveState}`} title={storageError ?? undefined}>{activeBinaryUi.saveState === 'saving' ? <LoaderCircle size={14} /> : activeBinaryUi.saveState === 'error' ? <AlertCircle size={14} /> : <Check size={14} />}{activeBinaryUi.saveState === 'saving' ? 'Збереження…' : activeBinaryUi.saveState === 'error' ? 'Помилка збереження' : activeBinaryUi.dirty ? 'Є незбережені зміни' : 'Збережено локально'}</span>
             <DocumentActions
               onDownload={activeBinaryHandler?.capabilities.export ? () => {
@@ -1311,6 +1573,7 @@ export function App() {
             <button className="icon-button delete-note-button" aria-label="Видалити документ" title="Видалити документ" onClick={() => void deleteActiveBinaryDocument()}><Trash2 size={16} /></button>
           </div></div>}
           {activeNote && <div className="document-header"><div className="document-title-wrap"><div className="breadcrumb">Нотатки <span>/</span> {activeTabRepository?.name ?? 'Репозиторій'}</div><input className="document-title-input" aria-label="Назва нотатки" value={activeNote.title} onChange={event => updateActiveNote({ title: event.target.value })} placeholder="Без назви" /></div><div className="document-actions">
+            {activeNote.repositoryId !== LOCAL_REPOSITORY_ID && <button type="button" className="document-save-button" aria-label="Save на GitHub" title="Зберегти цей файл на GitHub" disabled={activeNote.syncState === 'clean' || workingTreeCommitting || saveState === 'saving'} onClick={() => void saveActiveDocumentToGitHub(activeNote.id, 'note')}><Save size={15} />Save</button>}
             <span className={`save-indicator ${saveState}`} title={storageError ?? saveLabel}>{saveState === 'saving' ? <LoaderCircle size={14} /> : saveState === 'error' ? <AlertCircle size={14} /> : <Check size={14} />}{saveLabel}</span>
             <DocumentActions onDownload={() => downloadDocument(new Blob([activeNote.content], { type: 'text/markdown;charset=utf-8' }), `${activeNote.title || 'Без назви'}.md`)} onPrint={() => { void printMarkdownDocument(activeNote.content, activeNote.title || 'Без назви').catch(error => setStorageError(error instanceof Error ? error.message : 'Не вдалося надрукувати нотатку.')); }} />
             {!remoteAllowed && <span className="local-only-indicator" title="Віддалені Git-операції для цього репозиторію вимкнені"><LockKeyhole size={13} />Локально</span>}<button className="icon-button delete-note-button" aria-label="Видалити нотатку" title="Видалити нотатку" onClick={() => void deleteActiveNote()}><Trash2 size={16} /></button><button className="attachment-button" type="button" aria-label="Вкладені файли" title="Керувати вкладеними файлами нотатки" onClick={() => setAttachmentsNoteId(activeNote.id)}><Paperclip size={16} />Вкладені файли</button>
@@ -1324,7 +1587,7 @@ export function App() {
               const active = tab.id === workspace.activeTabId; const save = (content: Blob) => saveBinaryDocument(documentId, content);
               const dirty = (value: boolean) => setBinaryUiState(current => ({ ...current, [documentId]: { ...(current[documentId] ?? ui), dirty: value } }));
               const error = (value: Error) => setStorageError(value.message);
-              return <div key={tab.id} className="workspace-document-panel" style={{ display: active ? 'flex' : 'none' }} aria-hidden={!active}>
+              return <div key={`${tab.id}:${document.updatedAt}`} className="workspace-document-panel" style={{ display: active ? 'flex' : 'none' }} aria-hidden={!active}>
                 {viewer === 'image' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження переглядача зображень…</div>}><ImageDocumentViewer document={document} /></Suspense>
                   : viewer === 'pdf' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження переглядача PDF…</div>}><PdfDocumentViewer document={document} printRequest={ui.printRequest} /></Suspense>
                     : viewer === 'html' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження редактора HTML…</div>}><HtmlDocumentViewer document={document} editable={capabilities.edit} theme={preferences.theme === 'system' ? 'auto' : preferences.theme === 'black' ? 'dark' : preferences.theme} onSave={save} onDirtyChange={dirty} onError={error} printRequest={ui.printRequest} downloadRequest={ui.downloadRequest} /></Suspense>

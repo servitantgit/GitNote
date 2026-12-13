@@ -40,6 +40,81 @@ export async function buildWorkingTreeCommitPlan(changes: WorkingTreeChange[], b
   }
   return { changes: operations, documents: committedDocuments };
 }
+export function buildDocumentCommitPlan(
+  documentId: string,
+  baseline: RemoteFileBaseline[],
+  documents: CommitDocument[],
+): WorkingTreeCommitPlan {
+  const changes = buildWorkingTree(baseline, documents.map(document => ({
+    id: document.id, path: document.path ?? '', kind: document.kind,
+    syncState: document.syncState, baseSha: document.baseSha,
+  })).filter(document => document.path)).filter(change => change.documentId === documentId);
+  if (!changes.length) return { changes: [], documents: [] };
+  return buildWorkingTreeCommitPlan(changes, baseline, documents);
+}
+
+export async function commitWorkspaceDocument(
+  client: GitHubClient,
+  repositoryId: string,
+  branch: string,
+  expectedHead: string,
+  documentId: string,
+  message: string,
+): Promise<{ commit: GitHubCommitResult; document: PlannedCommitDocument & { baseSha: string } } | null> {
+  if (!expectedHead) throw new Error('The imported Git branch head is unknown. Refresh the repository before saving.');
+  const [baseline, notes, binaries] = await Promise.all([
+    database.remoteFiles.where('repositoryId').equals(repositoryId).toArray(),
+    database.notes.where('repositoryId').equals(repositoryId).toArray(),
+    database.binaryDocuments.where('repositoryId').equals(repositoryId).toArray(),
+  ]);
+  const documents: CommitDocument[] = [
+    ...notes.map(note => ({ ...note, kind: 'note' as const })),
+    ...binaries.map(document => ({ ...document, kind: 'binary' as const })),
+  ];
+  const target = documents.find(document => document.id === documentId);
+  if (!target || !target.path) throw new Error('The document is no longer present in the local workspace.');
+  if (target.syncState === 'conflict') throw new Error(`Resolve the conflict for "${target.path}" before saving.`);
+  const plan = buildDocumentCommitPlan(documentId, baseline, documents);
+  if (!plan.changes.length || !plan.documents.length) return null;
+
+  const commit = await client.commitChanges(branch, message, plan.changes, expectedHead);
+  const shaByPath = new Map(commit.files.map(file => [file.path, file.sha]));
+  const snapshot = plan.documents[0];
+  const baseSha = shaByPath.get(snapshot.path);
+  if (!baseSha) throw new Error(`GitHub did not return the saved blob SHA for "${snapshot.path}".`);
+  const updatedBaseline: RemoteFileBaseline = {
+    id: `${repositoryId}:${snapshot.path}`, repositoryId, path: snapshot.path,
+    sha: baseSha, mode: snapshot.mode, documentId: snapshot.id, kind: snapshot.kind,
+  };
+  const deletedPaths = new Set(plan.changes.filter(change => change.action === 'delete').map(change => change.path));
+  await database.transaction('rw', database.remoteFiles, database.notes, database.binaryDocuments, async () => {
+    const currentBaseline = await database.remoteFiles.where('repositoryId').equals(repositoryId).toArray();
+    const removeIds = currentBaseline
+      .filter(file => deletedPaths.has(file.path) || (file.documentId === documentId && file.path !== snapshot.path))
+      .map(file => file.id);
+    if (removeIds.length) await database.remoteFiles.bulkDelete(removeIds);
+    await database.remoteFiles.put(updatedBaseline);
+    if (snapshot.kind === 'note') {
+      const record = await database.notes.get(documentId);
+      if (record) {
+        record.baseSha = baseSha;
+        record.baseMode = snapshot.mode;
+        record.syncState = record.updatedAt === snapshot.updatedAt && record.path === snapshot.path ? 'clean' : 'dirty';
+        await database.notes.put(record);
+      }
+    } else {
+      const record = await database.binaryDocuments.get(documentId);
+      if (record) {
+        record.baseSha = baseSha;
+        record.baseMode = snapshot.mode;
+        record.syncState = record.updatedAt === snapshot.updatedAt && record.path === snapshot.path ? 'clean' : 'dirty';
+        await database.binaryDocuments.put(record);
+      }
+    }
+  });
+  return { commit, document: { ...snapshot, baseSha } };
+}
+
 export async function commitWorkingTree(client: GitHubClient, repositoryId: string, branch: string, expectedHead: string, message: string): Promise<{ commit: GitHubCommitResult; changeCount: number; documents: Array<PlannedCommitDocument & { baseSha: string }> }> {
   if (!expectedHead) throw new Error('The imported Git branch head is unknown. Refresh the repository before committing.');
   const [baseline, notes, binaries] = await Promise.all([
