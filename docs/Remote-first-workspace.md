@@ -442,6 +442,8 @@ CI run `49064096554` on `ba06d8ef50907eb3b9cc6232fe065b15644354f7` passed Unit t
 
 | 2026-12-13 | GitNotes `3174f54f906b87168480d3059a7eed50b2669ccd` | Stage 1 and Stage 2: remote-only VFS and fetch-on-open | Initial connection loads metadata only; remote-only nodes materialize one blob on open and reuse the cache. CI run `49067786265` passed Unit tests, Chromium and Production build. |
 
+| 2026-12-13 | GitNotes `4a76556ef517175e83aefe6ff71d907419de3127` | Stage 2: per-file loading and large-file confirmation | Added per-file spinner/aria-busy, duplicate-open guard, latest-open sequence and confirmation before downloading files over 50 MiB. E2E covers cancel-without-blob, concurrent opens and preservation of an unmaterialized file through commit. CI run `49069196149` passed Unit tests, Chromium and Production build. |
+
 ### Implementation note: manifest-backed VFS and fetch-on-open
 
 - Initial repository connection now calls the metadata-only tree reader and persists the branch manifest; it no longer calls `getBlobBase64` for every path.
