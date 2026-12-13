@@ -229,13 +229,22 @@ export function App() {
       if (change.kind === 'added') statuses[change.path] = 'A';
       else if (change.kind === 'modified' || change.kind === 'renamed') statuses[change.path] = 'M';
     }
+    for (const note of notes) {
+      if (
+        note.repositoryId === activeRepositoryId
+        && note.path
+        && (note.syncState === 'dirty' || dirtyNoteIds.current.has(note.id) || dirtyTitleNoteIds.current.has(note.id))
+      ) {
+        statuses[note.path] = 'M';
+      }
+    }
     for (const document of Object.values(binaryDocumentRecords)) {
       if (document.repositoryId === activeRepositoryId && document.path && binaryUiState[document.id]?.dirty) {
         statuses[document.path] = 'M';
       }
     }
     return statuses;
-  }, [activeRepositoryId, binaryDocumentRecords, binaryUiState, workingTreeChanges]);
+  }, [activeRepositoryId, binaryDocumentRecords, binaryUiState, notes, workingTreeChanges]);
   activeNoteIdRef.current = activeNote?.id ?? null;
   notesRef.current = notes;
 

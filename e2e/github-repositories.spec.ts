@@ -284,6 +284,8 @@ test('shows MD-Editor-style modified markers only after a remote document is edi
   await expect(page.locator('.document-tab .tab-dirty-indicator')).toHaveCount(0);
 
   await page.locator('.cm-content').fill('# Edited locally');
+  // The filename marker must react to the editor's dirty state directly,
+  // not depend on the asynchronous Working Tree refresh.
   await expect(file.locator('.file-tree-change-status')).toHaveText('M');
   await expect(file.locator('.file-tree-name')).toHaveCSS('font-weight', '700');
   await expect(page.locator('.document-tab .tab-dirty-indicator')).toBeVisible();
