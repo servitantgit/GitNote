@@ -468,3 +468,9 @@ CI run `49064096554` on `ba06d8ef50907eb3b9cc6232fe065b15644354f7` passed Unit t
 
 - CI run `49075626908` on commit `7c308780b249543f64527a5dcfda046f09731fdf`: Production build passed; Unit tests failed in the new `remote-workspace-image-resolver.test.ts` because the Vitest DOM environment's Blob shim does not implement `arrayBuffer()`. The resolver had already validated the decoded byte length before constructing the Blob. This is a test-environment API mismatch, not evidence of a runtime resolver failure.
 - Correction: assert the generated Blob's MIME type and size in the unit test; Chromium additionally verifies the rendered image decodes to its expected 1px width. No production behavior is changed. The new commit must pass all three CI jobs on its exact SHA.
+
+
+### CI diagnostic: nested remote Markdown image fixture
+
+- CI run `49075746286` on commit `6dafcc7d7456dcb28c3462b6fd3178ee4e2af556`: Unit tests and Production build passed; Chromium reported 90 passed and 1 failed. The new image scenario correctly placed its Markdown source at `docs/README.md` so that `../assets/pixel.png` exercises parent-relative resolution, but the test searched for `README.md` before expanding the `docs` folder. The file-tree UI keeps folders collapsed by default, so the locator could not find the nested file; the scenario failed before opening Markdown or requesting either blob. This is a fixture-navigation defect, not evidence of an image-loader regression.
+- Correction: explicitly assert and expand the `docs` folder before locating/opening `README.md`. Keep the assertion that initial connection makes no blob requests, then verify the exact README and image blob requests and cached binary baseline. Do not loosen selectors or change application behavior. The correction commit must pass Unit tests, Chromium and Production build on its exact SHA.

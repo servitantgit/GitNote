@@ -109,3 +109,5 @@ All notable changes to GitNotes are documented here.
 - Kept the existing scroll echo tolerance and added Chromium regression coverage for fractional wheel movement in Live mode.
 - Consolidated the editor to exactly three modes: Source, Live and Preview; removed the former inline-formatting Live Preview mode.
 - Updated editor architecture and project documentation for Live mode and its shared scroll-coordinator integration.
+
+- Correct the remote-image Chromium fixture to expand the nested `docs` folder before opening `docs/README.md`; preserve the parent-relative image-path coverage.
