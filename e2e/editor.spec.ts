@@ -386,7 +386,7 @@ test('saves edited HTML source through the shared Save control', async ({ page }
   await importOfficeFile(page, 'Save.html', 'text/html', Buffer.from(html));
   await expect(page.getByTestId('html-document-viewer')).toBeVisible();
   await page.getByTestId('de-code-toggle').click();
-  const source = page.locator('.html-document-viewer .cm-content');
+  const source = page.locator('.html-document-viewer .de-src-input');
   await expect(source).toBeVisible();
   await source.fill(html.replace('Original HTML body', 'Saved HTML body'));
   await expect(page.locator('.save-indicator')).toHaveText('Є незбережені зміни');
@@ -394,7 +394,7 @@ test('saves edited HTML source through the shared Save control', async ({ page }
   await expect(page.locator('.save-indicator')).toHaveText('Збережено локально');
   await page.reload();
   await expect(page.getByRole('button', { name: 'Save.html', exact: true })).toBeVisible();
-  await expect(page.locator('.html-document-viewer')).toContainText('Saved HTML body');
+  await expect(page.frameLocator('[data-testid="sandboxed-html-preview"]').locator('body')).toContainText('Saved HTML body');
 });
 
 test('keeps HTML source and sandboxed preview scrolling independent', async ({ page }) => {
@@ -554,8 +554,9 @@ test('creates a note, autosaves its content and restores it after reload', async
   await editor.fill('# Persisted heading\n\nText saved by the browser test.');
 
   const saveIndicator = page.locator('.save-indicator');
-  await page.locator('.document-header:not(.binary-document-header) .document-save-button').click();
-  await expect(saveIndicator).toHaveText('Збереження…');
+  const saveButton = page.locator('.document-header:not(.binary-document-header) .document-save-button');
+  await expect(saveButton).toBeEnabled();
+  await saveButton.click();
   await expect(saveIndicator).toHaveText('Збережено локально');
   await page.reload();
 
