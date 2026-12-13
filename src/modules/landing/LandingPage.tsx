@@ -84,7 +84,7 @@ export function LandingPage({ githubAuthorized }: LandingPageProps) {
                 </div>
               </div>
             </div>
-            <div className="landing-preview-footer"><span><i /> Локально збережено</span><span>Source&nbsp;&nbsp; Live&nbsp;&nbsp; Preview</span></div>
+            <div className="landing-preview-footer"><span>Source&nbsp;&nbsp; Live&nbsp;&nbsp; Preview</span></div>
           </div>
           <div className="landing-preview-caption"><span>Ваш простір</span><span>Без зайвого шуму</span></div>
         </div>

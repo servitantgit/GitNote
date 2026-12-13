@@ -118,7 +118,8 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
     { path: 'README.md', content: '# Local edit retained', syncState: 'dirty' },
     { path: 'second.md', content: '# Local second retained', syncState: 'dirty' },
   ]);
-  await expect(page.getByText('Збережено локально', { exact: true })).toBeVisible();
+  await expect(page.locator('.save-indicator')).toHaveCount(0);
+  await expect(page.getByText('Збережено локально', { exact: true })).toHaveCount(0);
 
   head = 'head-2';
   treeSha = 'tree-2';

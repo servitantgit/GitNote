@@ -55,7 +55,9 @@ test('keeps Markdown images rendered during mobile page zoom in Live and Preview
       'Paragraph ' + (index + 1) + ': content below the image keeps the mobile preview scrollable while the viewport is zoomed.'),
   ].join('\n');
   await page.locator('.cm-content').fill(content);
-  await expect(page.locator('.save-indicator')).toHaveText('Збережено локально');
+  const saveButton = page.locator('.document-header:not(.binary-document-header) .document-save-button');
+  await expect.poll(() => saveButton.isDisabled()).toBe(true);
+  await expect(saveButton).toBeEnabled();
 
   const readPanState = () => page.evaluate(() => {
     const preview = document.querySelector<HTMLElement>('.markdown-preview');

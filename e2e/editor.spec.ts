@@ -172,10 +172,31 @@ async function importOfficeFile(page: import('@playwright/test').Page, name: str
   await chooser.setFiles({ name, mimeType, buffer });
 }
 
+async function waitForNoteSave(page: import('@playwright/test').Page) {
+  const expected = await page.evaluate(() => ({
+    title: document.querySelector<HTMLInputElement>('.document-title-input')?.value ?? '',
+    content: document.querySelector<HTMLElement>('.cm-content')?.innerText ?? '',
+  }));
+  await expect.poll(async () => page.evaluate(async value => {
+    const { database } = await import('/src/infrastructure/storage/database.ts');
+    const note = (await database.notes.toArray()).find(item => item.title === value.title);
+    return note ? { title: note.title, content: note.content } : null;
+  }, expected)).toEqual(expected);
+  await expect(page.locator('.save-indicator')).toHaveCount(0);
+  await expect(page.getByText('Збережено локально', { exact: true })).toHaveCount(0);
+}
+
+async function waitForSaveButtonCycle(page: import('@playwright/test').Page, selector: string) {
+  const button = page.locator(selector);
+  await expect(button).toBeDisabled();
+  await expect(button).toBeEnabled();
+  await expect(page.locator('.save-indicator')).toHaveCount(0);
+  await expect(page.getByText('Збережено локально', { exact: true })).toHaveCount(0);
+}
+
 async function saveOfficeFile(page: import('@playwright/test').Page) {
-  await expect(page.locator('.save-indicator')).toHaveText('Є незбережені зміни');
   await page.locator('.binary-document-header .document-save-button').click();
-  await expect(page.locator('.save-indicator')).toHaveText('Збережено локально');
+  await waitForSaveButtonCycle(page, '.binary-document-header .document-save-button');
 }
 
 async function readSpreadsheetCell(page: import('@playwright/test').Page, ref: string): Promise<string> {
@@ -389,9 +410,8 @@ test('saves edited HTML source through the shared Save control', async ({ page }
   const source = page.locator('.html-document-viewer .de-src-input');
   await expect(source).toBeVisible();
   await source.fill(html.replace('Original HTML body', 'Saved HTML body'));
-  await expect(page.locator('.save-indicator')).toHaveText('Є незбережені зміни');
   await page.locator('.binary-document-header .document-save-button').click();
-  await expect(page.locator('.save-indicator')).toHaveText('Збережено локально');
+  await waitForSaveButtonCycle(page, '.binary-document-header .document-save-button');
   await page.reload();
   await expect(page.getByRole('button', { name: 'Save.html', exact: true })).toBeVisible();
   await expect(page.frameLocator('[data-testid="sandboxed-html-preview"]').locator('body')).toContainText('Saved HTML body');
@@ -541,6 +561,8 @@ test('opens the workspace and initializes the local note', async ({ page }) => {
   await expect(page.getByText('GitNotes', { exact: true }).first()).toBeVisible();
   await expect(page.getByTestId('workspace-file-tree')).toBeVisible();
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+  await expect(page.locator('.save-indicator')).toHaveCount(0);
+  await expect(page.getByText('Збережено локально', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('tab', { name: 'Source' })).toHaveAttribute('aria-selected', 'true');
 });
 
@@ -553,12 +575,10 @@ test('creates a note, autosaves its content and restores it after reload', async
   const editor = page.locator('.cm-content');
   await editor.fill('# Persisted heading\n\nText saved by the browser test.');
 
-  const saveIndicator = page.locator('.save-indicator');
   const saveButton = page.locator('.document-header:not(.binary-document-header) .document-save-button');
-  await expect(saveIndicator).toHaveText('Є незбережені зміни');
   await expect(saveButton).toBeEnabled();
   await saveButton.click();
-  await expect(saveIndicator).toHaveText('Збережено локально');
+  await waitForSaveButtonCycle(page, '.document-header:not(.binary-document-header) .document-save-button');
   await page.reload();
 
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Browser test note');
@@ -1272,7 +1292,7 @@ test('searches all local Markdown notes, including notes whose tabs are closed',
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Без назви');
   await page.getByLabel('Назва нотатки').fill('Closed search note');
   await page.locator('.cm-content').fill('A unique phrase in a closed local note. Another unique phrase here.');
-  await expect(page.locator('.save-indicator')).toHaveText('Збережено локально');
+  await waitForNoteSave(page);
 
   await page.locator('.document-tab.active .tab-close').click();
   await page.getByRole('button', { name: 'Пошук у робочому просторі' }).click();
