@@ -164,7 +164,7 @@ export function CommitHistoryDialog({ owner, repository, branch, token, onClose,
                     onClick={() => void loadCommitDetail(commit)}>
                     <span className="commit-history-entry">
                       <strong>{commit.message.split('\n')[0]}</strong>
-                      <span>{commit.authorName}{commit.authoredAt ? ` · \${new Date(commit.authoredAt).toLocaleString('uk-UA')}` : ''} · <code>{commit.sha.slice(0, 7)}</code></span>
+                      <span>{commit.authorName}{commit.authoredAt ? ` · ${new Date(commit.authoredAt).toLocaleString('uk-UA')}` : ''} · <code>{commit.sha.slice(0, 7)}</code></span>
                     </span>
                     <span className="commit-history-open-label">Зміни ›</span>
                   </button>
@@ -199,11 +199,11 @@ export function CommitHistoryDialog({ owner, repository, branch, token, onClose,
                 {commitDetail.files.map(file => <article className="commit-history-file" key={file.filename}>
                   <div className="commit-history-file-header">
                     <strong>{file.status === 'added' ? 'A' : file.status === 'removed' ? 'D' : file.status === 'renamed' ? 'R' : 'M'}</strong>
-                    <span>{file.previousFilename ? `\${file.previousFilename} → \${file.filename}` : file.filename}</span>
+                    <span>{file.previousFilename ? `${file.previousFilename} → ${file.filename}` : file.filename}</span>
                     <small><span className="commit-history-added">+{file.additions}</span> / <span className="commit-history-removed">−{file.deletions}</span></small>
                   </div>
-                  {file.patch ? <div className="commit-history-patch" role="region" aria-label={`Diff файлу \${file.filename}`}>
-                    {numberPatchLines(file.patch).map((line, index) => <div key={index} className={`commit-history-diff-line \${line.kind}`}>
+                  {file.patch ? <div className="commit-history-patch" role="region" aria-label={`Diff файлу ${file.filename}`}>
+                    {numberPatchLines(file.patch).map((line, index) => <div key={index} className={`commit-history-diff-line ${line.kind}`}>
                       <span className="commit-history-line-number">{line.oldLine ?? ''}</span>
                       <span className="commit-history-line-number">{line.newLine ?? ''}</span>
                       <code>{line.text || ' '}</code>
