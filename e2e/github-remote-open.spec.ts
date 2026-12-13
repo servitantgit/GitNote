@@ -125,6 +125,7 @@ test('refreshes an open GitHub note from the branch and offers local or remote c
   await page.waitForTimeout(500);
   await expect(save).toBeEnabled();
   await save.click();
+  await page.getByRole('tab', { name: 'Git' }).click();
   await expect(page.getByTestId('working-tree-panel')).toContainText('Збережено на GitHub: saved-c');
   await expect(save).toBeDisabled();
   expect(writes.some(write => write.method === 'POST' && write.path.endsWith('/git/blobs'))).toBe(true);

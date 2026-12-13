@@ -219,6 +219,7 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
     db.close();
     return result;
   })).toEqual({ content: '# Local edit retained', syncState: 'dirty' });
+  await page.getByRole('tab', { name: 'Git' }).click();
   await expect(page.getByTestId('working-tree-panel')).toContainText('Змінено');
   await expect(page.getByTestId('working-tree-panel')).toContainText('README.md');
   await page.getByRole('button', { name: 'Попередній перегляд коміту' }).click();
@@ -255,6 +256,7 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
     { path: 'large.bin', type: 'blob', sha: 'large-blob', size: 60 * 1024 * 1024, mode: '100644' },
   ];
 
+  await page.getByRole('tab', { name: 'Файли' }).click();
   await repositorySelect.selectOption('local-workspace');
   await expect(page.getByRole('button', { name: localNote!.path.split('/').at(-1)!, exact: true })).toBeVisible();
   await repositorySelect.selectOption('github:owner/notes#main');
@@ -266,6 +268,7 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
   await page.getByLabel('Нова назва').fill('README-renamed.md');
   await page.getByRole('button', { name: 'Зберегти' }).click();
   await expect(page.getByRole('button', { name: 'README-renamed.md', exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'Git' }).click();
   await expect(page.getByTestId('working-tree-panel')).toContainText('Переміщено та змінено');
   await expect(page.getByTestId('working-tree-panel')).toContainText('README-renamed.md');
   await page.getByRole('button', { name: 'Попередній перегляд коміту' }).click();
@@ -298,6 +301,7 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
   expect(renamedState.notePaths).toContain('README-renamed.md');
   expect(renamedState.baselinePaths).toContain('README.md');
 
+  await page.getByRole('tab', { name: 'Файли' }).click();
   await page.getByRole('button', { name: 'Дії: README-renamed.md' }).click();
   await page.getByRole('menuitem', { name: 'Видалити' }).click();
   await page.getByRole('button', { name: 'Видалити', exact: true }).click();
@@ -325,6 +329,7 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
   });
   expect(deletedState.remoteNotePaths).toEqual(['AI corrected/SWAM/SKID Weryfikacja temperatur.md']);
   expect(deletedState.baselinePaths).toContain('README.md');
+  await page.getByRole('tab', { name: 'Git' }).click();
   await expect(page.getByTestId('working-tree-panel')).toContainText('Видалено');
   await expect(page.getByTestId('working-tree-panel')).toContainText('README.md');
   await page.getByRole('button', { name: 'Попередній перегляд коміту' }).click();

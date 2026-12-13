@@ -128,6 +128,7 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
     { path: 'clean.md', type: 'blob', sha: 'clean-v2', size: Buffer.byteLength(contents['clean-v2']), mode: '100644' },
     { path: 'remote-only.md', type: 'blob', sha: 'added-v1', size: Buffer.byteLength(contents['added-v1']), mode: '100644' },
   ];
+  await page.getByRole('tab', { name: 'Git' }).click();
   await page.getByRole('button', { name: 'Перевірити GitHub' }).click();
   const panel = page.getByTestId('remote-changes');
   await expect(panel).toContainText('README.md');
@@ -218,12 +219,12 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
     expect.objectContaining({ path: 'remote-only.md', sha: 'added-v1' }),
   ]));
   await expect(page.getByTestId('remote-changes')).toContainText('0');
-  await page.getByRole('button', { name: 'Історія', exact: true }).click();
-  const history = page.getByRole('dialog', { name: 'Історія комітів' });
+  await page.getByRole('tab', { name: 'Історія', exact: true }).click();
+  const history = page.getByRole('region', { name: 'Історія комітів' });
   await expect(history).toContainText('owner/notes · main');
   await expect(history).toContainText('Initial repository snapshot');
   await expect(history).toContainText('Test Author');
-  await history.getByRole('button', { name: 'Закрити історію комітів' }).click();
-  await expect(history).toBeHidden();
+  await page.getByRole('tab', { name: 'Файли', exact: true }).click();
+  await expect(history).toHaveCount(0);
   expect(remoteWrites).toEqual([]);
 });
