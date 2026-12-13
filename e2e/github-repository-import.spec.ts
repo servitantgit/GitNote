@@ -7,6 +7,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   const linkedMarkdownBytes = Buffer.from(linkedMarkdown, 'utf8');
   const binaryBytes = Buffer.from([0, 1, 2, 255]);
   let remoteHead = 'remote-head';
+  let remoteTree = 'remote-tree';
   let remoteFiles = [
     { path: 'README.md', type: 'blob', sha: 'readme-blob', size: markdownBytes.length, mode: '100644' },
     { path: 'assets/data.bin', type: 'blob', sha: 'binary-blob', size: binaryBytes.length, mode: '100644' },
@@ -38,8 +39,8 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
     } else if (url.pathname === '/repos/owner/notes/git/ref/heads/main') {
       await fulfillJson({ object: { sha: remoteHead } });
     } else if (url.pathname === `/repos/owner/notes/git/commits/${remoteHead}`) {
-      await fulfillJson({ tree: { sha: 'remote-tree' } });
-    } else if (url.pathname === '/repos/owner/notes/git/trees/remote-tree') {
+      await fulfillJson({ tree: { sha: remoteTree } });
+    } else if (url.pathname === `/repos/owner/notes/git/trees/${remoteTree}`) {
       await fulfillJson({ tree: remoteFiles });
     } else if (url.pathname === '/repos/owner/notes/git/blobs/readme-blob') {
       await fulfillJson({ encoding: 'base64', content: markdownBytes.toString('base64'), size: markdownBytes.length });
@@ -158,6 +159,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   await firstPreview.getByRole('button', { name: 'Закрити', exact: true }).click();
 
   remoteHead = 'remote-head-2';
+  remoteTree = 'remote-tree-2';
   remoteFiles = [
     { path: 'README.md', type: 'blob', sha: 'readme-blob-remote', size: markdownBytes.length + 8, mode: '100644' },
     { path: 'assets/data.bin', type: 'blob', sha: 'binary-blob', size: binaryBytes.length, mode: '100644' },
@@ -172,7 +174,8 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
   await expect(remoteChanges).toContainText('Додано на GitHub');
   await expect(remoteChanges).toContainText('remote-only.md');
   expect(gitWrites).toHaveLength(writesBeforeRemoteCheck);
-  remoteHead = 'remote-head';
+  remoteHead = 'remote-head-3';
+  remoteTree = 'remote-tree-3';
   remoteFiles = [
     { path: 'README.md', type: 'blob', sha: 'readme-blob', size: markdownBytes.length, mode: '100644' },
     { path: 'assets/data.bin', type: 'blob', sha: 'binary-blob', size: binaryBytes.length, mode: '100644' },
@@ -180,7 +183,26 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
 
   await repositorySelect.selectOption('local-workspace');
   await expect(page.getByRole('button', { name: localNote!.path.split('/').at(-1)!, exact: true })).toBeVisible();
+  const remoteOpenRequest = page.waitForRequest(request => request.url().endsWith('/git/ref/heads/main'));
   await repositorySelect.selectOption('github:owner/notes#main');
+  await remoteOpenRequest;
+  await page.waitForLoadState('networkidle');
+  await expect.poll(async () => page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('gitnote-local');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const exists = await new Promise<boolean>((resolve, reject) => {
+      const transaction = db.transaction('notes', 'readonly');
+      const request = transaction.objectStore('notes').getAll();
+      transaction.oncomplete = () => resolve(request.result.some((item: { repositoryId: string; path: string }) =>
+        item.repositoryId === 'github:owner/notes#main' && item.path === 'AI corrected/SWAM/SKID Weryfikacja temperatur.md'));
+      transaction.onerror = () => reject(transaction.error);
+    });
+    db.close();
+    return exists;
+  })).toBe(false);
   await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
   const readmeActions = page.getByRole('button', { name: 'Дії: README.md' });
   await expect(readmeActions).toBeEnabled();
@@ -246,7 +268,7 @@ test('downloads a GitHub repository into IndexedDB and switches the visible work
     db.close();
     return result;
   });
-  expect(deletedState.remoteNotePaths).toEqual(['AI corrected/SWAM/SKID Weryfikacja temperatur.md']);
+  expect(deletedState.remoteNotePaths).toEqual([]);
   expect(deletedState.baselinePaths).toContain('README.md');
   await expect(page.getByTestId('working-tree-panel')).toContainText('Видалено');
   await expect(page.getByTestId('working-tree-panel')).toContainText('README.md');
