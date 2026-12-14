@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { openRemoteWorkspaceFile, type RemoteFileOpenRequest } from '../services/open-remote-workspace-file';
 
 export interface RemoteFileOpenContext {
   sequence: number;
@@ -7,6 +8,7 @@ export interface RemoteFileOpenContext {
 }
 
 export interface RemoteOpenSession {
+  openRemoteFile(request: RemoteFileOpenRequest): Promise<void | null>;
   runFileOpen<T>(key: string, preventDuplicate: boolean, operation: (context: RemoteFileOpenContext) => Promise<T>): Promise<T | null>;
   isLatest(sequence: number): boolean;
   beginOperation(): number;
@@ -17,10 +19,7 @@ export interface RemoteOpenSession {
   loadingPaths: Set<string>;
 }
 
-/**
- * Owns the sequencing and per-file lifecycle for lazy remote opens.
- * The caller remains responsible for fetching, materializing and selecting documents.
- */
+/** Owns remote file loading, duplicate prevention, sequencing and per-file loading state. */
 export function useRemoteOpen(): RemoteOpenSession {
   const sequenceRef = useRef(0);
   const openingKeysRef = useRef(new Map<string, number>());
@@ -76,5 +75,16 @@ export function useRemoteOpen(): RemoteOpenSession {
     }
   }, [beginFileOpen, finishFileOpen, isLatest, setFileLoading]);
 
-  return { isLatest, beginOperation, invalidate, beginFileOpen, setFileLoading, finishFileOpen, runFileOpen, loadingPaths };
+  const openRemoteFile = useCallback((request: RemoteFileOpenRequest) => {
+    const key = `${request.node.repositoryId}\\u0000${request.node.path}`;
+    return runFileOpen(key, true, async context => {
+      try {
+        await openRemoteWorkspaceFile(request, context);
+      } catch (error) {
+        if (context.isLatest()) throw error;
+      }
+    });
+  }, [runFileOpen]);
+
+  return { openRemoteFile, isLatest, beginOperation, invalidate, beginFileOpen, setFileLoading, finishFileOpen, runFileOpen, loadingPaths };
 }
