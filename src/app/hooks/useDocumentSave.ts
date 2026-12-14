@@ -48,7 +48,7 @@ export function useDocumentSave() {
       void Promise.all(items.map(item => operation(item)))
         .then(() => {
           if (sequence.current !== currentSequence) return;
-          items.forEach(onSaved);
+          items.forEach(item => onSaved(item));
           setSaveState(hasPending() ? 'pending' : 'saved');
         })
         .catch(error => {
