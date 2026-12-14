@@ -46,6 +46,7 @@ import { commitWorkingTree, commitWorkspaceDocument } from '../infrastructure/gi
 import { announceGitNotesLogout, clearGitHubAccessToken, GITHUB_REPOSITORY_PICKER_PENDING_KEY, readGitHubAccessToken } from '../infrastructure/github/github-session';
 import { clearGitNotesBrowserData } from '../infrastructure/storage/logout-cleanup';
 import { useRemoteOpen } from './hooks/useRemoteOpen';
+import { openRemoteWorkspaceFile } from './services/open-remote-workspace-file';
 import { useWorkingTree } from './hooks/useWorkingTree';
 import { useWorkspaceSession } from './hooks/useWorkspaceSession';
 import { useDocumentSave } from './hooks/useDocumentSave';
@@ -76,17 +77,6 @@ async function ensureWorkspaceFolder(repositoryId: string, name: string): Promis
 
 function isPathWithin(path: string, parentPath: string): boolean {
   return path === parentPath || path.startsWith(parentPath + '/');
-}
-
-function formatFileSize(bytes: number): string {
-  const units = ['B', 'KiB', 'MiB', 'GiB'];
-  let value = Math.max(0, bytes);
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
 }
 
 function buildPathChanges(nodes: WorkspaceFileNode[], previousPath: string, nextPath: string): Map<string, string> {
@@ -1114,54 +1104,20 @@ export function App() {
         if (!repository || node.repositoryId === LOCAL_REPOSITORY_ID) {
           throw new Error(`Локальний файл "${node.path}" не має документа.`);
         }
-        const token = readGitHubAccessToken();
-        if (!token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
-        const branch = repository.selectedBranch ?? repository.defaultBranch;
-        const manifest = await remoteManifestStore.get(node.repositoryId, branch);
-        const remoteFile = manifest?.files.find(file => file.path === node.path);
-        if (!manifest || !remoteFile) {
-          throw new Error(`Файл "${node.path}" відсутній у збереженому manifest гілки "${branch}". Оновіть дерево GitHub.`);
-        }
-        if (remoteFile.size > 50 * 1024 * 1024) {
-          const details = remoteFile.size > 100 * 1024 * 1024
-            ? 'GitHub блокує додавання звичайних Git-файлів понад 100 MiB. Цей запис може бути історичним, тому завантаження може завершитися помилкою.'
-            : 'GitHub попереджає про файли понад 50 MiB. Завантаження може зайняти час і потребувати значного обсягу пам’яті браузера.';
-          const confirmed = await requestWorkspaceConfirmation({
-            title: 'Великий файл',
-            message: `Файл «${node.name}» має розмір ${formatFileSize(remoteFile.size)}.`,
-            details,
-            confirmLabel: 'Завантажити',
-            warning: true,
-          });
-          if (!confirmed) return;
-        }
-        if (!isLatest()) return;
-        setLoading(true);
-        const client = new GitHubClient(token, repository.owner, repository.name);
-        const downloaded = await downloadGitHubRepositoryFile(client, {
-          headSha: manifest.headSha,
-          files: [{ path: remoteFile.path, sha: remoteFile.sha, size: remoteFile.size, mode: remoteFile.mode }],
-        }, node.path);
-        if (!downloaded) throw new Error(`Не вдалося завантажити "${node.path}" за SHA з manifest.`);
-        const cachedNode = await cacheRemoteWorkspaceFile(node.repositoryId, downloaded, remoteFile);
-        documentId = cachedNode.documentId;
-        if (!documentId) throw new Error(`Файл "${node.path}" не отримав локальний document ID після завантаження.`);
-        let materializedNote: DocumentRecord | null = null;
-        if (downloaded.kind === 'note') {
-          const meta = (await documentSource.list()).find(item => item.id === documentId);
-          if (!meta) throw new Error(`Не знайдено метадані нотатки "${node.path}" після завантаження.`);
-          materializedNote = { ...meta, ...await documentSource.read(documentId) };
-          setNotes(current => current.some(item => item.id === materializedNote!.id)
-            ? current.map(item => item.id === materializedNote!.id ? materializedNote! : item)
-            : [...current, materializedNote!]);
-        }
-        if (managerRef.current?.getSnapshot().activeRepositoryId === node.repositoryId) {
-          await refreshFileNodes(node.repositoryId);
-        }
-        if (!isLatest()
-          || managerRef.current?.getSnapshot().activeRepositoryId !== node.repositoryId) return;
-        if (materializedNote) openNote(materializedNote);
-        else await openBinaryDocument(documentId);
+        await openRemoteWorkspaceFile({
+          node,
+          repository,
+          isLatest,
+          setLoading,
+          confirmLargeFile: requestWorkspaceConfirmation,
+          getActiveRepositoryId: () => managerRef.current?.getSnapshot().activeRepositoryId ?? null,
+          refreshFileNodes,
+          onNoteMaterialized: note => setNotes(current => current.some(item => item.id === note.id)
+            ? current.map(item => item.id === note.id ? note : item)
+            : [...current, note]),
+          openNote,
+          openBinaryDocument,
+        });
       } else {
         const note = notes.find(item => item.id === documentId);
         if (note) openNote(note);
