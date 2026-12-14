@@ -1493,6 +1493,7 @@ export function App() {
     const manager = managerRef.current;
     const token = readGitHubAccessToken();
     if (!manager || !token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
+    await flushPendingNoteSaves();
     const repository = selection.repository;
     const repositoryId = githubBranchWorkspaceId(repository.owner.login, repository.name, selection.branch);
     const existing = manager.getSnapshot().repositories.find(item => item.id === repositoryId);
