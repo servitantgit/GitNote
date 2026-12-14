@@ -71,6 +71,30 @@ describe('useDocumentSave', () => {
     vi.useRealTimers();
   });
 
+
+  it('flushes pending saves immediately and invalidates the debounce timer', async () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useDocumentSave());
+    const item = { id: 'note-flush' };
+    const operation = vi.fn(async () => undefined);
+    const onSaved = vi.fn(() => result.current.clearDirty(item.id));
+
+    act(() => {
+      result.current.markContentDirty(item.id);
+      result.current.scheduleAutosave([item], operation, onSaved, vi.fn());
+    });
+    await act(async () => {
+      await result.current.flushSave([item], operation, onSaved);
+    });
+
+    expect(operation).toHaveBeenCalledTimes(1);
+    expect(result.current.timer.current).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(result.current.saveState).toBe('saved');
+    expect(result.current.documentStatuses[item.id]).toBe('saved');
+    vi.useRealTimers();
+  });
+
   it('invalidates an in-flight save and clears its scheduled timer', () => {
     vi.useFakeTimers();
     const { result } = renderHook(() => useDocumentSave());
