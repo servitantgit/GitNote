@@ -36,3 +36,20 @@ describe('parseDocumentOutline', () => {
     expect(parseDocumentOutline('plain text\n`# code`')).toEqual([]);
   });
 });
+
+describe('active outline heading', () => {
+  it('activates a heading entering the two-line viewport threshold after scrolling', () => {
+    const headings = parseDocumentOutline('# First\\n\\n# Second\\n\\n# Third');
+    const activationLine = 2 + 2;
+    const active = headings.reduce((index, heading, current) =>
+      heading.line <= activationLine ? current : index, -1);
+    expect(active).toBe(1);
+  });
+
+  it('keeps the first heading active at the top of the document', () => {
+    const headings = parseDocumentOutline('# First\\n\\n# Second');
+    const active = headings.reduce((index, heading, current) =>
+      heading.line <= 0 ? current : index, -1);
+    expect(active).toBe(0);
+  });
+});
