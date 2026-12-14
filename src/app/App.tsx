@@ -179,6 +179,7 @@ export function App() {
     markContentDirty,
     markTitleDirty,
     clearDirty,
+    transitionDocument,
   } = documentSave;
   const [storageError, setStorageError] = useState<string | null>(null);
   const managerRef = useRef<WorkspaceManager | null>(null);
@@ -572,6 +573,7 @@ export function App() {
     const timer = window.setTimeout(() => {
       saveTimer.current = null;
       setSaveState('saving');
+      pendingNotes.forEach(note => transitionDocument(note.id, { type: 'save-start' }));
       void Promise.all(pendingNotes.map(async note => {
         if (dirtyNoteIds.current.has(note.id)) {
           await documentSource.write(note.id, note.content, note.baseSha);
@@ -593,6 +595,7 @@ export function App() {
         })
         .catch(error => {
           if (saveSequence.current === sequence) {
+            pendingNotes.forEach(note => transitionDocument(note.id, { type: 'save-failure' }));
             setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти нотатку.');
             setSaveState('error');
           }
@@ -693,6 +696,7 @@ export function App() {
     const pending = notes.filter(note => dirtyNoteIds.current.has(note.id) || dirtyTitleNoteIds.current.has(note.id));
     if (pending.length === 0) return;
     setSaveState('saving');
+    pending.forEach(note => transitionDocument(note.id, { type: 'save-start' }));
     await Promise.all(pending.map(async note => {
       if (dirtyNoteIds.current.has(note.id)) await documentSource.write(note.id, note.content, note.baseSha);
       if (dirtyTitleNoteIds.current.has(note.id)) await documentSource.rename(note.id, note.title);
