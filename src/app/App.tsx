@@ -172,8 +172,6 @@ export function App() {
   const {
     saveState,
     setSaveState,
-    sequence: saveSequence,
-    timer: saveTimer,
     dirtyNoteIds,
     dirtyTitleNoteIds,
     markContentDirty,
