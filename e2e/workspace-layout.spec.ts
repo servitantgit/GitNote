@@ -111,7 +111,17 @@ test('mobile workspace keeps navigation controls available without horizontal pa
       viewport,
       page: document.documentElement.scrollWidth,
       overflowingElements: Array.from(document.querySelectorAll<HTMLElement>('*'))
-        .map(element => ({ tag: element.tagName, className: String(element.className), right: element.getBoundingClientRect().right, width: element.getBoundingClientRect().width }))
+        .map(element => ({
+          tag: element.tagName,
+          className: String(element.className),
+          ariaLabel: element.getAttribute('aria-label'),
+          text: (element.textContent ?? '').trim().slice(0, 40),
+          parent: element.parentElement?.tagName + '.' + String(element.parentElement?.className),
+          grandparent: element.parentElement?.parentElement?.tagName + '.' + String(element.parentElement?.parentElement?.className),
+          left: element.getBoundingClientRect().left,
+          right: element.getBoundingClientRect().right,
+          width: element.getBoundingClientRect().width,
+        }))
         .filter(element => element.right > viewport + 0.5)
         .slice(0, 12),
     };
@@ -268,7 +278,17 @@ test('narrow mobile top bar stays compact and document tabs scroll independently
       viewportWidth,
       pageWidth: document.documentElement.scrollWidth,
       overflowingElements: Array.from(document.querySelectorAll<HTMLElement>('*'))
-        .map(element => ({ tag: element.tagName, className: String(element.className), right: element.getBoundingClientRect().right, width: element.getBoundingClientRect().width }))
+        .map(element => ({
+          tag: element.tagName,
+          className: String(element.className),
+          ariaLabel: element.getAttribute('aria-label'),
+          text: (element.textContent ?? '').trim().slice(0, 40),
+          parent: element.parentElement?.tagName + '.' + String(element.parentElement?.className),
+          grandparent: element.parentElement?.parentElement?.tagName + '.' + String(element.parentElement?.parentElement?.className),
+          left: element.getBoundingClientRect().left,
+          right: element.getBoundingClientRect().right,
+          width: element.getBoundingClientRect().width,
+        }))
         .filter(element => element.right > viewportWidth + 0.5)
         .slice(0, 12),
       topbarWidth: topbar.scrollWidth,
