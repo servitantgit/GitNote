@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
+import { create } from 'zustand';
+import type { SetStateAction } from 'react';
 import type { WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { WorkspaceTab, WorkspaceRepository } from '../../core/domain/workspace';
 
@@ -9,11 +11,26 @@ const LOCAL_REPOSITORY: WorkspaceRepository = {
   name: 'Локальний робочий простір',
   defaultBranch: 'main',
   selectedBranch: 'main',
-  isPrivate: undefined,
 };
 
-export function useWorkspaceSession(initial: WorkspaceSnapshot | null = null) {
-  const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(initial);
+interface WorkspaceSessionStore {
+  workspace: WorkspaceSnapshot | null;
+  setWorkspace: (next: SetStateAction<WorkspaceSnapshot | null>) => void;
+}
+
+const useWorkspaceSessionStore = create<WorkspaceSessionStore>(set => ({
+  workspace: null,
+  setWorkspace: next => set(state => ({
+    workspace: typeof next === 'function'
+      ? (next as (current: WorkspaceSnapshot | null) => WorkspaceSnapshot | null)(state.workspace)
+      : next,
+  })),
+}));
+
+/** Shared workspace session source of truth for repositories, tabs and active selection. */
+export function useWorkspaceSession() {
+  const workspace = useWorkspaceSessionStore(state => state.workspace);
+  const setWorkspace = useWorkspaceSessionStore(state => state.setWorkspace);
   const activeTab = useMemo<WorkspaceTab | null>(
     () => workspace?.tabs.find(tab => tab.id === workspace.activeTabId) ?? null,
     [workspace],
