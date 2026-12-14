@@ -1,14 +1,16 @@
-import type { DocumentRecord } from '../../core/domain/document-source';
+import type { DocumentMeta, DocumentRead, DocumentRecord } from '../../core/domain/document-source';
+import type { RemoteRepositoryManifest, RemoteManifestFile } from '../../core/domain/remote-manifest';
 import type { WorkspaceFileNode } from '../../core/domain/workspace-file-system';
 import type { WorkspaceRepository } from '../../core/domain/workspace';
 import { documentSource } from '../../infrastructure/storage/local-document-source';
 import { cacheRemoteWorkspaceFile } from '../../infrastructure/storage/local-workspace-file-system';
 import { remoteManifestStore } from '../../infrastructure/storage/remote-manifest-store';
 import { downloadGitHubRepositoryFile } from '../../infrastructure/github/github-repository-loader';
+import type { RemoteWorkspaceImportFile } from '../../infrastructure/storage/local-workspace-file-system';
 import { GitHubClient } from '../../infrastructure/github/github-client';
 import { readGitHubAccessToken } from '../../infrastructure/github/github-session';
 
-interface LargeFileConfirmation {
+export interface LargeFileConfirmation {
   title: string;
   message: string;
   details: string;
@@ -16,11 +18,9 @@ interface LargeFileConfirmation {
   warning: boolean;
 }
 
-interface RemoteFileOpenDependencies {
+export interface RemoteFileOpenRequest {
   node: WorkspaceFileNode;
   repository: WorkspaceRepository;
-  isLatest(): boolean;
-  setLoading(loading: boolean): void;
   confirmLargeFile(request: LargeFileConfirmation): Promise<boolean>;
   getActiveRepositoryId(): string | null;
   refreshFileNodes(repositoryId: string): Promise<unknown>;
@@ -28,6 +28,31 @@ interface RemoteFileOpenDependencies {
   openNote(note: DocumentRecord): void;
   openBinaryDocument(documentId: string): Promise<void>;
 }
+
+export interface RemoteFileOpenContext {
+  isLatest(): boolean;
+  setLoading(loading: boolean): void;
+}
+
+export interface RemoteFileOpenRuntime {
+  readAccessToken(): string | null;
+  getManifest(repositoryId: string, branch: string): Promise<RemoteRepositoryManifest | null>;
+  createClient(token: string, owner: string, repository: string): GitHubClient;
+  downloadFile(client: GitHubClient, snapshot: { headSha: string; files: Array<{ path: string; sha: string; size: number; mode: '100644' | '100755' }> }, path: string): Promise<RemoteWorkspaceImportFile | null>;
+  cacheFile(repositoryId: string, downloaded: RemoteWorkspaceImportFile, remoteFile: RemoteManifestFile): Promise<{ documentId?: string }>;
+  listNoteMetadata(): Promise<DocumentMeta[]>;
+  readNote(documentId: string): Promise<DocumentRead>;
+}
+
+export const defaultRemoteFileOpenRuntime: RemoteFileOpenRuntime = {
+  readAccessToken: readGitHubAccessToken,
+  getManifest: (repositoryId, branch) => remoteManifestStore.get(repositoryId, branch),
+  createClient: (token, owner, repository) => new GitHubClient(token, owner, repository),
+  downloadFile: downloadGitHubRepositoryFile,
+  cacheFile: cacheRemoteWorkspaceFile,
+  listNoteMetadata: () => documentSource.list(),
+  readNote: documentId => documentSource.read(documentId),
+};
 
 function formatFileSize(bytes: number): string {
   const units = ['B', 'KiB', 'MiB', 'GiB'];
@@ -40,27 +65,19 @@ function formatFileSize(bytes: number): string {
   return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
 }
 
-/**
- * Loads one remote workspace file on demand. The repository tree remains metadata-only;
- * only the selected blob is fetched, then validated and materialized into the local cache.
- */
-export async function openRemoteWorkspaceFile({
-  node,
-  repository,
-  isLatest,
-  setLoading,
-  confirmLargeFile,
-  getActiveRepositoryId,
-  refreshFileNodes,
-  onNoteMaterialized,
-  openNote,
-  openBinaryDocument,
-}: RemoteFileOpenDependencies): Promise<void> {
-  const token = readGitHubAccessToken();
+/** Loads and materializes one remote file. The repository tree remains metadata-only. */
+export async function openRemoteWorkspaceFile(
+  request: RemoteFileOpenRequest,
+  context: RemoteFileOpenContext,
+  runtime: RemoteFileOpenRuntime = defaultRemoteFileOpenRuntime,
+): Promise<void> {
+  const { node, repository, confirmLargeFile, getActiveRepositoryId, refreshFileNodes, onNoteMaterialized, openNote, openBinaryDocument } = request;
+  const { isLatest, setLoading } = context;
+  const token = runtime.readAccessToken();
   if (!token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
 
   const branch = repository.selectedBranch ?? repository.defaultBranch;
-  const manifest = await remoteManifestStore.get(node.repositoryId, branch);
+  const manifest = await runtime.getManifest(node.repositoryId, branch);
   const remoteFile = manifest?.files.find(file => file.path === node.path);
   if (!manifest || !remoteFile) {
     throw new Error(`Файл "${node.path}" відсутній у збереженому manifest гілки "${branch}". Оновіть дерево GitHub.`);
@@ -82,22 +99,22 @@ export async function openRemoteWorkspaceFile({
 
   if (!isLatest()) return;
   setLoading(true);
-  const client = new GitHubClient(token, repository.owner, repository.name);
-  const downloaded = await downloadGitHubRepositoryFile(client, {
+  const client = runtime.createClient(token, repository.owner, repository.name);
+  const downloaded = await runtime.downloadFile(client, {
     headSha: manifest.headSha,
     files: [{ path: remoteFile.path, sha: remoteFile.sha, size: remoteFile.size, mode: remoteFile.mode }],
   }, node.path);
   if (!downloaded) throw new Error(`Не вдалося завантажити "${node.path}" за SHA з manifest.`);
 
-  const cachedNode = await cacheRemoteWorkspaceFile(node.repositoryId, downloaded, remoteFile);
+  const cachedNode = await runtime.cacheFile(node.repositoryId, downloaded, remoteFile);
   const documentId = cachedNode.documentId;
   if (!documentId) throw new Error(`Файл "${node.path}" не отримав локальний document ID після завантаження.`);
 
   let materializedNote: DocumentRecord | null = null;
   if (downloaded.kind === 'note') {
-    const meta = (await documentSource.list()).find(item => item.id === documentId);
+    const meta = (await runtime.listNoteMetadata()).find(item => item.id === documentId);
     if (!meta) throw new Error(`Не знайдено метадані нотатки "${node.path}" після завантаження.`);
-    materializedNote = { ...meta, ...await documentSource.read(documentId) };
+    materializedNote = { ...meta, ...await runtime.readNote(documentId) };
     onNoteMaterialized(materializedNote);
   }
 
