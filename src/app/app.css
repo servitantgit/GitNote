@@ -500,7 +500,7 @@ html[data-theme="black"] .html-document-viewer .de-root {
   }
   .document-header:not(.binary-document-header) .breadcrumb {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     width: 100%;
     min-width: 0;
     margin: 0;
