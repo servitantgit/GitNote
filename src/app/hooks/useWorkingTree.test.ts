@@ -41,6 +41,7 @@ describe('useWorkingTree', () => {
       await result.current.runCommit(async () => 'commit-sha');
     });
     expect(result.current.committing).toBe(false);
+    expect(result.current.status).toBe('committed');
     expect(result.current.error).toBeNull();
 
     await act(async () => {
@@ -49,6 +50,7 @@ describe('useWorkingTree', () => {
       })).rejects.toThrow('Remote rejected commit');
     });
     expect(result.current.committing).toBe(false);
+    expect(result.current.status).toBe('error');
     expect(result.current.error).toBe('Remote rejected commit');
   });
 
