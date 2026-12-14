@@ -7,6 +7,8 @@ Deployment: https://gitnotes.pages.dev/
 
 **Master product roadmap:** [docs/ROADMAP.md](ROADMAP.md). Use it for product direction, chronological decisions, milestone ordering and unresolved user decisions. This document remains the implementation reference; `docs/Remote-first-workspace.md` remains the detailed technical migration plan.
 
+**GitHub synchronization research and execution plan:** [docs/GITHUB-SYNC-RESEARCH.md](GITHUB-SYNC-RESEARCH.md). For any GitHub Save/Commit, synchronization, conflict, concurrency, caching or request-count task, read and maintain this document before changing code. It records the MD-Editor comparison, verified findings, open hypotheses, ordered steps and working log.
+
 This document records the repository's current implementation and approved direction. Source code and tests on main remain authoritative if this document becomes stale.
 
 ## Product
