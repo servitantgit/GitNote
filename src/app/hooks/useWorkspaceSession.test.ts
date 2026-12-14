@@ -18,7 +18,8 @@ const snapshot: WorkspaceSnapshot = {
 
 describe('useWorkspaceSession', () => {
   it('derives the active repository, active tab and inactive tabs from one snapshot', () => {
-    const { result } = renderHook(() => useWorkspaceSession(snapshot));
+    const { result } = renderHook(() => useWorkspaceSession());
+    act(() => result.current.setWorkspace(snapshot));
     expect(result.current.activeRepository.id).toBe('repo-a');
     expect(result.current.activeTab?.id).toBe('a-note');
     expect([...result.current.inactiveTabIds]).toEqual(['b-note']);
@@ -38,7 +39,8 @@ describe('useWorkspaceSession', () => {
   });
 
   it('falls back to the local workspace when no remote session is loaded', () => {
-    const { result } = renderHook(() => useWorkspaceSession(null));
+    const { result } = renderHook(() => useWorkspaceSession());
+    act(() => result.current.setWorkspace(null));
     expect(result.current.activeRepository.id).toBe('local-workspace');
     expect(result.current.activeTab).toBeNull();
     expect(result.current.inactiveTabIds.size).toBe(0);
