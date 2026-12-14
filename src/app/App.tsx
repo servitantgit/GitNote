@@ -958,10 +958,9 @@ export function App() {
       setStorageError('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
       return;
     }
-    setWorkingTreeCommitting(true);
     setStorageError(null);
-    setWorkingTreeError(null);
     try {
+      await workingTree.runCommit(async () => {
       if (documentType === 'note') await flushPendingNoteSaves();
       const path = documentType === 'note'
         ? notesRef.current.find(note => note.id === documentId)?.path ?? documentId
@@ -999,12 +998,10 @@ export function App() {
       setRemoteCheckError(null);
       setWorkingTreeNotice(`Збережено на GitHub: ${result.commit.sha.slice(0, 7)}`);
       setWorkingTreeError(null);
+      });
     } catch (error) {
       setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти файл на GitHub.');
-    } finally {
-      setWorkingTreeCommitting(false);
-    }
-  }, [binaryDocumentRecords, flushPendingNoteSaves, persistWorkspace, workingTreeCommitting]);
+  }, [binaryDocumentRecords, flushPendingNoteSaves, persistWorkspace, workingTreeCommitting, workingTree.runCommit]);
 
   const requestBinarySave = useCallback((documentId: string, publishToGitHub: boolean) => {
     const document = binaryDocumentRecords[documentId];
@@ -1624,10 +1621,8 @@ export function App() {
       setWorkingTreeError('Спочатку збережіть відкриті Office або HTML-документи.');
       return;
     }
-    setWorkingTreeCommitting(true);
-    setWorkingTreeError(null);
-    setWorkingTreeNotice(null);
     try {
+      await workingTree.runCommit(async () => {
       await flushPendingNoteSaves();
       const token = readGitHubAccessToken();
       if (!token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
@@ -1658,6 +1653,7 @@ export function App() {
       setWorkingTreeNotice(`Коміт створено: ${result.commit.sha.slice(0, 7)}`);
       setWorkingTreeError(null);
       setStorageError(null);
+      });
     } catch (error) {
       if (error instanceof GitHubConflictError) {
         setWorkingTreeError('Гілка GitHub змінилася під час створення коміту. Локальні зміни збережені. Завантажую огляд віддалених змін.');
@@ -1668,9 +1664,6 @@ export function App() {
       } else {
         setWorkingTreeError(error instanceof Error ? error.message : 'Не вдалося створити коміт.');
       }
-    } finally {
-      setWorkingTreeCommitting(false);
-    }
   };
 
   const checkRemoteRepository = async () => {
