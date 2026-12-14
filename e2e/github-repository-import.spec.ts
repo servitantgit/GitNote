@@ -265,7 +265,6 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
   ];
 
   await page.getByRole('tab', { name: 'Файли' }).click();
-  const repositoryPicker = page.getByRole('button', { name: 'Активний репозиторій' });
   await repositoryPicker.click();
   await page.getByRole('button', { name: 'Відкрити локальний робочий простір' }).click();
   await expect(repositoryPicker).toContainText('Локальний робочий простір');
