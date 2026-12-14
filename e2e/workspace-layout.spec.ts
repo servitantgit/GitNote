@@ -336,15 +336,17 @@ test('mobile note header keeps the editable filename inline with its breadcrumb 
 
   const header = page.locator('.document-header').filter({ has: title });
   const layout = await header.evaluate(element => {
-    const root = element.querySelector('.breadcrumb-root')!;
+    const breadcrumb = element.querySelector('.breadcrumb')!;
     const titleInput = element.querySelector('.document-title-input')!;
     const actions = element.querySelector('.document-actions')!;
-    const rootRect = root.getBoundingClientRect();
+    const breadcrumbRect = breadcrumb.getBoundingClientRect();
     const titleRect = titleInput.getBoundingClientRect();
     const actionsRect = actions.getBoundingClientRect();
     const headerRect = element.getBoundingClientRect();
     return {
-      rootTop: rootRect.top,
+      hasSyntheticRoot: Boolean(element.querySelector('.breadcrumb-root')),
+      folderCount: element.querySelectorAll('.breadcrumb-folder').length,
+      breadcrumbTop: breadcrumbRect.top,
       titleTop: titleRect.top,
       titleWidth: titleRect.width,
       actionsTop: actionsRect.top,
@@ -354,7 +356,7 @@ test('mobile note header keeps the editable filename inline with its breadcrumb 
     };
   });
 
-  expect(Math.abs(layout.rootTop - layout.titleTop)).toBeLessThanOrEqual(2);
+  expect(layout.hasSyntheticRoot).toBe(false);\n  expect(layout.folderCount).toBe(0);\n  expect(Math.abs(layout.breadcrumbTop - layout.titleTop)).toBeLessThanOrEqual(2);
   expect(layout.titleWidth).toBeGreaterThan(80);
   expect(layout.actionsTop).toBeGreaterThanOrEqual(layout.titleBottom);
   expect(layout.actionsRight).toBeLessThanOrEqual(layout.headerRight + 1);
