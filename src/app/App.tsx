@@ -1854,7 +1854,7 @@ export function App() {
         </select></label>
         <div className="top-actions">
           {readGitHubAccessToken() && <button className="icon-button" aria-label={logoutInProgress ? 'Вихід…' : 'Вийти з акаунта'} title="Вийти з акаунта й очистити локальні дані" onClick={() => void logout()} disabled={logoutInProgress || saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteFileLoadingPaths.size > 0 || githubConnectionOpen || Object.values(binaryUiState).some(state => state.saveState === 'saving')}><LogOut size={18} /></button>}
-          <button className="icon-button" aria-label="Репозиторії GitHub" title="Підключити репозиторій GitHub" onClick={() => setGithubConnectionOpen(true)} disabled={saveState === 'loading'}><Github size={18} /></button>
+          <button className="icon-button" aria-label="Репозиторії GitHub" title="Обрати репозиторій GitHub" onClick={() => setGithubConnectionOpen(true)} disabled={saveState === 'loading'}><Github size={18} /></button>
           <button className="icon-button" aria-label="Пошук у робочому просторі" title="Пошук по всіх локальних нотатках і документах" onClick={() => setSearchOpen(true)} disabled={saveState === 'loading'}><Search size={18} /></button>
           <button className="icon-button" aria-label="Довідка" title="Довідка" onClick={() => setHelpOpen(true)}><CircleHelp size={18} /></button>
           <button className="icon-button" aria-label="Налаштування" title="Налаштування" onClick={() => setSettingsOpen(true)}><Settings size={18} /></button>
