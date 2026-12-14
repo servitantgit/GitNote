@@ -6,13 +6,13 @@ export interface WorkingTreeState {
   changes: WorkingTreeChange[];
   setChanges: Dispatch<SetStateAction<WorkingTreeChange[]>>;
   loading: boolean;
-  setLoading: React.Dispatch<React.SetStateAction<boolean>>;
+  setLoading: Dispatch<SetStateAction<boolean>>;
   error: string | null;
-  setError: React.Dispatch<React.SetStateAction<string | null>>;
+  setError: Dispatch<SetStateAction<string | null>>;
   committing: boolean;
-  setCommitting: React.Dispatch<React.SetStateAction<boolean>>;
+  setCommitting: Dispatch<SetStateAction<boolean>>;
   notice: string | null;
-  setNotice: React.Dispatch<React.SetStateAction<string | null>>;
+  setNotice: Dispatch<SetStateAction<string | null>>;
 }
 
 /** Owns the Working Tree panel state; Git operations stay in the application service layer. */
