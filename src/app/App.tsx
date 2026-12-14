@@ -1157,14 +1157,14 @@ export function App() {
     const branch = activeTab?.repositoryId === repositoryId
       ? activeTab.branch
       : repository.selectedBranch ?? repository.defaultBranch;
+    const diagnostic = {
+      remoteTree: 'not requested',
+      remoteFile: 'not checked',
+      blobDownload: 'not started',
+      localCache: 'not updated',
+      documentOpen: 'not started',
+    };
     void (async () => {
-      const diagnostic = {
-        remoteTree: 'not requested',
-        remoteFile: 'not checked',
-        blobDownload: 'not started',
-        localCache: 'not updated',
-        documentOpen: 'not started',
-      };
       const client = new GitHubClient(token, repository.owner, repository.name);
       diagnostic.remoteTree = 'requesting';
       const snapshot = await client.getRepositorySnapshot(branch);
