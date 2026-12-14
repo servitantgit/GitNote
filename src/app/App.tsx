@@ -1215,7 +1215,7 @@ export function App() {
       if (logoutInProgressRef.current) return;
       const errorMessage = error instanceof Error ? error.message : String(error);
       const apiDetails = error instanceof GitHubApiError
-        ? `\\nhttpStatus: ${error.status}\\napiEndpoint: ${error.endpoint}`
+        ? `\nhttpStatus: ${error.status}\napiEndpoint: ${error.endpoint}`
         : '';
       const details = [
         'GitNotes internal-link diagnostic',
@@ -1232,7 +1232,7 @@ export function App() {
         `localCache: ${diagnostic.localCache}`,
         `documentOpen: ${diagnostic.documentOpen}`,
         `error: ${errorMessage}${apiDetails}`,
-      ].join('\\n');
+      ].join('\n');
       setStorageError(details);
     });
     return true;
