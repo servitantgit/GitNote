@@ -195,10 +195,13 @@ test('keeps each connected branch in an independent local workspace', async ({ p
   await expect(activeRepository).toContainText('notes');
   await expect(page.getByRole('button', { name: 'develop.md', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'develop.md', exact: true }).click();
-  const activeRepositoryTabBackground = await page.locator('.document-tab.active').evaluate(element => getComputedStyle(element).backgroundColor);
 
   await page.getByRole('button', { name: 'Активний репозиторій' }).click();
   await page.getByRole('button', { name: 'Відкрити локальний робочий простір' }).click();
+
+  const activeRepositoryTab = page.locator('.document-tab.active');
+  await expect(activeRepositoryTab).toHaveCount(1);
+  const activeRepositoryTabBackground = await activeRepositoryTab.evaluate(element => getComputedStyle(element).backgroundColor);
 
   const inactiveMainTab = page.locator('.document-tab.inactive').filter({
     has: page.getByRole('tab', { name: /^main(?: Є незбережені зміни)?$/ }),
