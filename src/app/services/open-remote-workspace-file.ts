@@ -21,6 +21,7 @@ export interface LargeFileConfirmation {
 export interface RemoteFileOpenRequest {
   node: WorkspaceFileNode;
   repository: WorkspaceRepository;
+  requireActiveRepository?: boolean;
   confirmLargeFile(request: LargeFileConfirmation): Promise<boolean>;
   getActiveRepositoryId(): string | null;
   refreshFileNodes(repositoryId: string): Promise<unknown>;
@@ -71,7 +72,7 @@ export async function openRemoteWorkspaceFile(
   context: RemoteFileOpenContext,
   runtime: RemoteFileOpenRuntime = defaultRemoteFileOpenRuntime,
 ): Promise<void> {
-  const { node, repository, confirmLargeFile, getActiveRepositoryId, refreshFileNodes, onNoteMaterialized, openNote, openBinaryDocument } = request;
+  const { node, repository, requireActiveRepository = true, confirmLargeFile, getActiveRepositoryId, refreshFileNodes, onNoteMaterialized, openNote, openBinaryDocument } = request;
   const { isLatest, setLoading } = context;
   const token = runtime.readAccessToken();
   if (!token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
@@ -105,6 +106,7 @@ export async function openRemoteWorkspaceFile(
     files: [{ path: remoteFile.path, sha: remoteFile.sha, size: remoteFile.size, mode: remoteFile.mode }],
   }, node.path);
   if (!downloaded) throw new Error(`Не вдалося завантажити "${node.path}" за SHA з manifest.`);
+  if (!isLatest()) return;
 
   const cachedNode = await runtime.cacheFile(node.repositoryId, downloaded, remoteFile);
   const documentId = cachedNode.documentId;
@@ -121,7 +123,7 @@ export async function openRemoteWorkspaceFile(
   if (getActiveRepositoryId() === node.repositoryId) {
     await refreshFileNodes(node.repositoryId);
   }
-  if (!isLatest() || getActiveRepositoryId() !== node.repositoryId) return;
+  if (!isLatest() || (requireActiveRepository && getActiveRepositoryId() !== node.repositoryId)) return;
 
   if (materializedNote) openNote(materializedNote);
   else await openBinaryDocument(documentId);
