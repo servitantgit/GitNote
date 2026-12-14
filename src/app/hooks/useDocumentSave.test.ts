@@ -16,10 +16,14 @@ describe('useDocumentSave', () => {
     expect([...result.current.dirtyNoteIds.current]).toEqual(['note-a']);
     expect([...result.current.dirtyTitleNoteIds.current]).toEqual(['note-b', 'note-a']);
     expect(result.current.hasPending()).toBe(true);
+    expect(result.current.documentStatuses['note-a']).toBe('dirty');
+    expect(result.current.documentStatuses['note-b']).toBe('dirty');
 
     act(() => result.current.clearDirty('note-a'));
     expect([...result.current.dirtyNoteIds.current]).toEqual([]);
     expect([...result.current.dirtyTitleNoteIds.current]).toEqual(['note-b']);
+    expect(result.current.documentStatuses['note-a']).toBe('saved');
+    expect(result.current.documentStatuses['note-b']).toBe('dirty');
     expect(result.current.hasPending()).toBe(true);
   });
 
