@@ -112,4 +112,30 @@ describe('useDocumentSave', () => {
     expect(timer).not.toBeNull();
     vi.useRealTimers();
   });
+
+  it('ignores an autosave completion after the pending save was invalidated', async () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useDocumentSave());
+    const item = { id: 'note-invalidated' };
+    let resolveOperation!: () => void;
+    const operation = vi.fn(() => new Promise<void>(resolve => { resolveOperation = resolve; }));
+    const onSaved = vi.fn();
+    const onError = vi.fn();
+
+    act(() => {
+      result.current.markContentDirty(item.id);
+      result.current.scheduleAutosave([item], operation, onSaved, onError);
+    });
+    await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+    expect(operation).toHaveBeenCalledTimes(1);
+
+    act(() => { result.current.invalidatePendingSave(); });
+    await act(async () => { resolveOperation(); });
+
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+    expect(result.current.documentStatuses[item.id]).toBe('saving');
+    expect(result.current.hasPending()).toBe(true);
+    vi.useRealTimers();
+  });
 });
