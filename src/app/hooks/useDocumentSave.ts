@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { transitionDocumentStatus, type DocumentWorkflowEvent, type DocumentWorkflowStatus } from '../../core/domain/workflow-status';
 
 export type DocumentSaveState = 'loading' | 'saved' | 'pending' | 'saving' | 'error';
 
@@ -8,12 +9,26 @@ export function useDocumentSave() {
   const timer = useRef<number | null>(null);
   const dirtyNoteIds = useRef(new Set<string>());
   const dirtyTitleNoteIds = useRef(new Set<string>());
+  const [documentStatuses, setDocumentStatuses] = useState<Record<string, DocumentWorkflowStatus>>({});
 
-  const markContentDirty = (id: string) => dirtyNoteIds.current.add(id);
-  const markTitleDirty = (id: string) => dirtyTitleNoteIds.current.add(id);
+  const transitionDocument = (id: string, event: DocumentWorkflowEvent) => {
+    setDocumentStatuses(current => ({
+      ...current,
+      [id]: transitionDocumentStatus(current[id] ?? 'clean', event),
+    }));
+  };
+  const markContentDirty = (id: string) => {
+    dirtyNoteIds.current.add(id);
+    transitionDocument(id, { type: 'edit' });
+  };
+  const markTitleDirty = (id: string) => {
+    dirtyTitleNoteIds.current.add(id);
+    transitionDocument(id, { type: 'edit' });
+  };
   const clearDirty = (id: string) => {
     dirtyNoteIds.current.delete(id);
     dirtyTitleNoteIds.current.delete(id);
+    transitionDocument(id, { type: 'save-success' });
   };
   const hasPending = () => dirtyNoteIds.current.size > 0 || dirtyTitleNoteIds.current.size > 0;
 
@@ -27,6 +42,8 @@ export function useDocumentSave() {
   return {
     saveState,
     setSaveState,
+    documentStatuses,
+    transitionDocument,
     sequence,
     timer,
     dirtyNoteIds,
