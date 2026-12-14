@@ -50,7 +50,7 @@ describe('useRemoteOpen', () => {
   });
 
   it('prevents duplicate remote fetches for the same repository path', async () => {
-    const { result } = renderHook(() => useRemoteOpen());
+    const { result } = renderHook(() => useRemoteOpen(openRemoteMock));
     const file = request('Notes/a.md');
     let release: (() => void) | undefined;
     openRemoteMock.mockImplementation(async () => new Promise<void>(resolve => { release = resolve; }));
@@ -67,7 +67,7 @@ describe('useRemoteOpen', () => {
   });
 
   it('ignores a stale remote-open failure after a newer navigation starts', async () => {
-    const { result } = renderHook(() => useRemoteOpen());
+    const { result } = renderHook(() => useRemoteOpen(openRemoteMock));
     const file = request('Notes/a.md');
     let reject: ((error: Error) => void) | undefined;
     openRemoteMock.mockImplementation(async () => new Promise<void>((_resolve, rejectPromise) => { reject = rejectPromise; }));
@@ -84,7 +84,7 @@ describe('useRemoteOpen', () => {
   });
 
   it('invalidates an in-flight remote open when the session is invalidated', async () => {
-    const { result } = renderHook(() => useRemoteOpen());
+    const { result } = renderHook(() => useRemoteOpen(openRemoteMock));
     const file = request('Notes/a.md');
     let release: (() => void) | undefined;
     openRemoteMock.mockImplementation(async () => new Promise<void>(resolve => { release = resolve; }));
