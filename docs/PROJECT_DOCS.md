@@ -449,3 +449,8 @@ The Chromium mobile image regression test verifies that Markdown images remain p
 - Updated the mobile layout regression to verify that the breadcrumb root and editable filename share a row, with actions below. Verify Unit tests, Chromium browser tests, and Production build on the exact latest `main` SHA before considering the change complete.
 
 - CI run 445 on the first implementation commit passed Unit tests but the Production build caught an obsolete `activeTabRepository` lookup left unused after the breadcrumb stopped displaying repository metadata. Removed that dead declaration without changing behavior; verify the complete three-job workflow on the correction SHA.
+
+## Note header and action controls
+- The note filename remains directly editable in the breadcrumb path, after the parent-folder segments. Do not render a second, separate title/rename row; this keeps the document header compact and gives the editor more horizontal space.
+- The breadcrumb uses the repository-relative parent path, while the filename input edits only the document title. The leading `Notes` directory is represented by the localized `Нотатки` root label.
+- All direct note-header action buttons use the same bordered control surface, dimensions, radius, hover/focus treatment and disabled state. Icon-only actions keep a square footprint; labeled actions retain their text. Do not style Save and attachments as a separate visual family.
