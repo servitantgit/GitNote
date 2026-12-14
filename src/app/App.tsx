@@ -20,7 +20,7 @@ import { applyRemoteWorkspaceRefresh, workspaceFileSystem } from '../infrastruct
 import { resolveRemoteWorkspaceConflict } from '../infrastructure/storage/remote-workspace-conflicts';
 import { resolveLocalWorkspaceImage } from '../infrastructure/storage/local-workspace-image-resolver';
 import { downloadRemoteWorkspaceImage } from '../infrastructure/github/remote-workspace-image-resolver';
-import { parentWorkspacePath, resolveWorkspaceLinkPath, validateWorkspaceName, workspacePathName, type WorkspaceFileNode } from '../core/domain/workspace-file-system';
+import { isWorkspaceSystemFile, parentWorkspacePath, resolveWorkspaceLinkPath, validateWorkspaceName, workspacePathName, type WorkspaceFileNode } from '../core/domain/workspace-file-system';
 import { WorkspaceFileTree } from '../modules/workspace/WorkspaceFileTree';
 import { WorkingTreePanel } from '../modules/workspace/WorkingTreePanel';
 import { CommitHistoryDialog } from '../modules/workspace/CommitHistoryDialog';
@@ -222,7 +222,7 @@ export function App() {
   const activeBacklinks = useMemo(() => activeNote ? findBacklinks(notes, activeNote) : [], [activeNote, notes]);
   const workspaceLinkSuggestions = useMemo(() => {
     const noteTitles = new Map(notes.map(note => [note.id, note.title.trim()]));
-    return fileNodes.filter(node => node.kind === 'file').map(node => ({
+    return fileNodes.filter(node => node.kind === 'file' && !isWorkspaceSystemFile(node.name)).map(node => ({
       path: node.path,
       title: (node.documentId && noteTitles.get(node.documentId)) || node.name,
     }));
