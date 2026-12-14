@@ -57,7 +57,7 @@ describe('useRemoteOpen', () => {
 
     let first: Promise<void | null> | undefined;
     act(() => { first = result.current.openRemoteFile(file); });
-    await waitFor(() => expect(release).toBeDefined());
+    expect(release).toBeDefined();
     let duplicate: void | null | undefined;
     await act(async () => { duplicate = await result.current.openRemoteFile(file); });
 
@@ -91,7 +91,7 @@ describe('useRemoteOpen', () => {
 
     let operation: Promise<void | null> | undefined;
     act(() => { operation = result.current.openRemoteFile(file); });
-    await waitFor(() => expect(release).toBeDefined());
+    expect(release).toBeDefined();
     act(() => { result.current.invalidate(); });
     await act(async () => { release?.(); await operation; });
 
