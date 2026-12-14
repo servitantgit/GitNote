@@ -32,3 +32,21 @@ export function parseDocumentOutline(content: string): OutlineHeading[] {
 
   return headings;
 }
+
+/**
+ * Return the last heading within the active viewport threshold.
+ * CodeMirror can leave a small top inset when scrolling a line into view;
+ * two source lines keep a just-navigated heading marked as current.
+ */
+export function findActiveOutlineIndex(
+  headings: OutlineHeading[],
+  currentLine: number,
+): number {
+  const activationLine = currentLine > 0 ? currentLine + 2 : currentLine;
+  let activeIndex = -1;
+  for (let index = 0; index < headings.length; index += 1) {
+    if (headings[index].line <= activationLine) activeIndex = index;
+    else break;
+  }
+  return activeIndex;
+}
