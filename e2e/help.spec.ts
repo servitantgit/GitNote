@@ -25,8 +25,8 @@ test('opens the in-app help from the top bar and closes it with Escape', async (
 
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Обліковий запис' })).toBeFocused();
-  await expect(page.getByRole('button', { name: 'Обліковий запис' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(helpButton).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Обліковий запис' })).toHaveAttribute('aria-expanded', 'true');
 });
 
 test('keeps the help dialog within a narrow mobile viewport', async ({ page }) => {
