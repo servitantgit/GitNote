@@ -36,6 +36,20 @@ describe('useRemoteOpen', () => {
     expect(result.current.isLatest(second)).toBe(false);
   });
 
+  it('starts a new operation and invalidates the previous sequence', () => {
+    const { result } = renderHook(() => useRemoteOpen());
+    let first = 0;
+    let second = 0;
+    act(() => {
+      first = result.current.beginOperation();
+      second = result.current.beginOperation();
+    });
+    expect(result.current.isLatest(first)).toBe(false);
+    expect(result.current.isLatest(second)).toBe(true);
+    act(() => result.current.invalidate());
+    expect(result.current.isLatest(second)).toBe(false);
+  });
+
   it('tracks loading paths independently and always clears a finished file', () => {
     const { result } = renderHook(() => useRemoteOpen());
     let first = 0;
