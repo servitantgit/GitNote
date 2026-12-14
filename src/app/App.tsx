@@ -179,7 +179,6 @@ export function App() {
     markContentDirty,
     markTitleDirty,
     clearDirty,
-    transitionDocument,
     scheduleAutosave,
     flushSave,
   } = documentSave;
