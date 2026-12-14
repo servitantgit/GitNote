@@ -214,6 +214,7 @@ export function App() {
       if (!accountMenuRef.current?.contains(event.target as Node)) setAccountMenuOpen(false);
     };
     const closeOnEscape = (event: KeyboardEvent) => {
+      if (settingsOpen || helpOpen) return;
       if (event.key === 'Escape') setAccountMenuOpen(false);
     };
     document.addEventListener('pointerdown', closeOnOutsideClick);
