@@ -1979,7 +1979,6 @@ export function App() {
           {sidebarView === 'files' && <>
             <div className="sidebar-heading workspace-tree-heading">
               <div className="workspace-tree-heading-main">
-                <span>ФАЙЛИ</span>
                 {isRemoteRepository && <WorkspaceBranchPicker owner={activeRepository.owner} repository={activeRepository.name} currentBranch={activeRepository.selectedBranch ?? activeRepository.defaultBranch} onSelectBranch={async branch => {
                   const token = readGitHubAccessToken();
                   if (!token) throw new Error('Авторизація GitHub відсутня.');
