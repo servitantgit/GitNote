@@ -297,7 +297,7 @@ test('narrow mobile top bar stays compact and document tabs scroll independently
 });
 
 
-test('mobile note header gives the title a full-width row above document actions', async ({ page }, testInfo) => {
+test('mobile note header keeps the editable filename inline with its breadcrumb path', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 780 });
   await page.goto('/app');
   const title = page.getByLabel('Назва нотатки');
@@ -305,13 +305,16 @@ test('mobile note header gives the title a full-width row above document actions
 
   const header = page.locator('.document-header').filter({ has: title });
   const layout = await header.evaluate(element => {
+    const root = element.querySelector('.breadcrumb-root')!;
     const titleInput = element.querySelector('.document-title-input')!;
     const actions = element.querySelector('.document-actions')!;
-    const headerRect = element.getBoundingClientRect();
+    const rootRect = root.getBoundingClientRect();
     const titleRect = titleInput.getBoundingClientRect();
     const actionsRect = actions.getBoundingClientRect();
+    const headerRect = element.getBoundingClientRect();
     return {
-      headerWidth: headerRect.width,
+      rootTop: rootRect.top,
+      titleTop: titleRect.top,
       titleWidth: titleRect.width,
       actionsTop: actionsRect.top,
       titleBottom: titleRect.bottom,
@@ -320,7 +323,8 @@ test('mobile note header gives the title a full-width row above document actions
     };
   });
 
-  expect(layout.titleWidth).toBeGreaterThanOrEqual(layout.headerWidth - 36);
+  expect(Math.abs(layout.rootTop - layout.titleTop)).toBeLessThanOrEqual(2);
+  expect(layout.titleWidth).toBeGreaterThan(80);
   expect(layout.actionsTop).toBeGreaterThanOrEqual(layout.titleBottom);
   expect(layout.actionsRight).toBeLessThanOrEqual(layout.headerRight + 1);
   await testInfo.attach('mobile-note-header', { body: await page.screenshot(), contentType: 'image/png' });
