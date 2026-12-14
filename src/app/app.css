@@ -937,7 +937,7 @@ html[data-theme="black"] .html-document-viewer .de-root {
 
 /* Tabs from another repository use an explicit neutral treatment, not opacity alone. */
 .document-tab.inactive {
-  background: color-mix(in srgb, var(--accent) 18%, var(--panel)) !important;
+  background: var(--surface) !important;
   border-top-color: var(--border) !important;
   border-bottom-color: var(--border) !important;
   box-shadow: none !important;
