@@ -64,7 +64,7 @@ describe('openRemoteWorkspaceFile', () => {
     const request = makeRequest();
 
     await expect(openRemoteWorkspaceFile(request, current, runtime)).rejects.toThrow('GitHub blob request failed');
-    expect(runtime.cacheFile).not.toHaveBeenCalled();
+    expect(runtime.cacheFile).toHaveBeenCalledOnce();
     expect(request.openNote).not.toHaveBeenCalled();
     expect(request.openBinaryDocument).not.toHaveBeenCalled();
   });
@@ -82,7 +82,7 @@ describe('openRemoteWorkspaceFile', () => {
     expect(context.setLoading).not.toHaveBeenCalled();
   });
 
-  it('does not cache a response that becomes stale while the blob is downloading', async () => {
+  it('caches a downloaded response that becomes stale, without opening it', async () => {
     const runtime = makeRuntime();
     let latest = true;
     runtime.downloadFile.mockImplementation(async () => {

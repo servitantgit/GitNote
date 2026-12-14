@@ -31,6 +31,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Isolate remote-open lifecycle tests
+        run: npx vitest run src/app/hooks/useRemoteOpen.test.ts --config vitest.config.ts --reporter=verbose --pool=forks --maxWorkers=1 --minWorkers=1
+        timeout-minutes: 2
+
       - name: Run unit tests
         run: npm test
 

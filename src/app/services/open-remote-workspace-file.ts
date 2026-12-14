@@ -106,9 +106,11 @@ export async function openRemoteWorkspaceFile(
     files: [{ path: remoteFile.path, sha: remoteFile.sha, size: remoteFile.size, mode: remoteFile.mode }],
   }, node.path);
   if (!downloaded) throw new Error(`Не вдалося завантажити "${node.path}" за SHA з manifest.`);
-  if (!isLatest()) return;
 
+  // Cache immutable remote content even if navigation changed while downloading.
+  // Only the active UI/document side effects are guarded by the sequence below.
   const cachedNode = await runtime.cacheFile(node.repositoryId, downloaded, remoteFile);
+  if (!isLatest()) return;
   const documentId = cachedNode.documentId;
   if (!documentId) throw new Error(`Файл "${node.path}" не отримав локальний document ID після завантаження.`);
 
