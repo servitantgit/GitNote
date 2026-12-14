@@ -193,9 +193,9 @@ export function GitHubConnectionDialog({ onConnect, onSelectLocal, onClose }: Pr
                   {!filteredRepositories.length && <p className="github-connection-muted">{repositories.length ? 'Нічого не знайдено.' : 'Для цього GitHub-акаунта репозиторіїв не знайдено.'}</p>}
                 </div>
               )}
-              {error && <p className="github-connection-error" role="alert">{error}</p>}
             </>
           )}
+          {error && <p className="github-connection-error" role="alert">{error}</p>}
         </div>
       </section>
     </div>
