@@ -180,6 +180,7 @@ export function App() {
     markTitleDirty,
     clearDirty,
     transitionDocument,
+    scheduleAutosave,
   } = documentSave;
   const [storageError, setStorageError] = useState<string | null>(null);
   const managerRef = useRef<WorkspaceManager | null>(null);
@@ -568,45 +569,20 @@ export function App() {
     const pendingNotes = notes.filter(note => dirtyNoteIds.current.has(note.id) || dirtyTitleNoteIds.current.has(note.id));
     if (pendingNotes.length === 0) return;
 
-    const sequence = ++saveSequence.current;
-    setSaveState('pending');
-    const timer = window.setTimeout(() => {
-      saveTimer.current = null;
-      setSaveState('saving');
-      pendingNotes.forEach(note => transitionDocument(note.id, { type: 'save-start' }));
-      void Promise.all(pendingNotes.map(async note => {
-        if (dirtyNoteIds.current.has(note.id)) {
-          await documentSource.write(note.id, note.content, note.baseSha);
-        }
-        if (dirtyTitleNoteIds.current.has(note.id)) {
-          await documentSource.rename(note.id, note.title);
-        }
-      }))
-        .then(() => {
-          if (saveSequence.current !== sequence) return;
-          for (const savedNote of pendingNotes) {
-            const currentNote = notes.find(note => note.id === savedNote.id);
-            if (currentNote?.updatedAt === savedNote.updatedAt) {
-              clearDirty(savedNote.id);
-            }
-          }
-          setStorageError(null);
-          setSaveState(dirtyNoteIds.current.size === 0 && dirtyTitleNoteIds.current.size === 0 ? 'saved' : 'pending');
-        })
-        .catch(error => {
-          if (saveSequence.current === sequence) {
-            pendingNotes.forEach(note => transitionDocument(note.id, { type: 'save-failure' }));
-            setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти нотатку.');
-            setSaveState('error');
-          }
-        });
-    }, 350);
-    saveTimer.current = timer;
-    return () => {
-      window.clearTimeout(timer);
-      if (saveTimer.current === timer) saveTimer.current = null;
-    };
-  }, [clearDirty, notes, transitionDocument]);
+    return scheduleAutosave(
+      pendingNotes,
+      async note => {
+        if (dirtyNoteIds.current.has(note.id)) await documentSource.write(note.id, note.content, note.baseSha);
+        if (dirtyTitleNoteIds.current.has(note.id)) await documentSource.rename(note.id, note.title);
+      },
+      savedNote => {
+        const currentNote = notes.find(note => note.id === savedNote.id);
+        if (currentNote?.updatedAt === savedNote.updatedAt) clearDirty(savedNote.id);
+        setStorageError(null);
+      },
+      error => setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти нотатку.'),
+    );
+  }, [clearDirty, dirtyNoteIds, dirtyTitleNoteIds, notes, saveState, scheduleAutosave]);
 
   const updateActiveNote = useCallback((updates: Partial<Pick<DocumentRecord, 'title' | 'content'>>) => {
     if (!activeNote) return;
