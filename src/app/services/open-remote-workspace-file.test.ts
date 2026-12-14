@@ -64,7 +64,7 @@ describe('openRemoteWorkspaceFile', () => {
     const request = makeRequest();
 
     await expect(openRemoteWorkspaceFile(request, current, runtime)).rejects.toThrow('GitHub blob request failed');
-    expect(runtime.cacheFile).toHaveBeenCalledOnce();
+    expect(runtime.cacheFile).not.toHaveBeenCalled();
     expect(request.openNote).not.toHaveBeenCalled();
     expect(request.openBinaryDocument).not.toHaveBeenCalled();
   });
@@ -94,7 +94,11 @@ describe('openRemoteWorkspaceFile', () => {
 
     await openRemoteWorkspaceFile(request, context, runtime);
     expect(runtime.downloadFile).toHaveBeenCalledOnce();
-    expect(runtime.cacheFile).not.toHaveBeenCalled();
+    expect(runtime.cacheFile).toHaveBeenCalledOnce();
+    expect(runtime.listNoteMetadata).toHaveBeenCalledOnce();
+    expect(runtime.readNote).toHaveBeenCalledOnce();
+    expect(request.onNoteMaterialized).toHaveBeenCalledOnce();
+    expect(request.refreshFileNodes).toHaveBeenCalledOnce();
     expect(request.openNote).not.toHaveBeenCalled();
   });
 

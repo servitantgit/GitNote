@@ -4,11 +4,7 @@ import type { RemoteFileOpenRequest } from '../services/open-remote-workspace-fi
 import { openRemoteWorkspaceFile } from '../services/open-remote-workspace-file';
 import { useRemoteOpen } from './useRemoteOpen';
 
-vi.mock('../services/open-remote-workspace-file', () => ({
-  openRemoteWorkspaceFile: vi.fn(),
-}));
-
-const openRemoteMock = vi.mocked(openRemoteWorkspaceFile);
+const openRemoteMock = vi.fn<typeof openRemoteWorkspaceFile>();
 
 function request(path: string): RemoteFileOpenRequest {
   return {
@@ -32,7 +28,7 @@ describe('useRemoteOpen', () => {
   beforeEach(() => openRemoteMock.mockReset());
 
   it('owns remote open loading state and always clears it on completion', async () => {
-    const { result } = renderHook(() => useRemoteOpen());
+    const { result } = renderHook(() => useRemoteOpen(openRemoteMock));
     const file = request('Notes/a.md');
     let release: (() => void) | undefined;
     openRemoteMock.mockImplementation(async (_request, context) => {

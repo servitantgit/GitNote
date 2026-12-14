@@ -110,7 +110,6 @@ export async function openRemoteWorkspaceFile(
   // Cache immutable remote content even if navigation changed while downloading.
   // Only the active UI/document side effects are guarded by the sequence below.
   const cachedNode = await runtime.cacheFile(node.repositoryId, downloaded, remoteFile);
-  if (!isLatest()) return;
   const documentId = cachedNode.documentId;
   if (!documentId) throw new Error(`Файл "${node.path}" не отримав локальний document ID після завантаження.`);
 
@@ -125,6 +124,8 @@ export async function openRemoteWorkspaceFile(
   if (getActiveRepositoryId() === node.repositoryId) {
     await refreshFileNodes(node.repositoryId);
   }
+  // A stale navigation must not prevent the cache/tree from catching up with the
+  // completed download. Only opening the document is navigation-dependent.
   if (!isLatest() || (requireActiveRepository && getActiveRepositoryId() !== node.repositoryId)) return;
 
   if (materializedNote) openNote(materializedNote);

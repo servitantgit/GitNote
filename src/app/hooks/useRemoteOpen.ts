@@ -7,6 +7,8 @@ export interface RemoteFileOpenContext {
   setLoading(loading: boolean): void;
 }
 
+type RemoteFileOpenOperation = typeof openRemoteWorkspaceFile;
+
 export interface RemoteOpenSession {
   openRemoteFile(request: RemoteFileOpenRequest): Promise<void | null>;
   isLatest(sequence: number): boolean;
@@ -16,7 +18,7 @@ export interface RemoteOpenSession {
 }
 
 /** Owns remote file loading, duplicate prevention, sequencing and per-file loading state. */
-export function useRemoteOpen(): RemoteOpenSession {
+export function useRemoteOpen(openRemoteFileOperation: RemoteFileOpenOperation = openRemoteWorkspaceFile): RemoteOpenSession {
   const sequenceRef = useRef(0);
   const openingKeysRef = useRef(new Map<string, number>());
   const [loadingPaths, setLoadingPaths] = useState<Set<string>>(() => new Set());
@@ -75,7 +77,7 @@ export function useRemoteOpen(): RemoteOpenSession {
     const key = `${request.node.repositoryId}\u0000${request.node.path}`;
     return runFileOpen(key, true, async context => {
       try {
-        await openRemoteWorkspaceFile(request, context);
+        await openRemoteFileOperation(request, context);
       } catch (error) {
         if (context.isLatest()) throw error;
       }
