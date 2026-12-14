@@ -1158,7 +1158,6 @@ export function App() {
     const loadingKey = `${node.repositoryId}\u0000${node.path}`;
     const openSequence = remoteOpen.beginFileOpen(loadingKey, shouldLoadRemoteOnly);
     if (openSequence === null) return;
-    let loadingShown = false;
     try {
       let documentId = node.documentId;
       if (!documentId) {
@@ -1189,7 +1188,6 @@ export function App() {
         }
         if (!remoteOpen.isLatest(openSequence)) return;
         remoteOpen.setFileLoading(loadingKey, true);
-        loadingShown = true;
         const client = new GitHubClient(token, repository.owner, repository.name);
         const downloaded = await downloadGitHubRepositoryFile(client, {
           headSha: manifest.headSha,
