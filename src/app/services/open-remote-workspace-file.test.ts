@@ -34,6 +34,7 @@ function makeRuntime(downloaded: RemoteWorkspaceImportFile | null = {
     listNoteMetadata: vi.fn(async () => [noteMeta]),
     readNote: vi.fn(async () => ({ content: '# Hello', baseSha: 'blob-1' })),
   } as unknown as RemoteFileOpenRuntime & {
+    getManifest: ReturnType<typeof vi.fn>;
     downloadFile: ReturnType<typeof vi.fn>;
     cacheFile: ReturnType<typeof vi.fn>;
     listNoteMetadata: ReturnType<typeof vi.fn>;
