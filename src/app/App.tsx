@@ -47,6 +47,7 @@ import { announceGitNotesLogout, clearGitHubAccessToken, GITHUB_REPOSITORY_PICKE
 import { clearGitNotesBrowserData } from '../infrastructure/storage/logout-cleanup';
 import { useRemoteOpen } from './hooks/useRemoteOpen';
 import { useWorkingTree } from './hooks/useWorkingTree';
+import { useWorkspaceSession } from './hooks/useWorkspaceSession';
 import './app.css';
 
 const SearchDialog = lazy(() => import('../modules/search/SearchDialog').then(module => ({ default: module.SearchDialog })));
@@ -152,7 +153,8 @@ export function App() {
   const [binarySaveRequests, setBinarySaveRequests] = useState<Record<string, number>>({});
   const pendingBinaryGitHubSaveRef = useRef(new Set<string>());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
+  const workspaceSession = useWorkspaceSession();
+  const { workspace, setWorkspace, activeTab, activeRepositoryId, activeRepository } = workspaceSession;
   const githubPickerAutoOpenHandledRef = useRef(false);
   const activeTabElementRef = useRef<HTMLDivElement | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -248,12 +250,7 @@ export function App() {
     return () => media.removeEventListener('change', applyTheme);
   }, [preferences.theme]);
 
-  const activeTab = useMemo(
-    () => workspace?.tabs.find(tab => tab.id === workspace.activeTabId) ?? null,
-    [workspace],
-  );
-  const activeRepositoryId = workspace?.activeRepositoryId ?? LOCAL_REPOSITORY_ID;
-  const activeRepository = workspace?.repositories.find(repository => repository.id === activeRepositoryId) ?? LOCAL_REPOSITORY;
+
   useEffect(() => {
     activeTabElementRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [workspace?.activeTabId]);
