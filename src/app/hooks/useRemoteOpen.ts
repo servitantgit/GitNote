@@ -1,12 +1,11 @@
 import { useCallback, useRef, useState } from 'react';
 
 export interface RemoteOpenSession {
-  sequence: number;
   isLatest(sequence: number): boolean;
   invalidate(): void;
   beginFileOpen(key: string, preventDuplicate: boolean): number | null;
   setFileLoading(key: string, loading: boolean): void;
-  finishFileOpen(key: string): void;
+  finishFileOpen(key: string, sequence: number): void;
   loadingPaths: Set<string>;
 }
 
@@ -16,17 +15,18 @@ export interface RemoteOpenSession {
  */
 export function useRemoteOpen(): RemoteOpenSession {
   const sequenceRef = useRef(0);
-  const openingKeysRef = useRef(new Set<string>());
+  const openingKeysRef = useRef(new Map<string, number>());
   const [loadingPaths, setLoadingPaths] = useState<Set<string>>(() => new Set());
 
   const isLatest = useCallback((sequence: number) => sequence === sequenceRef.current, []);
   const invalidate = useCallback(() => {
     sequenceRef.current += 1;
+    openingKeysRef.current.clear();
   }, []);
   const beginFileOpen = useCallback((key: string, preventDuplicate: boolean) => {
     if (preventDuplicate && openingKeysRef.current.has(key)) return null;
     const sequence = ++sequenceRef.current;
-    if (preventDuplicate) openingKeysRef.current.add(key);
+    if (preventDuplicate) openingKeysRef.current.set(key, sequence);
     return sequence;
   }, []);
   const setFileLoading = useCallback((key: string, loading: boolean) => {
@@ -37,8 +37,10 @@ export function useRemoteOpen(): RemoteOpenSession {
       return next;
     });
   }, []);
-  const finishFileOpen = useCallback((key: string) => {
-    openingKeysRef.current.delete(key);
+  const finishFileOpen = useCallback((key: string, sequence: number) => {
+    const currentSequence = openingKeysRef.current.get(key);
+    if (currentSequence === sequence) openingKeysRef.current.delete(key);
+    if (currentSequence !== undefined && currentSequence !== sequence) return;
     setLoadingPaths(current => {
       if (!current.has(key)) return current;
       const next = new Set(current);
@@ -47,5 +49,5 @@ export function useRemoteOpen(): RemoteOpenSession {
     });
   }, []);
 
-  return { sequence: sequenceRef.current, isLatest, invalidate, beginFileOpen, setFileLoading, finishFileOpen, loadingPaths };
+  return { isLatest, invalidate, beginFileOpen, setFileLoading, finishFileOpen, loadingPaths };
 }
