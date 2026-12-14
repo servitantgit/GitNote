@@ -47,4 +47,25 @@ describe('useRemoteOpen', () => {
     act(() => result.current.finishFileOpen('repo-a\u0000a.md'));
     expect([...result.current.loadingPaths]).toEqual(['repo-a\u0000b.md']);
   });
+  it('allows retry after invalidation and ignores cleanup from the stale request', () => {
+    const { result } = renderHook(() => useRemoteOpen());
+    let first = 0;
+    let second = 0;
+    act(() => {
+      first = result.current.beginFileOpen('repo-a\\u0000same.md', true) ?? 0;
+      result.current.setFileLoading('repo-a\\u0000same.md', true);
+      result.current.invalidate();
+      second = result.current.beginFileOpen('repo-a\\u0000same.md', true) ?? 0;
+      result.current.setFileLoading('repo-a\\u0000same.md', true);
+    });
+
+    expect(first).not.toBe(second);
+    expect(result.current.isLatest(first)).toBe(false);
+    expect(result.current.isLatest(second)).toBe(true);
+    act(() => result.current.finishFileOpen('repo-a\\u0000same.md', first));
+    expect(result.current.loadingPaths.has('repo-a\\u0000same.md')).toBe(true);
+    act(() => result.current.finishFileOpen('repo-a\\u0000same.md', second));
+    expect(result.current.loadingPaths.has('repo-a\\u0000same.md')).toBe(false);
+  });
+
 });
