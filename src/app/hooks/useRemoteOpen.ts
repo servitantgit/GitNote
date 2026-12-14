@@ -72,7 +72,7 @@ export function useRemoteOpen(): RemoteOpenSession {
         setLoading: loading => setFileLoading(key, loading),
       });
     } finally {
-      if (preventDuplicate) finishFileOpen(key, sequence);
+      finishFileOpen(key, sequence);
     }
   }, [beginFileOpen, finishFileOpen, isLatest, setFileLoading]);
 
