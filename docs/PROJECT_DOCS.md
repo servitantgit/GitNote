@@ -457,3 +457,8 @@ The Chromium mobile image regression test verifies that Markdown images remain p
 
 - Mobile note-header layout keeps the editable filename inline with the localized breadcrumb. The action controls wrap to a separate row; the breadcrumb and filename shrink within the available width rather than forcing page-level horizontal scrolling.
 - The Outline active marker uses a two-line activation threshold at the top of the CodeMirror viewport, accounting for its line positioning inset. Outline navigation remains driven by the shared scroll coordinator.
+
+## Repository picker behavior
+
+The in-app GitHub repository picker follows the simple MD-Editor switcher pattern: opening the dialog immediately loads the repositories available to the authenticated account, and the list can be filtered by repository name or description. Selecting a repository row opens that repository's `main` branch immediately; it must not require a separate Connect/Confirm action. Choosing a non-`main` branch is an explicit secondary action on that repository row: the user opens one native branch dropdown, and selecting a branch opens that branch. Do not expand an inline branch tree, add per-repository branch cards, or make branch selection the default path. Keep branch metadata requests lazy and load them only when the user asks for another branch. This preserves quick default behavior while retaining access to alternate branch workspaces.
+
