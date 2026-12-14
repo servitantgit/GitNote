@@ -24,10 +24,8 @@
 .github-connection-error{margin:12px 0;color:var(--danger);font-size:12px;overflow-wrap:anywhere}
 .github-connection-muted{margin:10px 8px;color:var(--muted);font-size:12px}
 .github-connection-primary{min-height:36px;display:inline-flex;align-items:center;justify-content:center;padding:8px 13px;border:1px solid transparent;border-radius:7px;background:var(--accent);color:white;font:inherit;font-size:12px;font-weight:650;text-decoration:none;cursor:pointer}
-.github-connected-list{margin-top:18px;padding-top:14px;border-top:1px solid var(--border)}
-.github-connected-list h3{margin:0 0 8px;font-size:12px}
-.github-connected-list>div{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--border);font-size:12px}
-.github-connected-list>div strong{overflow-wrap:anywhere}
-.github-connected-list>div span{flex:none;color:var(--muted)}
-.github-connected-list>p{margin:9px 0 0;color:var(--muted);font-size:11px;line-height:1.5}
+.github-local-workspace-option{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px;padding:10px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--text);text-align:left;font:inherit;font-size:12px;cursor:pointer}
+.github-local-workspace-option:hover{border-color:var(--accent);background:var(--hover,rgba(127,127,127,.09))}
+.github-local-workspace-option:disabled{opacity:.55;cursor:wait}
+.github-local-workspace-option span:last-child{color:var(--muted);font-size:11px}
 @media(max-width:600px){.github-connection-body{padding:12px}.github-connection-header{padding:13px 12px}.github-repository-branch-button{padding:7px 5px}}
