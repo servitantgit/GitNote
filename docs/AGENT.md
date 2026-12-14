@@ -6,10 +6,11 @@ These instructions are mandatory for every task in this repository.
 
 1. Read this file (docs/AGENT.md) completely.
 2. Read docs/PROJECT_DOCS.md completely.
-3. Read relevant source files and tests before proposing or changing implementation.
-4. Treat the current repository state on the target branch as authoritative. Do not rely on old chat summaries or assumptions when they contradict the code.
-5. Check the current branch head before writing. Use compare-and-swap when advancing a branch; never force-push.
-6. If either required document is missing or stale, restore/update it before feature work.
+3. For any GitHub synchronization, Save/Commit, conflict, concurrency, caching or request-count task, read `docs/GITHUB-SYNC-RESEARCH.md` completely and update its findings, step status and working log as work proceeds.
+4. Read relevant source files and tests before proposing or changing implementation.
+5. Treat the current repository state on the target branch as authoritative. Do not rely on old chat summaries or assumptions when they contradict the code.
+6. Check the current branch head before writing. Use compare-and-swap when advancing a branch; never force-push.
+7. If either required document is missing or stale, restore/update it before feature work.
 
 ## 2. Scope and change discipline
 
