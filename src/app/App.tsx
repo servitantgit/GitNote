@@ -190,7 +190,6 @@ export function App() {
   const workspaceDialogResolverRef = useRef<((result: WorkspaceActionDialogResult) => void) | null>(null);
   const workspaceDialogSequenceRef = useRef(0);
   const refreshRemoteDocumentRef = useRef<((documentId: string, documentType: 'note' | 'binary', repositoryId: string, branch: string, sequence: number, preferredChoice?: 'local' | 'remote') => Promise<void>) | null>(null);
-  const remoteOpenSequenceRef = useRef(0);
   const remoteOpen = useRemoteOpen();
   const startupRemoteTabRef = useRef<string | null>(null);
   const notesRef = useRef<DocumentRecord[]>([]);
@@ -435,7 +434,6 @@ export function App() {
       logoutInProgressRef.current = true;
       setLogoutInProgress(true);
       documentSave.invalidatePendingSave();
-      remoteOpenSequenceRef.current += 1;
       remoteOpen.invalidate();
 
       announceGitNotesLogout();
@@ -460,7 +458,7 @@ export function App() {
     const branch = existing?.branch ?? repository?.selectedBranch ?? repository?.defaultBranch ?? 'main';
     manager.openTab(tabForNote(note, branch));
     persistWorkspace(manager);
-    const sequence = ++remoteOpenSequenceRef.current;
+    const sequence = remoteOpen.beginOperation();
     startupRemoteTabRef.current = `note:${note.id}:${branch}`;
     void refreshRemoteDocumentRef.current?.(note.id, 'note', note.repositoryId, branch, sequence);
   }, [persistWorkspace]);
@@ -695,7 +693,7 @@ export function App() {
       if (!record.path) return;
 
       const snapshot = await client.getRepositorySnapshot(branch);
-      if (sequence !== remoteOpenSequenceRef.current) return;
+      if (!remoteOpen.isLatest(sequence)) return;
       const baseline = await database.remoteFiles.where('documentId').equals(documentId).first();
       let remotePath = baseline?.path ?? record.path;
       let remoteFile = snapshot.files.find(file => file.path === remotePath);
@@ -747,7 +745,7 @@ export function App() {
       const downloaded = remoteFile
         ? await downloadGitHubRepositoryFile(client, snapshot, remotePath)
         : null;
-      if (sequence !== remoteOpenSequenceRef.current) return;
+      if (!remoteOpen.isLatest(sequence)) return;
 
       let choice: 'local' | 'remote' = preferredChoice ?? 'remote';
       if (localDirtyAtOpen || localDirty) {
@@ -761,7 +759,7 @@ export function App() {
         if (!selected) return;
         choice = selected;
       }
-      if (sequence !== remoteOpenSequenceRef.current) return;
+      if (!remoteOpen.isLatest(sequence)) return;
 
       const pendingNotes = notesRef.current.filter(note =>
         dirtyNoteIds.current.has(note.id) || dirtyTitleNoteIds.current.has(note.id),
@@ -872,7 +870,7 @@ export function App() {
       danger: true,
     });
     if (!confirmed) return;
-    const sequence = ++remoteOpenSequenceRef.current;
+    const sequence = remoteOpen.beginOperation();
     await refreshRemoteDocumentRef.current?.(documentId, documentType, repository.id, tab.branch, sequence, 'remote');
   }, [binaryDocumentRecords, binaryUiState, requestWorkspaceConfirmation, saveState, workingTreeCommitting]);
 
@@ -881,7 +879,7 @@ export function App() {
     const key = `${activeTab.id}:${activeTab.branch}`;
     if (startupRemoteTabRef.current === key) return;
     startupRemoteTabRef.current = key;
-    const sequence = ++remoteOpenSequenceRef.current;
+    const sequence = remoteOpen.beginOperation();
     void refreshRemoteDocument(
       workspaceTabDocumentId(activeTab),
       workspaceTabDocumentType(activeTab),
@@ -1097,7 +1095,7 @@ export function App() {
       persistWorkspace(manager);
       setBinaryUiState(current => ({ ...current, [id]: current[id] ?? { dirty: false, saveState: 'saved', printRequest: 0, downloadRequest: 0 } }));
       setStorageError(null);
-      const sequence = ++remoteOpenSequenceRef.current;
+      const sequence = remoteOpen.beginOperation();
       startupRemoteTabRef.current = `binary:${id}:${branch}`;
       void refreshRemoteDocumentRef.current?.(id, 'binary', document.repositoryId, branch, sequence);
     } catch (error) {
