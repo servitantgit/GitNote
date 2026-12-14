@@ -201,7 +201,7 @@ test('keeps each connected branch in an independent local workspace', async ({ p
   await page.getByRole('button', { name: 'Відкрити локальний робочий простір' }).click();
 
   const inactiveMainTab = page.locator('.document-tab.inactive').filter({
-    has: page.getByRole('tab', { name: 'main.md', exact: true }),
+    has: page.getByRole('tab', { name: /^main(?: Є незбережені зміни)?$/ }),
   });
   await expect(inactiveMainTab).toHaveCount(1);
   const inactiveTabButton = inactiveMainTab.getByRole('tab');
