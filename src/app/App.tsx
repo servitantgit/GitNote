@@ -134,14 +134,15 @@ export function App() {
   const workingTree = useWorkingTree();
   const {
     changes: workingTreeChanges,
-    setChanges: setWorkingTreeChanges,
     loading: workingTreeLoading,
-    setLoading: setWorkingTreeLoading,
     error: workingTreeError,
     setError: setWorkingTreeError,
     committing: workingTreeCommitting,
     notice: workingTreeNotice,
     setNotice: setWorkingTreeNotice,
+    refresh: refreshWorkingTree,
+    cancelRefresh: cancelWorkingTreeRefresh,
+    reset: resetWorkingTree,
   } = workingTree;
   const [remoteInspection, setRemoteInspection] = useState<RemoteRepositoryInspection | null>(null);
   const [remoteChecking, setRemoteChecking] = useState(false);
@@ -345,28 +346,17 @@ export function App() {
 
   useEffect(() => {
     if (activeRepositoryId === LOCAL_REPOSITORY_ID) {
-      setWorkingTreeChanges([]);
-      setWorkingTreeError(null);
-      setWorkingTreeLoading(false);
+      resetWorkingTree();
       return;
     }
-    let cancelled = false;
     const timer = window.setTimeout(() => {
-      setWorkingTreeLoading(true);
-      void readWorkingTree(activeRepositoryId, notes)
-        .then(changes => {
-          if (cancelled) return;
-          setWorkingTreeChanges(changes);
-          setWorkingTreeError(null);
-        })
-        .catch(error => {
-          if (cancelled) return;
-          setWorkingTreeError(error instanceof Error ? error.message : 'Не вдалося прочитати локальні зміни.');
-        })
-        .finally(() => { if (!cancelled) setWorkingTreeLoading(false); });
+      void refreshWorkingTree(() => readWorkingTree(activeRepositoryId, notes)).catch(() => undefined);
     }, 180);
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [activeRepositoryId, notes, fileNodes, binaryDocumentRecords, binaryUiState]);
+    return () => {
+      window.clearTimeout(timer);
+      cancelWorkingTreeRefresh();
+    };
+  }, [activeRepositoryId, notes, fileNodes, binaryDocumentRecords, binaryUiState, refreshWorkingTree, cancelWorkingTreeRefresh, resetWorkingTree]);
 
   useEffect(() => {
     setRemoteInspection(null);
@@ -957,7 +947,7 @@ export function App() {
     } catch (error) {
       setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти файл на GitHub.');
     }
-  }, [binaryDocumentRecords, flushPendingNoteSaves, persistWorkspace, workingTreeCommitting, workingTree.runCommit]);
+  }, [binaryDocumentRecords, flushPendingNoteSaves, persistWorkspace, refreshWorkingTree, workingTreeCommitting, workingTree.runCommit]);
 
   const requestBinarySave = useCallback((documentId: string, publishToGitHub: boolean) => {
     const document = binaryDocumentRecords[documentId];
@@ -1555,9 +1545,8 @@ export function App() {
     }
     let currentChanges;
     try {
-      currentChanges = await readWorkingTree(activeRepositoryId, notes);
-    } catch (error) {
-      setWorkingTreeError(error instanceof Error ? error.message : 'Не вдалося прочитати локальні зміни.');
+      currentChanges = await refreshWorkingTree(() => readWorkingTree(activeRepositoryId, notes));
+    } catch {
       return;
     }
     if (!currentChanges.length) return;
