@@ -311,7 +311,6 @@ test('shows MD-Editor-style modified markers only after a remote document is edi
   await page.goto('/app');
   await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
   await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
-  await page.getByRole('button', { name: 'main' }).click();
   await expect(page.getByLabel('Активний репозиторій')).toHaveValue('github:owner/notes#main');
 
   const file = page.getByRole('button', { name: 'README.md', exact: true });
