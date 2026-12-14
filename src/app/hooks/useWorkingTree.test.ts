@@ -68,13 +68,12 @@ describe('useWorkingTree', () => {
 
   it('keeps only the latest refresh result and ignores stale failures', async () => {
     const { result } = renderHook(() => useWorkingTree());
-    let resolveFirst!: (value: ReturnType<typeof makeChange>[]) => void;
-    let rejectSecond!: (reason: Error) => void;
     const makeChange = () => ({ id: 'modified:one', documentId: 'one', documentKind: 'note' as const, path: 'Notes/one.md', kind: 'modified' as const });
+    let resolveFirst!: (value: ReturnType<typeof makeChange>[]) => void;
     let resolveSecond!: (value: ReturnType<typeof makeChange>[]) => void;
 
     const first = result.current.refresh(() => new Promise(resolve => { resolveFirst = resolve; }));
-    const second = result.current.refresh(() => new Promise((resolve, reject) => { resolveSecond = resolve; rejectSecond = reject; }));
+    const second = result.current.refresh(() => new Promise(resolve => { resolveSecond = resolve; }));
     await act(async () => { resolveSecond([makeChange()]); await second; });
     await act(async () => { resolveFirst([]); await first; });
     expect(result.current.changes).toHaveLength(1);
