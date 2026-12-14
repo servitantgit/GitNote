@@ -45,6 +45,7 @@ import { persistRemoteManifestWorkspace, remoteManifestStore } from '../infrastr
 import { commitWorkingTree, commitWorkspaceDocument } from '../infrastructure/github/commit-working-tree';
 import { announceGitNotesLogout, clearGitHubAccessToken, GITHUB_REPOSITORY_PICKER_PENDING_KEY, readGitHubAccessToken } from '../infrastructure/github/github-session';
 import { clearGitNotesBrowserData } from '../infrastructure/storage/logout-cleanup';
+import { useRemoteOpen } from './hooks/useRemoteOpen';
 import './app.css';
 
 const SearchDialog = lazy(() => import('../modules/search/SearchDialog').then(module => ({ default: module.SearchDialog })));
@@ -171,9 +172,7 @@ export function App() {
   const workspaceDialogSequenceRef = useRef(0);
   const refreshRemoteDocumentRef = useRef<((documentId: string, documentType: 'note' | 'binary', repositoryId: string, branch: string, sequence: number, preferredChoice?: 'local' | 'remote') => Promise<void>) | null>(null);
   const remoteOpenSequenceRef = useRef(0);
-  const remoteFileOpenSequenceRef = useRef(0);
-  const remoteFileOpeningRef = useRef(new Set<string>());
-  const [remoteFileLoadingPaths, setRemoteFileLoadingPaths] = useState<Set<string>>(() => new Set());
+  const remoteOpen = useRemoteOpen();
   const startupRemoteTabRef = useRef<string | null>(null);
   const notesRef = useRef<DocumentRecord[]>([]);
 
@@ -328,7 +327,7 @@ export function App() {
   }, [activeRepositoryId]);
 
   useEffect(() => {
-    remoteFileOpenSequenceRef.current += 1;
+    remoteOpen.invalidate();
   }, [activeRepositoryId]);
 
   useEffect(() => {
@@ -388,7 +387,7 @@ export function App() {
 
     const binarySaveInProgress = Object.values(binaryUiState).some(state => state.saveState === 'saving');
     if (saveState === 'saving' || binarySaveInProgress || workingTreeCommitting || remoteChecking
-      || remoteFileLoadingPaths.size > 0 || githubConnectionOpen) {
+      || remoteOpen.loadingPaths.size > 0 || githubConnectionOpen) {
       setStorageError('Спочатку дочекайтеся завершення поточної операції, а потім вийдіть з акаунта.');
       return;
     }
@@ -436,7 +435,7 @@ export function App() {
       saveTimer.current = null;
       saveSequence.current += 1;
       remoteOpenSequenceRef.current += 1;
-      remoteFileOpenSequenceRef.current += 1;
+      remoteOpen.invalidate();
 
       announceGitNotesLogout();
       await clearGitNotesBrowserData();
@@ -448,10 +447,10 @@ export function App() {
       setLogoutInProgress(false);
       setStorageError('Не вдалося безпечно завершити вихід. Повторіть спробу. ' + (error instanceof Error ? error.message : String(error)));
     }
-  }, [binaryUiState, githubConnectionOpen, notes, remoteChecking, remoteFileLoadingPaths, requestWorkspaceConfirmation, saveState, workingTreeCommitting, workspace]);
+  }, [binaryUiState, githubConnectionOpen, notes, remoteChecking, remoteOpen.loadingPaths, requestWorkspaceConfirmation, saveState, workingTreeCommitting, workspace]);
 
   const openNote = useCallback((note: DocumentRecord) => {
-    remoteFileOpenSequenceRef.current += 1;
+    remoteOpen.invalidate();
     const manager = managerRef.current;
     if (!manager) return;
     const snapshot = manager.getSnapshot();
@@ -1129,7 +1128,7 @@ export function App() {
   }, [activeRepositoryId, attachmentsNoteId, binaryDocumentRecords, binaryUiState, fileNodes, notes, persistWorkspace, refreshFileNodes, requestWorkspaceConfirmation, saveState]);
 
   const openBinaryDocument = useCallback(async (id: string) => {
-    remoteFileOpenSequenceRef.current += 1;
+    remoteOpen.invalidate();
     const manager = managerRef.current;
     if (!manager) return;
     try {
@@ -1157,9 +1156,8 @@ export function App() {
   const openFileNode = useCallback(async (node: WorkspaceFileNode) => {
     const shouldLoadRemoteOnly = !node.documentId;
     const loadingKey = `${node.repositoryId}\u0000${node.path}`;
-    if (shouldLoadRemoteOnly && remoteFileOpeningRef.current.has(loadingKey)) return;
-    const openSequence = ++remoteFileOpenSequenceRef.current;
-    if (shouldLoadRemoteOnly) remoteFileOpeningRef.current.add(loadingKey);
+    const openSequence = remoteOpen.beginFileOpen(loadingKey, shouldLoadRemoteOnly);
+    if (openSequence === null) return;
     let loadingShown = false;
     try {
       let documentId = node.documentId;
@@ -1189,8 +1187,8 @@ export function App() {
           });
           if (!confirmed) return;
         }
-        if (openSequence !== remoteFileOpenSequenceRef.current) return;
-        setRemoteFileLoadingPaths(current => new Set(current).add(loadingKey));
+        if (!remoteOpen.isLatest(openSequence)) return;
+        remoteOpen.setFileLoading(loadingKey, true);
         loadingShown = true;
         const client = new GitHubClient(token, repository.owner, repository.name);
         const downloaded = await downloadGitHubRepositoryFile(client, {
@@ -1213,7 +1211,7 @@ export function App() {
         if (managerRef.current?.getSnapshot().activeRepositoryId === node.repositoryId) {
           await refreshFileNodes(node.repositoryId);
         }
-        if (openSequence !== remoteFileOpenSequenceRef.current
+        if (!remoteOpen.isLatest(openSequence)
           || managerRef.current?.getSnapshot().activeRepositoryId !== node.repositoryId) return;
         if (materializedNote) openNote(materializedNote);
         else await openBinaryDocument(documentId);
@@ -1225,20 +1223,11 @@ export function App() {
       setStorageError(null);
       if (window.matchMedia('(max-width: 700px)').matches) setSidebarOpen(false);
     } catch (error) {
-      if (openSequence === remoteFileOpenSequenceRef.current) {
+      if (remoteOpen.isLatest(openSequence)) {
         setStorageError(error instanceof Error ? error.message : `Не вдалося відкрити "${node.path}".`);
       }
     } finally {
-      if (shouldLoadRemoteOnly) {
-        remoteFileOpeningRef.current.delete(loadingKey);
-        if (loadingShown) {
-          setRemoteFileLoadingPaths(current => {
-            const next = new Set(current);
-            next.delete(loadingKey);
-            return next;
-          });
-        }
-      }
+      if (shouldLoadRemoteOnly) remoteOpen.finishFileOpen(loadingKey);
     }
   }, [notes, openNote, openBinaryDocument, workspace, refreshFileNodes, requestWorkspaceConfirmation]);
 
@@ -1913,7 +1902,7 @@ export function App() {
           aria-label="Активний репозиторій"
           title="Обрати репозиторій"
           onClick={() => setGithubConnectionOpen(true)}
-          disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteFileLoadingPaths.size > 0 || githubConnectionOpen}
+          disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteOpen.loadingPaths.size > 0 || githubConnectionOpen}
         >
           <GitBranch size={15} />
           <span>{activeRepository.name}</span>
@@ -1936,7 +1925,7 @@ export function App() {
               <button type="button" role="menuitem" onClick={() => { setSettingsOpen(true); }}><Settings size={16} />Налаштування</button>
               {readGitHubAccessToken() && <>
                 <div className="account-menu-divider" />
-                <button type="button" role="menuitem" className="account-menu-logout" aria-label={logoutInProgress ? 'Вихід…' : 'Вийти з акаунта'} disabled={logoutInProgress || saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteFileLoadingPaths.size > 0 || githubConnectionOpen || Object.values(binaryUiState).some(state => state.saveState === 'saving')} onClick={() => { setAccountMenuOpen(false); void logout(); }}><LogOut size={16} />Вийти з акаунта</button>
+                <button type="button" role="menuitem" className="account-menu-logout" aria-label={logoutInProgress ? 'Вихід…' : 'Вийти з акаунта'} disabled={logoutInProgress || saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteOpen.loadingPaths.size > 0 || githubConnectionOpen || Object.values(binaryUiState).some(state => state.saveState === 'saving')} onClick={() => { setAccountMenuOpen(false); void logout(); }}><LogOut size={16} />Вийти з акаунта</button>
               </>}
             </div>}
           </div>
@@ -1984,7 +1973,7 @@ export function App() {
                   if (!token) throw new Error('Авторизація GitHub відсутня.');
                   const repository = await new GitHubClient(token, activeRepository.owner, activeRepository.name).getRepository();
                   await connectGitHubRepository({ repository, branch });
-                }} disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteFileLoadingPaths.size > 0} />}
+                }} disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteOpen.loadingPaths.size > 0} />}
               </div>
               <div className="sidebar-tree-actions">
                 <WorkspaceCreateMenu onCreateNote={() => void createNote()} onCreateOffice={kind => void createOfficeDocument(kind)} disabled={saveState === 'loading'} />
@@ -2009,7 +1998,7 @@ export function App() {
               onMove={(node, target) => void moveTreeNode(node, target)}
               onDelete={node => void deleteTreeNode(node)}
               disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting}
-              loadingPaths={remoteFileLoadingPaths}
+              loadingPaths={remoteOpen.loadingPaths}
               changeStatusByPath={fileChangeStatusByPath}
             />
           </>}
