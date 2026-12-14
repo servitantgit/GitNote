@@ -1476,6 +1476,19 @@ export function App() {
     scrollPositionsRef.current.set(documentId, position);
   }, [notes]);
 
+  const selectLocalWorkspace = async () => {
+    await flushPendingNoteSaves();
+    const manager = managerRef.current;
+    if (!manager) throw new Error('Робочий простір ще не готовий.');
+    manager.activateRepository(LOCAL_REPOSITORY_ID);
+    setSidebarView('files');
+    setSelectedFolderPath('');
+    await refreshFileNodes(LOCAL_REPOSITORY_ID);
+    persistWorkspace(manager);
+    setStorageError(null);
+    setGithubConnectionOpen(false);
+  };
+
   const connectGitHubRepository = async (selection: GitHubRepositorySelection) => {
     const manager = managerRef.current;
     const token = readGitHubAccessToken();
@@ -1837,24 +1850,7 @@ export function App() {
       <header className="topbar">
         <button className="icon-button mobile-toggle" aria-label="Перемкнути навігацію" title={sidebarOpen ? 'Згорнути бічну панель' : 'Розгорнути бічну панель'} onClick={toggleSidebar}>{sidebarOpen ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}</button>
         <div className="brand-mark">G</div><strong className="brand-name">GitNotes</strong>
-        <label className="repo-indicator"><GitBranch size={15} /><select aria-label="Активний репозиторій" value={activeRepositoryId} onChange={event => {
-          const repositoryId = event.target.value;
-          void (async () => {
-            try {
-              await flushPendingNoteSaves();
-              const manager = managerRef.current;
-              if (!manager) return;
-              manager.activateRepository(repositoryId);
-              setSidebarView('files');
-              setSelectedFolderPath('');
-              await refreshFileNodes(repositoryId);
-              persistWorkspace(manager);
-              setStorageError(null);
-            } catch (error) { setStorageError(error instanceof Error ? error.message : 'Не вдалося перемкнути репозиторій.'); }
-          })();
-        }}>
-          {(workspace?.repositories ?? [LOCAL_REPOSITORY]).map(repository => <option key={repository.id} value={repository.id}>{repository.id === LOCAL_REPOSITORY_ID ? repository.name : `${repository.owner}/${repository.name} · ${repository.selectedBranch ?? repository.defaultBranch}`}</option>)}
-        </select></label>
+        <div className="repo-indicator" data-testid="active-repository-label" aria-label="Активний робочий простір"><GitBranch size={15} /><span>{activeRepository.id === LOCAL_REPOSITORY_ID ? activeRepository.name : `${activeRepository.owner}/${activeRepository.name} · ${activeRepository.selectedBranch ?? activeRepository.defaultBranch}`}</span></div>
         <div className="top-actions">
           {readGitHubAccessToken() && <button className="icon-button" aria-label={logoutInProgress ? 'Вихід…' : 'Вийти з акаунта'} title="Вийти з акаунта й очистити локальні дані" onClick={() => void logout()} disabled={logoutInProgress || saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteFileLoadingPaths.size > 0 || githubConnectionOpen || Object.values(binaryUiState).some(state => state.saveState === 'saving')}><LogOut size={18} /></button>}
           <button className="icon-button" aria-label="Репозиторії GitHub" title="Обрати репозиторій GitHub" onClick={() => setGithubConnectionOpen(true)} disabled={saveState === 'loading'}><Github size={18} /></button>
@@ -2030,7 +2026,7 @@ export function App() {
         </section>
       </div>
 
-      {githubConnectionOpen && <GitHubConnectionDialog connectedRepositories={(workspace?.repositories ?? []).filter(repository => repository.id !== LOCAL_REPOSITORY_ID)} onConnect={connectGitHubRepository} onClose={() => setGithubConnectionOpen(false)} />}
+      {githubConnectionOpen && <GitHubConnectionDialog onConnect={connectGitHubRepository} onSelectLocal={selectLocalWorkspace} onClose={() => setGithubConnectionOpen(false)} />}
       {workspaceDialog && <WorkspaceActionDialog key={workspaceDialog.id} request={workspaceDialog} onResolve={resolveWorkspaceDialog} />}
       {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
       {settingsOpen && <SettingsDialog preferences={preferences} onChange={updatePreferences} onClose={() => setSettingsOpen(false)} />}
