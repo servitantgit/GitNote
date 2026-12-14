@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseDocumentOutline } from './outline';
+import { findActiveOutlineIndex, parseDocumentOutline } from './outline';
 
 describe('parseDocumentOutline', () => {
   it('returns ATX headings with their document lines and levels', () => {
@@ -37,19 +37,18 @@ describe('parseDocumentOutline', () => {
   });
 });
 
-describe('active outline heading', () => {
+describe('findActiveOutlineIndex', () => {
+  const headings = parseDocumentOutline('# First\\n\\n# Second\\n\\n# Third');
+
   it('activates a heading entering the two-line viewport threshold after scrolling', () => {
-    const headings = parseDocumentOutline('# First\\n\\n# Second\\n\\n# Third');
-    const activationLine = 2 + 2;
-    const active = headings.reduce((index, heading, current) =>
-      heading.line <= activationLine ? current : index, -1);
-    expect(active).toBe(1);
+    expect(findActiveOutlineIndex(headings, 2)).toBe(1);
   });
 
   it('keeps the first heading active at the top of the document', () => {
-    const headings = parseDocumentOutline('# First\\n\\n# Second');
-    const active = headings.reduce((index, heading, current) =>
-      heading.line <= 0 ? current : index, -1);
-    expect(active).toBe(0);
+    expect(findActiveOutlineIndex(headings, 0)).toBe(0);
+  });
+
+  it('returns no active heading before the first heading is reached', () => {
+    expect(findActiveOutlineIndex(headings.slice(1), 0)).toBe(-1);
   });
 });
