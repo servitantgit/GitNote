@@ -1,0 +1,206 @@
+# GitHub synchronization research and implementation plan
+
+Last reviewed: 2026-12-14
+Authoritative branch: `main`
+Repository: `servitantgit/GitNote`
+Reference implementation: `servitantgit/MD-Editor` (`main`, read-only; never modify it)
+
+## Purpose
+
+This document is the working record for comparing Git/GitHub synchronization in GitNotes with the proven implementation in MD-Editor. It is both the research record and the ordered implementation plan. Update it whenever code is inspected, a finding is confirmed or rejected, a step changes status, or a regression test is added.
+
+The governing rule is: **inspect MD-Editor before designing or changing GitNotes synchronization. Preserve GitNotes mechanisms that provide stronger guarantees; reproduce MD-Editor behavior where it is more complete or safer. Do not invent a third workflow without evidence that both existing implementations are insufficient.**
+
+Do not treat this document as proof that an item is implemented. Status labels below distinguish observations, hypotheses and work still required.
+
+## Scope and invariants
+
+The comparison covers:
+- local draft persistence and autosave;
+- explicit document Save versus batch Working Tree Commit;
+- request serialization and concurrent mutations;
+- branch HEAD and file SHA validation;
+- snapshot handling when the user edits during an in-flight request;
+- stale-response/session protection;
+- repository tree, manifest and blob loading;
+- commit history refresh;
+- request counts, caching and rate-limit behavior;
+- conflict and ambiguous-network-failure handling.
+
+Product invariants:
+1. No automatic Git commit or push while typing. Local draft persistence and explicit remote publication are separate.
+2. Every remote mutation is scoped to an explicit repository and branch.
+3. Never overwrite an external branch update silently. Preserve compare-and-swap/expected-HEAD protection.
+4. Never mark newer edits as saved merely because an older snapshot finished saving.
+5. A response from an old tab, repository, branch or session must not mutate the current state.
+6. On an ambiguous commit result, retain local changes and inspect remote history/state before retrying. Do not blindly repeat a mutation that may already have succeeded.
+7. Minimize GitHub requests without weakening freshness or conflict guarantees.
+8. MD-Editor is a reference only. Do not modify its source or deployment.
+
+## Compared implementations
+
+### MD-Editor: observed behavior
+
+The inspected reference files include:
+- `js/autosave.js`
+- `js/commit-ui.js`
+- `js/commit-history-ui.js`
+- `js/app.js`
+- related GitHub client and tests.
+
+Observed design characteristics:
+- Local draft autosave is separate from GitHub publication. The autosave path debounces local draft writes (the current implementation uses a 400 ms delay) and maintains explicit dirty/pushing state.
+- Remote publication is user-triggered through Save/Commit; typing does not create GitHub commits.
+- The commit orchestration takes a snapshot of the Working Tree changes before sending the commit request.
+- It validates the returned commit SHA and verifies that each committed path has a returned blob SHA. Missing or duplicate file SHAs are treated as an invalid commit response.
+- After remote success, tree refresh is best-effort. The committed blob SHAs from the commit response are authoritative; it does not rely on a possibly lagging tree response to establish the just-written file versions.
+- Draft cleanup/rebase is conditional on the exact text snapshot that was committed. A newer local draft must not be deleted as if it were the committed snapshot.
+- Session generation, client identity and branch are checked after asynchronous boundaries so stale work from an old session/context cannot update current UI state.
+- The commit UI has a single-flight `commitBusy` guard.
+- A failed or unconfirmed commit keeps local changes and tells the user to inspect History before retrying.
+- The history panel fetches commits when opened. It does not itself establish that an already-open history panel is refreshed after a later commit; GitNotes currently has an explicit refresh trigger for that case.
+
+Important distinction: MD-Editor's file-level 409 retry behavior is not automatically safer than GitNotes' expected-branch-HEAD compare-and-swap. A retry that simply adopts a new file SHA can overwrite a concurrent remote edit unless it first reconciles content and intent. Do not copy that behavior without proving equivalent conflict semantics.
+
+### GitNotes: observed behavior
+
+The inspected files include:
+- `src/infrastructure/github/github-client.ts`
+- `src/infrastructure/github/commit-working-tree.ts`
+- `src/infrastructure/github/github-repository-loader.ts`
+- `src/infrastructure/github/remote-repository-inspection.ts`
+- `src/app/App.tsx`
+- `src/modules/workspace/CommitHistoryDialog.tsx`
+- related unit and browser tests.
+
+Observed design characteristics:
+- GitNotes uses a remote-first repository model: load repository metadata/tree/manifest first and fetch document blobs on demand. This is preferable to downloading all file bodies merely to display the tree.
+- Git mutations use an expected branch HEAD and compare-and-swap style protection. Preserve this stronger branch-level conflict protection.
+- GitHub mutation coordination exists in the repository infrastructure; inspect its exact scope and lock key before changing it. The required behavior is serialization for competing mutations of the same repository/branch without unnecessarily blocking independent branches.
+- Document Save and Working Tree Commit are separate explicit operations.
+- A successful Save updates the repository's known HEAD from the returned commit SHA and triggers a refresh of an already-open commit history panel.
+- The shared GitHub REST fetch wrapper now uses `cache: 'no-store'` for API requests. This was added to prevent stale browser-cached branch/history reads. Keep it unless request-level evidence demonstrates a narrower safe policy.
+- Remote open and save flows use sequence/version guards in several places. Audit all async paths rather than adding duplicate counters.
+- Existing conflict detection must not be weakened to make sequential Save appear successful.
+
+### Current comparative conclusions
+
+Keep from GitNotes:
+- remote-first manifest/tree loading and on-demand blob reads;
+- expected-HEAD/compare-and-swap branch protection;
+- explicit per-document Save and explicit batch Commit;
+- mutation coordination, subject to verifying its exact lock scope;
+- updating known branch HEAD from the successful commit response;
+- refreshing already-open history after successful mutations;
+- no-store GitHub API reads where freshness is required.
+
+Reproduce or verify from MD-Editor:
+- exact-snapshot semantics for local draft cleanup and rebase;
+- preservation of edits made while an earlier local or remote save is in flight;
+- strict validation of commit response SHA and per-path blob SHAs;
+- stale-session/client/branch response rejection after every relevant await;
+- retaining local changes after an ambiguous or failed commit;
+- single-flight behavior for each mutation path, not only one UI button.
+
+Do not copy blindly:
+- MD-Editor's 409 retry that adopts a newer file SHA. First establish whether it can distinguish a harmless race from a real remote content conflict.
+- MD-Editor's tree refresh strategy where GitNotes' remote-first manifest is more efficient.
+- any implementation detail that conflicts with GitNotes' multi-repository, multi-branch workspace model.
+
+## Findings requiring code-level verification
+
+These are audit targets, not confirmed defects:
+
+1. **Potential local-save race in `flushPendingNoteSaves()`.** The current flow appears to clear dirty note/title tracking after awaiting local persistence. Verify whether it checks that the note's content/version is unchanged since the snapshot. If it clears flags unconditionally, a newer edit made during the await could be misclassified as saved. Add a deterministic test before changing implementation.
+2. **Mutation lock coverage.** Map every GitHub write operation (document Save, Working Tree Commit, rename/move/delete and any branch/ref update). Confirm all operations that can mutate the same repository/branch share the same lock key and that independent branches are not unnecessarily serialized.
+3. **Snapshot correctness for batch commit.** Confirm the committed content is the exact snapshot whose local draft is cleaned/rebased, and that newer edits remain dirty.
+4. **Commit response authority.** Confirm every changed path receives a verified blob SHA from the commit result or an equivalent authoritative source. Do not use a possibly stale tree read to overwrite returned commit data.
+5. **Ambiguous network failure.** Confirm that a timeout after GitHub accepted a commit does not cause a blind duplicate commit. Recovery must inspect remote HEAD/history before retry.
+6. **Stale async response coverage.** Audit repository switch, branch switch, tab switch, logout/session change, file reopen and overlapping refreshes.
+7. **Request budget.** Measure actual request counts for tree display, opening one file, refreshing, saving one file and committing a batch. Distinguish required calls from redundant reads; do not optimize by removing concurrency/freshness checks.
+8. **HTTP cache policy.** Confirm which GET endpoints require `no-store`; preserve no-store for branch refs and commit history unless a safe, tested narrower policy is established.
+
+## Ordered implementation plan
+
+Do these steps in order. Update status, evidence, test names and commit SHA in this document after each step.
+
+### Step 0 — Baseline and source map
+Status: `in progress`
+
+- [x] Read MD-Editor Git/autosave/commit orchestration and GitNotes GitHub client/commit/save paths.
+- [x] Record initial architectural comparison and non-transferable behaviors.
+- [ ] Read the complete relevant MD-Editor tests, especially autosave, GitHub client, commit and concurrency contracts.
+- [ ] Read the complete corresponding GitNotes unit and browser tests.
+- [ ] Produce a source map: operation → entry point → queue/lock → remote requests → state update → tests.
+- [ ] Record baseline CI status before code changes.
+
+### Step 1 — Local draft snapshot race
+Status: `pending`
+
+- Reproduce the suspected `flushPendingNoteSaves()` race with a deterministic test: edit A starts persistence; edit B occurs before A resolves; resolving A must not clear B's dirty state or replace B's content.
+- Inspect MD-Editor's exact-snapshot cleanup/rebase implementation and tests.
+- Fix only the confirmed defect, preserving current local storage contracts.
+- Add equivalent coverage for note body and title if they use separate dirty tracking.
+- Run targeted tests, full unit tests, production build and browser tests.
+
+### Step 2 — Git mutation serialization
+Status: `pending`
+
+- Enumerate every GitHub mutation entry point.
+- Verify same-repository/same-branch writes are serialized across all UI entry points and tabs where required.
+- Verify different repositories/branches can proceed independently when safe.
+- Verify lock release on success, error, timeout and session change.
+- Add deterministic race tests; do not rely on timing sleeps.
+
+### Step 3 — Commit snapshot and response validation
+Status: `pending`
+
+- Compare GitNotes batch commit flow line-by-line with MD-Editor's `doCommit()`.
+- Verify immutable snapshot, returned commit SHA, unique per-path blob SHAs and exact-snapshot draft cleanup/rebase.
+- Ensure newer local edits remain pending after an older snapshot commits.
+- Add regression tests for missing/duplicate blob SHAs and edits during commit.
+
+### Step 4 — Conflict and uncertain-result recovery
+Status: `pending`
+
+- Preserve expected-HEAD compare-and-swap.
+- Test a real external branch update between inspection and ref update; GitNotes must reject it and preserve local work.
+- Test timeout/connection loss after the server may have accepted the commit; inspect remote state before any retry.
+- Do not silently adopt a new SHA or force-push.
+- Document user-visible recovery behavior.
+
+### Step 5 — Stale-response and session isolation
+Status: `pending`
+
+- Audit async responses across repository/branch/tab changes, logout and overlapping refreshes.
+- Reuse existing sequence/session guards where sufficient.
+- Add missing guards only at demonstrated gaps.
+- Test that an old response cannot update the newly active workspace.
+
+### Step 6 — Request count and cache audit
+Status: `pending`
+
+- Measure requests for initial repository load, tree display, single-file open, manual refresh, document Save and batch Commit.
+- Compare with MD-Editor's equivalent flows where meaningful.
+- Remove only proven redundant requests.
+- Preserve no-store for freshness-critical branch/history reads unless tests prove an alternative.
+- Record request budgets and why each remaining request is necessary.
+
+### Step 7 — Final regression and documentation
+Status: `pending`
+
+- Run targeted tests, all unit tests, production build and all browser tests.
+- Resolve every failure at its root cause. Do not weaken assertions to obtain green CI.
+- Update this document with final behavior, tests, CI run URL/SHA and remaining limitations.
+- Update `docs/ARCHITECTURE.md` and `docs/PROJECT_DOCS.md` only with verified stable architecture decisions; keep detailed execution history here.
+- Do not report completion until all required checks are green.
+
+## Working log
+
+### 2026-12-14 — Initial comparison
+
+- Compared the MD-Editor commit orchestration in `js/commit-history-ui.js` and its autosave/commit modules with GitNotes' GitHub client, Working Tree commit flow and application Save orchestration.
+- Confirmed MD-Editor's exact-snapshot draft cleanup/rebase, response validation, session-generation checks and single-flight commit guard.
+- Confirmed GitNotes' remote-first manifest/blob loading, expected-HEAD branch protection, explicit Save/Commit split and post-commit history refresh.
+- Identified `flushPendingNoteSaves()` as a potential race to verify, not yet a confirmed bug.
+- No implementation changes were made as part of this research entry.
