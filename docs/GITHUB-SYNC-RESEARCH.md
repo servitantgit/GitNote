@@ -204,3 +204,11 @@ Status: `pending`
 - Confirmed GitNotes' remote-first manifest/blob loading, expected-HEAD branch protection, explicit Save/Commit split and post-commit history refresh.
 - Identified `flushPendingNoteSaves()` as a potential race to verify, not yet a confirmed bug.
 - No implementation changes were made as part of this research entry.
+
+### 2026-12-15 — Internal remote-link diagnostics regression closed
+
+- Regression window: latest known-good `39e75350a5ad12e36f619d7420418e4676d6dd97`; first known-bad `1708234` (internal-link refactor).
+- Root cause: internal-link opening was routed through the shared remote-open hook, but the refactor removed the application's diagnostic context and detailed failure handler. The underlying lazy blob-open path was not the cause; the observable diagnostic contract was lost.
+- Restored repository/branch/source/target context, remote-tree and exact-path evidence, blob/cache/document stages, and GitHub API error details. Added progress callbacks to the shared service and unit coverage for their sequence. Kept the Chromium diagnostic assertion intact.
+- Verified correction commit `717aa5c5c18e94eb61745b7e1f81ea6556642fa8`; CI run 698 / [49421242482](https://github.com/servitantgit/GitNote/actions/runs/49421242482) passed Unit tests, Browser tests (Chromium) and Production build.
+- This closes the internal-link diagnostics regression. No new synchronization behavior or request-count claim is implied.
