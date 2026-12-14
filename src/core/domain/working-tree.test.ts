@@ -33,6 +33,21 @@ describe('buildWorkingTree', () => {
     }]);
   });
 
+  it('uses the current-path baseline when stale duplicate rows exist for a moved document', () => {
+    const duplicateBaseline: RemoteFileBaseline[] = [
+      { ...baseline[0], id: 'repo:old-readme.md', path: 'README.md', sha: 'old-sha' },
+      { ...baseline[0], id: 'repo:Work Notes/README.md', path: 'Work Notes/README.md', sha: 'remote-sha' },
+    ];
+    const documents: WorkingTreeDocument[] = [
+      { id: 'note-1', path: 'Work Notes/README.md', kind: 'note', syncState: 'dirty', baseSha: 'remote-sha' },
+    ];
+
+    expect(buildWorkingTree(duplicateBaseline, documents)).toEqual([{
+      id: 'modified:note-1', kind: 'modified', documentKind: 'note',
+      path: 'Work Notes/README.md', baseSha: 'remote-sha', documentId: 'note-1',
+    }]);
+  });
+
   it('keeps unchanged imported documents out of the working tree', () => {
     expect(buildWorkingTree([baseline[0]], [
       { id: 'note-1', path: 'README.md', kind: 'note', syncState: 'clean', baseSha: 'sha-readme' },

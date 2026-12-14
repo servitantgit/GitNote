@@ -37,11 +37,23 @@ export function buildWorkingTree(
   baseline: RemoteFileBaseline[],
   documents: WorkingTreeDocument[],
 ): WorkingTreeChange[] {
-  const baselineByDocument = new Map(baseline.map(file => [file.documentId, file]));
   const documentsById = new Map(documents.map(document => [document.id, document]));
+  // A document can temporarily have more than one baseline row after a remote
+  // path move (older versions could leave the previous path behind). Compare it
+  // against the row matching its current path, and never emit two changes for
+  // the same document.
+  const baselineByDocument = new Map<string, RemoteFileBaseline>();
+  for (const file of baseline) {
+    const current = documentsById.get(file.documentId);
+    const existing = baselineByDocument.get(file.documentId);
+    if (!existing || (current && file.path === current.path && existing.path !== current.path)) {
+      baselineByDocument.set(file.documentId, file);
+    }
+  }
+  const normalizedBaseline = [...baselineByDocument.values()];
   const changes: WorkingTreeChange[] = [];
 
-  for (const original of baseline) {
+  for (const original of normalizedBaseline) {
     const current = documentsById.get(original.documentId);
     if (!current) {
       changes.push({

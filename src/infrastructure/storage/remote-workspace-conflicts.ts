@@ -204,6 +204,10 @@ export async function resolveRemoteWorkspaceConflict(
           id: baselineFile?.id ?? `${repositoryId}:${path}`, repositoryId, path,
           sha: remoteFile.sha, mode: remoteFile.mode, documentId: document.id, kind: remoteFile.kind,
         };
+        const staleBaselineIds = baseline
+          .filter(file => file.documentId === document.id && file.id !== updatedBaseline.id)
+          .map(file => file.id);
+        if (staleBaselineIds.length) await database.remoteFiles.bulkDelete(staleBaselineIds);
         await database.remoteFiles.put(updatedBaseline);
         result.updatedDocumentIds.push(document.id);
         return;
@@ -291,6 +295,10 @@ export async function resolveRemoteWorkspaceConflict(
         id: baselineFile?.id ?? `${repositoryId}:${path}`, repositoryId, path,
         sha: remoteFile.sha, mode: remoteFile.mode, documentId: documentId!, kind: remoteFile.kind,
       };
+      const staleBaselineIds = baseline
+        .filter(file => file.documentId === documentId && file.id !== updatedBaseline.id)
+        .map(file => file.id);
+      if (staleBaselineIds.length) await database.remoteFiles.bulkDelete(staleBaselineIds);
       await database.remoteFiles.put(updatedBaseline);
       if (targetNode && targetNode.path === path) {
         targetNode.documentId = documentId;
