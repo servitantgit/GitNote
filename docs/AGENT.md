@@ -215,3 +215,15 @@ For every suspected regression, complete and record the following investigation 
 8. **Verify the fix against the regression window.** Run the focused test and adjacent scenarios, then the complete required CI suite. Confirm the original failing behavior is restored and no neighboring behavior regressed.
 
 For non-trivial regressions, send the user the concise investigation result (known-good commit, first known-bad commit, changed code, causal mechanism and evidence) before making the fix. Do not create a sequence of speculative corrective commits. A green unit-test job does not close a regression while its browser-level contract remains broken.
+
+## 9. Fast regression triage and diagnostic preservation
+
+Use this sequence to shorten investigation time without skipping root-cause analysis:
+
+1. Fetch the failing workflow's jobs and logs together; identify the first failing step and exact test/scenario before reading unrelated output.
+2. For browser failures, inspect the assertion plus its trace, screenshot, console and network evidence. For build/type failures, use the first compiler error rather than downstream noise.
+3. Establish the latest green and first red commits for that same scenario, then inspect only the relevant changed paths first. Expand the comparison if the causal path crosses module boundaries.
+4. Re-run the narrowest deterministic reproducer locally or in CI where possible. After a confirmed fix, run adjacent tests and the complete required workflow.
+5. Keep an evidence note containing the regression window, causal code path, observed symptom and proof that the fix restores the intended contract. Do not repeat already completed investigation unless new evidence contradicts it.
+
+**Diagnostics are part of the behavior contract.** When extracting or reusing a workflow, preserve its structured progress stages, contextual details and failure information unless a deliberate replacement is specified. Treat diagnostic output as user-visible functionality when tests or support workflows depend on it. Add tests for both successful stage progression and failure rendering; do not replace detailed diagnostics with a generic error string.
