@@ -443,7 +443,7 @@ The Chromium mobile image regression test verifies that Markdown images remain p
 
 ### Note header and action-control visual consistency
 
-- The Markdown note header now renders the editable filename as the final segment of the breadcrumb (`Нотатки / filename`) instead of placing it on a separate heading row. The filename input remains the same control and continues to call the existing title-update path; persistence, rename behavior, and document identity are unchanged.
+- The Markdown note header renders the editable filename after only the actual repository-relative parent folders. The repository root is not represented by a synthetic `Нотатки`/`Notes` breadcrumb segment. New notes created at the workspace root use a root-level path; notes created inside a selected folder remain in that folder. The filename input continues to use the existing title-update path.
 - Reduced the filename typography and constrained its desktop width so the header consumes less vertical space and leaves more room for the editor. On narrow screens the path remains a single logical row, while action controls wrap below it to remain reachable.
 - Unified Save, attachment, download, print, and delete controls within the note action row: consistent 34px control height, border, surface, radius, spacing, hover/focus treatment, and disabled behavior. Their semantic emphasis and actions remain unchanged.
 - Updated the mobile layout regression to verify that the breadcrumb root and editable filename share a row, with actions below. Verify Unit tests, Chromium browser tests, and Production build on the exact latest `main` SHA before considering the change complete.
@@ -452,7 +452,7 @@ The Chromium mobile image regression test verifies that Markdown images remain p
 
 ## Note header and action controls
 - The note filename remains directly editable in the breadcrumb path, after the parent-folder segments. Do not render a second, separate title/rename row; this keeps the document header compact and gives the editor more horizontal space.
-- The breadcrumb uses the repository-relative parent path, while the filename input edits only the document title. The leading `Notes` directory is represented by the localized `Нотатки` root label.
+- The breadcrumb uses only actual repository-relative parent folders, while the filename input edits only the document title. The repository root has no synthetic label or path segment. New notes created with no selected folder are placed directly in the repository root.
 - All direct note-header action buttons use the same bordered control surface, dimensions, radius, hover/focus treatment and disabled state. Icon-only actions keep a square footprint; labeled actions retain their text. Do not style Save and attachments as a separate visual family.
 
 - Mobile note-header layout keeps the editable filename inline with the localized breadcrumb. The action controls wrap to a separate row; the breadcrumb and filename shrink within the available width rather than forcing page-level horizontal scrolling.
