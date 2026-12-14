@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EditorState } from '@codemirror/state';
 import type { DocumentScrollPosition } from '../modules/editor/navigation/scroll-position';
-import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, PanelLeftOpen, Trash2, X, LockKeyhole, FilePlus2, Plus, Github, Copy, RotateCcw, Save, Files, History, LogOut } from 'lucide-react';
+import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, PanelLeftOpen, Trash2, X, LockKeyhole, FilePlus2, Plus, Copy, RotateCcw, Save, Files, History, LogOut } from 'lucide-react';
 import { WorkspaceCreateMenu } from '../modules/workspace/WorkspaceCreateMenu';
 import { createOfficeDocumentBlob, type OfficeDocumentKind } from '../modules/documents/create-office-document';
 import { EditorWorkspace } from '../modules/editor/EditorWorkspace';
@@ -1851,10 +1851,20 @@ export function App() {
       <header className="topbar">
         <button className="icon-button mobile-toggle" aria-label="Перемкнути навігацію" title={sidebarOpen ? 'Згорнути бічну панель' : 'Розгорнути бічну панель'} onClick={toggleSidebar}>{sidebarOpen ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}</button>
         <div className="brand-mark">G</div><strong className="brand-name">GitNotes</strong>
-        <div className="repo-indicator" data-testid="active-repository-label" aria-label="Активний робочий простір"><GitBranch size={15} /><span>{activeRepository.id === LOCAL_REPOSITORY_ID ? activeRepository.name : `${activeRepository.owner}/${activeRepository.name} · ${activeRepository.selectedBranch ?? activeRepository.defaultBranch}`}</span></div>
+        <button
+          type="button"
+          className="repo-indicator repo-picker-trigger"
+          data-testid="active-repository-label"
+          aria-label="Активний репозиторій"
+          title="Обрати репозиторій або гілку"
+          onClick={() => setGithubConnectionOpen(true)}
+          disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteFileLoadingPaths.size > 0 || githubConnectionOpen}
+        >
+          <GitBranch size={15} />
+          <span>{activeRepository.id === LOCAL_REPOSITORY_ID ? activeRepository.name : `${activeRepository.owner}/${activeRepository.name} · ${activeRepository.selectedBranch ?? activeRepository.defaultBranch}`}</span>
+        </button>
         <div className="top-actions">
           {readGitHubAccessToken() && <button className="icon-button" aria-label={logoutInProgress ? 'Вихід…' : 'Вийти з акаунта'} title="Вийти з акаунта й очистити локальні дані" onClick={() => void logout()} disabled={logoutInProgress || saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteFileLoadingPaths.size > 0 || githubConnectionOpen || Object.values(binaryUiState).some(state => state.saveState === 'saving')}><LogOut size={18} /></button>}
-          <button className="icon-button" aria-label="Репозиторії GitHub" title="Обрати репозиторій GitHub" onClick={() => setGithubConnectionOpen(true)} disabled={saveState === 'loading'}><Github size={18} /></button>
           <button className="icon-button" aria-label="Пошук у робочому просторі" title="Пошук по всіх локальних нотатках і документах" onClick={() => setSearchOpen(true)} disabled={saveState === 'loading'}><Search size={18} /></button>
           <button className="icon-button" aria-label="Довідка" title="Довідка" onClick={() => setHelpOpen(true)}><CircleHelp size={18} /></button>
           <button className="icon-button" aria-label="Налаштування" title="Налаштування" onClick={() => setSettingsOpen(true)}><Settings size={18} /></button>
