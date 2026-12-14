@@ -45,7 +45,7 @@ export function useDocumentSave() {
       timer.current = null;
       setSaveState('saving');
       items.forEach(item => transitionDocument(item.id, { type: 'save-start' }));
-      void Promise.all(items.map(operation))
+      void Promise.all(items.map(item => operation(item)))
         .then(() => {
           if (sequence.current !== currentSequence) return;
           items.forEach(onSaved);
@@ -79,7 +79,7 @@ export function useDocumentSave() {
     setSaveState('saving');
     items.forEach(item => transitionDocument(item.id, { type: 'save-start' }));
     try {
-      await Promise.all(items.map(operation));
+      await Promise.all(items.map(item => operation(item)));
       items.forEach(onSaved);
       setSaveState('saved');
     } catch (error) {
