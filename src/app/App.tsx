@@ -1596,15 +1596,7 @@ export function App() {
       setStorageError(null);
       });
     } catch (error) {
-      if (error instanceof GitHubConflictError) {
-        setWorkingTreeError('Гілка GitHub змінилася під час створення коміту. Локальні зміни збережені. Завантажую огляд віддалених змін.');
-        await checkRemoteRepository();
-      } else if (error instanceof GitHubRateLimitError) {
-        const seconds = Math.max(1, Math.ceil(error.retryAfterMs / 1000));
-        setWorkingTreeError(`GitHub обмежив частоту запитів. Повторіть коміт приблизно через ${seconds} с. Локальні зміни збережені.`);
-      } else {
-        setWorkingTreeError(error instanceof Error ? error.message : 'Не вдалося створити коміт.');
-      }
+      if (error instanceof GitHubConflictError) await checkRemoteRepository();
     }
   };
 
