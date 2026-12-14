@@ -1591,9 +1591,15 @@ export function App() {
       }
       setRemoteInspection(null);
       setRemoteCheckError(null);
-      setWorkingTreeNotice(`Коміт створено: ${result.commit.sha.slice(0, 7)}`);
-      setWorkingTreeError(null);
       setStorageError(null);
+      return result;
+      }, {
+        getNotice: result => `Коміт створено: ${result.commit.sha.slice(0, 7)}`,
+        getErrorMessage: error => error instanceof GitHubConflictError
+          ? 'Гілка GitHub змінилася під час створення коміту. Локальні зміни збережені. Завантажую огляд віддалених змін.'
+          : error instanceof GitHubRateLimitError
+            ? `GitHub обмежив частоту запитів. Повторіть коміт приблизно через ${Math.max(1, Math.ceil(error.retryAfterMs / 1000))} с. Локальні зміни збережені.`
+            : error instanceof Error ? error.message : 'Не вдалося створити коміт.',
       });
     } catch (error) {
       if (error instanceof GitHubConflictError) await checkRemoteRepository();
