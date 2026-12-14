@@ -72,7 +72,7 @@ export function useRemoteOpen(): RemoteOpenSession {
   }, [beginFileOpen, finishFileOpen, isLatest, setFileLoading]);
 
   const openRemoteFile = useCallback((request: RemoteFileOpenRequest) => {
-    const key = `${request.node.repositoryId}\\u0000${request.node.path}`;
+    const key = `${request.node.repositoryId}\u0000${request.node.path}`;
     return runFileOpen(key, true, async context => {
       try {
         await openRemoteWorkspaceFile(request, context);
