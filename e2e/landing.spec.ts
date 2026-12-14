@@ -52,13 +52,12 @@ test('routes GitHub OAuth directly to repository and branch selection, then open
 
   await expect(page).toHaveURL(/\/app$/);
   await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
-  await expect(page.getByLabel('Репозиторій', { exact: true })).toHaveValue('owner/notes');
-  await expect(page.getByLabel('Гілка')).toHaveValue('main');
+  await expect(page.getByRole('list', { name: 'Доступні репозиторії' })).toContainText('owner/notes');
   await expect.poll(() => page.evaluate(() => window.sessionStorage.getItem('gitnotes.github.access-token')))
     .toBe('example-access-token');
   await expect.poll(() => new URL(page.url()).hash).toBe('');
 
-  await page.getByRole('button', { name: 'Підключити', exact: true }).click();
+  await page.getByRole('button', { name: /owner\\/notes/ }).click();
   await expect(page.getByLabel('Активний репозиторій')).toHaveValue('github:owner/notes#main');
   await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toHaveCount(0);
