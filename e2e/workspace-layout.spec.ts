@@ -356,7 +356,9 @@ test('mobile note header keeps the editable filename inline with its breadcrumb 
     };
   });
 
-  expect(layout.hasSyntheticRoot).toBe(false);\n  expect(layout.folderCount).toBe(0);\n  expect(Math.abs(layout.breadcrumbTop - layout.titleTop)).toBeLessThanOrEqual(2);
+  expect(layout.hasSyntheticRoot).toBe(false);
+  expect(layout.folderCount).toBe(0);
+  expect(Math.abs(layout.breadcrumbTop - layout.titleTop)).toBeLessThanOrEqual(2);
   expect(layout.titleWidth).toBeGreaterThan(80);
   expect(layout.actionsTop).toBeGreaterThanOrEqual(layout.titleBottom);
   expect(layout.actionsRight).toBeLessThanOrEqual(layout.headerRight + 1);
