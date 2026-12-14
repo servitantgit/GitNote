@@ -17,9 +17,13 @@ export function Outline({ content, coordinator }: Props) {
 
   useEffect(() => coordinator.subscribe(setPosition), [coordinator]);
 
+  // CodeMirror keeps a small top inset when scrolling a line into view.
+  // Treat headings in the first two visible source lines as active so a heading
+  // selected from the outline is highlighted even when the viewport starts just above it.
+  const activationLine = position.line > 0 ? position.line + 2 : position.line;
   let activeIndex = -1;
   for (let index = 0; index < headings.length; index += 1) {
-    if (headings[index].line <= position.line) activeIndex = index;
+    if (headings[index].line <= activationLine) activeIndex = index;
     else break;
   }
 
