@@ -12,14 +12,11 @@
 .github-repository-item{border-bottom:1px solid var(--border)}
 .github-repository-row{display:flex;align-items:center;gap:8px;min-height:43px}
 .github-repository-option{flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:10px 8px;border:0;background:transparent;color:var(--text);text-align:left;font:inherit;cursor:pointer}
-.github-repository-option:hover,.github-repository-branch-button:hover{background:var(--hover,rgba(127,127,127,.09))}
-.github-repository-option:disabled,.github-repository-branch-button:disabled{opacity:.55;cursor:wait}
+.github-repository-option:hover{background:var(--hover,rgba(127,127,127,.09))}
+.github-repository-option:disabled{opacity:.55;cursor:wait}
 .github-repository-name{min-width:0;overflow-wrap:anywhere;font-size:12px;font-weight:600}
 .github-repository-private{flex:none;padding:2px 5px;border:1px solid var(--border);border-radius:4px;color:var(--muted);font-size:10px}
 .github-repository-status{flex:none;color:var(--muted);font-size:11px}
-.github-repository-branch-button{flex:none;padding:7px 8px;border:0;border-radius:6px;background:transparent;color:var(--muted);font:inherit;font-size:11px;cursor:pointer}
-.github-branch-picker{padding:0 8px 9px}
-.github-branch-picker select{width:100%;height:34px;padding:5px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font:inherit;font-size:12px}
 .github-connection-body [role=status]{margin:9px 0;color:var(--muted);font-size:12px}
 .github-connection-error{margin:12px 0;color:var(--danger);font-size:12px;overflow-wrap:anywhere}
 .github-connection-muted{margin:10px 8px;color:var(--muted);font-size:12px}
@@ -28,4 +25,3 @@
 .github-local-workspace-option:hover{border-color:var(--accent);background:var(--hover,rgba(127,127,127,.09))}
 .github-local-workspace-option:disabled{opacity:.55;cursor:wait}
 .github-local-workspace-option span:last-child{color:var(--muted);font-size:11px}
-@media(max-width:600px){.github-connection-body{padding:12px}.github-connection-header{padding:13px 12px}.github-repository-branch-button{padding:7px 5px}}

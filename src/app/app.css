@@ -914,3 +914,20 @@ html[data-theme="black"] .html-document-viewer .de-root {
   .account-menu-trigger { width: 30px; height: 30px; }
   .account-menu-popover { right: -2px; width: min(224px, calc(100vw - 16px)); }
 }
+
+/* Repository branch selection lives beside the workspace file tree. */
+.workspace-tree-heading-main { display:flex; min-width:0; align-items:center; gap:9px; }
+.workspace-branch-picker { position:relative; min-width:0; }
+.workspace-branch-trigger { display:inline-flex; max-width:142px; min-height:27px; align-items:center; gap:5px; padding:4px 7px; border:1px solid var(--border); border-radius:6px; background:var(--surface); color:var(--muted); font:inherit; font-size:11px; cursor:pointer; }
+.workspace-branch-trigger span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.workspace-branch-trigger:hover:not(:disabled), .workspace-branch-trigger[aria-expanded="true"] { border-color:var(--accent); color:var(--text); }
+.workspace-branch-trigger:disabled { opacity:.55; cursor:wait; }
+.workspace-branch-menu { position:absolute; z-index:40; top:calc(100% + 5px); left:0; min-width:170px; max-width:min(240px,calc(100vw - 32px)); max-height:260px; overflow:auto; padding:5px; border:1px solid var(--border); border-radius:8px; background:var(--panel); box-shadow:0 12px 30px rgba(0,0,0,.18); }
+.workspace-branch-menu button { display:block; width:100%; padding:7px 9px; border:0; border-radius:5px; background:transparent; color:var(--text); font:inherit; font-size:12px; text-align:left; cursor:pointer; }
+.workspace-branch-menu button:hover:not(:disabled), .workspace-branch-menu button.selected { background:var(--hover); }
+.workspace-branch-menu button:disabled { opacity:.55; cursor:wait; }
+.workspace-branch-message,.workspace-branch-error { display:block; padding:7px 9px; color:var(--muted); font-size:11px; overflow-wrap:anywhere; }
+.workspace-branch-error { color:var(--danger); }
+.repository-visibility-private { flex:none; color:#219653; }
+.repository-visibility-public { flex:none; color:#dc3545; }
+@media(max-width:700px) { .workspace-branch-trigger { max-width:112px; } }

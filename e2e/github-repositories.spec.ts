@@ -15,7 +15,9 @@ test('lists GitHub repositories and connects the selected branch tree', async ({
       status, json, headers: { 'access-control-allow-origin': '*' },
     });
     const url = new URL(route.request().url());
-    if (url.pathname === '/user/repos') {
+    if (url.pathname === '/repos/owner/notes') {
+      await fulfillJson({ id: 42, name: 'notes', full_name: 'owner/notes', private: true, description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' } });
+    } else if (url.pathname === '/user/repos') {
       await fulfillJson([{
         id: 42, name: 'notes', full_name: 'owner/notes', private: true,
         description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' },
@@ -55,24 +57,25 @@ test('lists GitHub repositories and connects the selected branch tree', async ({
   await expect(page.getByRole('heading', { name: 'Репозиторії GitHub' })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Доступні репозиторії' })).toContainText('owner/notes');
   await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
-  await expect(page.getByTestId('active-repository-label')).toContainText('owner/notes · main');
+  await expect(page.getByTestId('active-repository-label')).toContainText('notes');
+  await expect(page.getByLabel('Приватний репозиторій')).toBeVisible();
   await expect(page.getByRole('button', { name: 'main.md', exact: true })).toBeVisible();
 
   await repositoryButton.click();
-  await page.getByRole('button', { name: 'Інша гілка для owner/notes' }).click();
-  await page.getByLabel('Гілка репозиторію owner/notes').selectOption('develop');
+  await page.getByRole('button', { name: 'Поточна гілка: main' }).click();
+  await page.getByRole('menuitemradio', { name: 'develop' }).click();
 
   await page.getByRole('button', { name: 'Активний репозиторій' }).click();
   await expect(page.getByRole('region', { name: 'Додані репозиторії' })).toHaveCount(0);
   await expect(page.getByTestId('active-repository-label')).toBeVisible();
   const activeRepository = page.getByTestId('active-repository-label');
-  await expect(activeRepository).toContainText('owner/notes · develop');
+  await expect(activeRepository).toContainText('notes');
   await page.getByRole('button', { name: 'Відкрити локальний робочий простір' }).click();
   await expect(activeRepository).toContainText('Локальний робочий простір');
 
-  await repositoryButton.click();
-  await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
-  await expect(activeRepository).toContainText('owner/notes · main');
+  await page.getByRole('button', { name: 'Поточна гілка: develop' }).click();
+  await page.getByRole('menuitemradio', { name: 'main' }).click();
+  await expect(activeRepository).toContainText('notes');
 });
 
 
@@ -97,7 +100,9 @@ test('keeps each connected branch in an independent local workspace', async ({ p
     });
     const url = new URL(route.request().url());
     if (route.request().method() !== 'GET') writes.push(route.request().method() + ' ' + url.pathname);
-    if (url.pathname === '/user/repos') {
+    if (url.pathname === '/repos/owner/notes') {
+      await fulfillJson({ id: 42, name: 'notes', full_name: 'owner/notes', private: true, description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' } });
+    } else if (url.pathname === '/user/repos') {
       await fulfillJson([{
         id: 42, name: 'notes', full_name: 'owner/notes', private: true,
         description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' },
@@ -138,7 +143,7 @@ test('keeps each connected branch in an independent local workspace', async ({ p
   await repositoryButton.click();
   await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
   const activeRepository = page.getByTestId('active-repository-label');
-  await expect(activeRepository).toContainText('owner/notes · main');
+  await expect(activeRepository).toContainText('notes');
   const mainFile = page.getByRole('button', { name: 'main.md', exact: true });
   await expect(mainFile).toBeVisible();
   const initialMainValidation = page.waitForRequest(request => request.url().endsWith('/git/ref/heads/main'));
@@ -165,15 +170,15 @@ test('keeps each connected branch in an independent local workspace', async ({ p
   })).toBe('# Main branch local edit');
 
   await repositoryButton.click();
-  await page.getByRole('button', { name: 'Інша гілка для owner/notes' }).click();
-  await page.getByLabel('Гілка репозиторію owner/notes').selectOption('develop');
-  await expect(activeRepository).toContainText('owner/notes · develop');
+  await page.getByRole('button', { name: 'Поточна гілка: main' }).click();
+  await page.getByRole('menuitemradio', { name: 'develop' }).click();
+  await expect(activeRepository).toContainText('notes');
   await expect(page.getByRole('button', { name: 'develop.md', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'main.md', exact: true })).toHaveCount(0);
 
   await repositoryButton.click();
   await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
-  await expect(activeRepository).toContainText('owner/notes · main');
+  await expect(activeRepository).toContainText('notes');
   await expect(page.getByRole('button', { name: 'main.md', exact: true })).toBeVisible();
   await page.waitForLoadState('networkidle');
   const mainVersionChoice = page.getByRole('dialog', { name: 'Є локальна та віддалена версії' });
@@ -182,9 +187,9 @@ test('keeps each connected branch in an independent local workspace', async ({ p
   }
   await expect(page.locator('.cm-content')).toContainText('Main branch local edit');
   await repositoryButton.click();
-  await page.getByRole('button', { name: 'Інша гілка для owner/notes' }).click();
-  await page.getByLabel('Гілка репозиторію owner/notes').selectOption('develop');
-  await expect(activeRepository).toContainText('owner/notes · develop');
+  await page.getByRole('button', { name: 'Поточна гілка: main' }).click();
+  await page.getByRole('menuitemradio', { name: 'develop' }).click();
+  await expect(activeRepository).toContainText('notes');
   await expect(page.getByRole('button', { name: 'develop.md', exact: true })).toBeVisible();
   expect(writes).toEqual([]);
 });
@@ -237,7 +242,7 @@ test('Git and commit history open as separate sidebar contexts', async ({ page }
   await page.goto('/app');
   await page.getByRole('button', { name: 'Активний репозиторій' }).click();
   await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
-  await expect(page.getByTestId('active-repository-label')).toContainText('owner/notes · main');
+  await expect(page.getByTestId('active-repository-label')).toContainText('notes');
 
   const files = page.getByRole('tab', { name: 'Файли' });
   const git = page.getByRole('tab', { name: 'Git' });
@@ -321,7 +326,7 @@ test('shows MD-Editor-style modified markers only after a remote document is edi
   await page.goto('/app');
   await page.getByRole('button', { name: 'Активний репозиторій' }).click();
   await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
-  await expect(page.getByTestId('active-repository-label')).toContainText('owner/notes · main');
+  await expect(page.getByTestId('active-repository-label')).toContainText('notes');
 
   const file = page.getByRole('button', { name: 'README.md', exact: true });
   await expect(file).toBeVisible();

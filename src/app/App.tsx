@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EditorState } from '@codemirror/state';
 import type { DocumentScrollPosition } from '../modules/editor/navigation/scroll-position';
-import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, PanelLeftOpen, Trash2, X, LockKeyhole, FilePlus2, Plus, Copy, RotateCcw, Save, Files, History, LogOut, UserRound } from 'lucide-react';
+import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, PanelLeftOpen, Trash2, X, LockKeyhole, LockKeyholeOpen, FilePlus2, Plus, Copy, RotateCcw, Save, Files, History, LogOut, UserRound } from 'lucide-react';
 import { WorkspaceCreateMenu } from '../modules/workspace/WorkspaceCreateMenu';
 import { createOfficeDocumentBlob, type OfficeDocumentKind } from '../modules/documents/create-office-document';
 import { EditorWorkspace } from '../modules/editor/EditorWorkspace';
@@ -22,6 +22,7 @@ import { resolveLocalWorkspaceImage } from '../infrastructure/storage/local-work
 import { downloadRemoteWorkspaceImage } from '../infrastructure/github/remote-workspace-image-resolver';
 import { isWorkspaceSystemFile, parentWorkspacePath, resolveWorkspaceLinkPath, validateWorkspaceName, workspacePathName, type WorkspaceFileNode } from '../core/domain/workspace-file-system';
 import { WorkspaceFileTree } from '../modules/workspace/WorkspaceFileTree';
+import { WorkspaceBranchPicker } from '../modules/workspace/WorkspaceBranchPicker';
 import { WorkingTreePanel } from '../modules/workspace/WorkingTreePanel';
 import { CommitHistoryDialog } from '../modules/workspace/CommitHistoryDialog';
 import { readWorkingTree } from '../infrastructure/storage/local-working-tree';
@@ -299,6 +300,26 @@ export function App() {
       setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти стан робочого простору.');
     });
   }, []);
+
+  useEffect(() => {
+    if (activeRepository.id === LOCAL_REPOSITORY_ID || typeof activeRepository.isPrivate === 'boolean') return;
+    const token = readGitHubAccessToken();
+    if (!token) return;
+    let cancelled = false;
+    void new GitHubClient(token, activeRepository.owner, activeRepository.name).getRepository()
+      .then(repository => {
+        if (cancelled) return;
+        const manager = managerRef.current;
+        const current = manager?.getSnapshot().repositories.find(item => item.id === activeRepository.id);
+        if (manager && current) {
+          manager.registerRepository({ ...current, isPrivate: repository.private });
+          persistWorkspace(manager);
+        }
+      })
+      .catch(() => { /* Keep visibility unknown when GitHub metadata is unavailable. */ });
+    return () => { cancelled = true; };
+  }, [activeRepository.id, activeRepository.isPrivate, activeRepository.name, activeRepository.owner, persistWorkspace]);
+
 
   const refreshFileNodes = useCallback(async (repositoryId = activeRepositoryId) => {
     setFileNodes(await listWorkspaceTree(repositoryId));
@@ -1533,7 +1554,7 @@ export function App() {
     let headSha = existing?.lastKnownHead;
     if (!existing) manager.registerRepository({
       id: repositoryId, owner: repository.owner.login, name: repository.name,
-      defaultBranch: repository.default_branch, selectedBranch: selection.branch,
+      defaultBranch: repository.default_branch, selectedBranch: selection.branch, isPrivate: repository.private,
     });
     manager.activateRepository(repositoryId);
     try {
@@ -1566,7 +1587,7 @@ export function App() {
     }
     manager.registerRepository({
       id: repositoryId, owner: repository.owner.login, name: repository.name,
-      defaultBranch: repository.default_branch, selectedBranch: selection.branch, lastKnownHead: headSha,
+      defaultBranch: repository.default_branch, selectedBranch: selection.branch, isPrivate: repository.private, lastKnownHead: headSha,
     });
     manager.activateRepository(repositoryId);
     setSelectedFolderPath('');
@@ -1888,12 +1909,14 @@ export function App() {
           className="repo-indicator repo-picker-trigger"
           data-testid="active-repository-label"
           aria-label="Активний репозиторій"
-          title="Обрати репозиторій або гілку"
+          title="Обрати репозиторій"
           onClick={() => setGithubConnectionOpen(true)}
           disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteFileLoadingPaths.size > 0 || githubConnectionOpen}
         >
           <GitBranch size={15} />
-          <span>{activeRepository.id === LOCAL_REPOSITORY_ID ? activeRepository.name : `${activeRepository.name} · ${activeRepository.selectedBranch ?? activeRepository.defaultBranch}`}</span>
+          <span>{activeRepository.name}</span>
+          {isRemoteRepository && activeRepository.isPrivate === true && <LockKeyhole className="repository-visibility-private" size={15} aria-label="Приватний репозиторій" title="Приватний репозиторій. Нотатки доступні лише користувачам із доступом." />}
+          {isRemoteRepository && activeRepository.isPrivate === false && <LockKeyholeOpen className="repository-visibility-public" size={15} aria-label="Публічний репозиторій" title="Репозиторій відкритий. Нотатки з цього репозиторію видні всім." />}
         </button>
         <div className="top-actions">
           <button className="icon-button" aria-label="Пошук у робочому просторі" title="Пошук по всіх локальних нотатках і документах" onClick={() => setSearchOpen(true)} disabled={saveState === 'loading'}><Search size={18} /></button>
@@ -1953,7 +1976,15 @@ export function App() {
           </nav>
           {sidebarView === 'files' && <>
             <div className="sidebar-heading workspace-tree-heading">
-              <span>ФАЙЛИ</span>
+              <div className="workspace-tree-heading-main">
+                <span>ФАЙЛИ</span>
+                {isRemoteRepository && <WorkspaceBranchPicker owner={activeRepository.owner} repository={activeRepository.name} currentBranch={activeRepository.selectedBranch ?? activeRepository.defaultBranch} onSelectBranch={async branch => {
+                  const token = readGitHubAccessToken();
+                  if (!token) throw new Error('Авторизація GitHub відсутня.');
+                  const repository = await new GitHubClient(token, activeRepository.owner, activeRepository.name).getRepository();
+                  await connectGitHubRepository({ repository, branch });
+                }} disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteFileLoadingPaths.size > 0} />}
+              </div>
               <div className="sidebar-tree-actions">
                 <WorkspaceCreateMenu onCreateNote={() => void createNote()} onCreateOffice={kind => void createOfficeDocument(kind)} disabled={saveState === 'loading'} />
                 <button className="icon-button" aria-label="Створити папку" title="Створити вкладену папку" onClick={() => void createFolder()} disabled={saveState === 'loading'}><FolderPlus size={16} /></button>

@@ -16,6 +16,8 @@ export interface WorkspaceRepository {
   defaultBranch: string;
   /** User-selected branch; defaults to the repository's default branch. */
   selectedBranch?: string;
+  /** Cached GitHub visibility used by the workspace header. */
+  isPrivate?: boolean;
   lastKnownHead?: string;
 }
 

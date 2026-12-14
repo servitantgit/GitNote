@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { Github, X } from 'lucide-react';
 import { useModalDialog } from '../../shared/ui/use-modal-dialog';
-import { GitHubClient, type GitHubBranch, type GitHubRepository } from '../../infrastructure/github/github-client';
+import { GitHubClient, type GitHubRepository } from '../../infrastructure/github/github-client';
 import { readGitHubAccessToken } from '../../infrastructure/github/github-session';
 import './github-connection-dialog.css';
 
@@ -21,10 +21,7 @@ export function GitHubConnectionDialog({ onConnect, onSelectLocal, onClose }: Pr
   const [token] = useState(() => readGitHubAccessToken());
   const [repositories, setRepositories] = useState<GitHubRepository[]>([]);
   const [search, setSearch] = useState('');
-  const [branchRepository, setBranchRepository] = useState('');
-  const [branches, setBranches] = useState<GitHubBranch[]>([]);
   const [loadingRepositories, setLoadingRepositories] = useState(Boolean(token));
-  const [loadingBranches, setLoadingBranches] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [connectingBranch, setConnectingBranch] = useState<string | null>(null);
   const [selectingLocal, setSelectingLocal] = useState(false);
@@ -58,12 +55,12 @@ export function GitHubConnectionDialog({ onConnect, onSelectLocal, onClose }: Pr
     if (event.target === event.currentTarget) onClose();
   };
 
-  const openRepository = async (repository: GitHubRepository, branch = 'main') => {
+  const openRepository = async (repository: GitHubRepository) => {
     if (connectingBranch) return;
-    setConnectingBranch(branch);
+    setConnectingBranch(repository.default_branch);
     setError(null);
     try {
-      await onConnect({ repository, branch });
+      await onConnect({ repository, branch: repository.default_branch });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Не вдалося відкрити репозиторій GitHub.');
       setConnectingBranch(null);
@@ -79,28 +76,6 @@ export function GitHubConnectionDialog({ onConnect, onSelectLocal, onClose }: Pr
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Не вдалося відкрити локальний робочий простір.');
       setSelectingLocal(false);
-    }
-  };
-
-  const showOtherBranches = async (repository: GitHubRepository) => {
-    if (!token || loadingBranches || connectingBranch) return;
-    if (branchRepository === repository.full_name) {
-      setBranchRepository('');
-      setBranches([]);
-      return;
-    }
-    setBranchRepository(repository.full_name);
-    setBranches([]);
-    setError(null);
-    setLoadingBranches(true);
-    try {
-      const branchClient = new GitHubClient(token, repository.owner.login, repository.name);
-      const items = await branchClient.listRepositoryBranches();
-      setBranches(items.filter(branch => branch.name !== 'main'));
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Не вдалося завантажити гілки репозиторію.');
-    } finally {
-      setLoadingBranches(false);
     }
   };
 
@@ -139,57 +114,25 @@ export function GitHubConnectionDialog({ onConnect, onSelectLocal, onClose }: Pr
               />
               {loadingRepositories ? <p role="status">Завантаження репозиторіїв…</p> : (
                 <div className="github-repository-list" role="list" aria-label="Доступні репозиторії">
-                  {filteredRepositories.map(repository => {
-                    const branchPickerOpen = branchRepository === repository.full_name;
-                    return (
+                  {filteredRepositories.map(repository => (
                       <div className="github-repository-item" key={repository.id} role="listitem">
                         <div className="github-repository-row">
                           <button
                             type="button"
                             className="github-repository-option"
                             aria-label={`Відкрити ${repository.full_name}`}
-                            onClick={() => void openRepository(repository, 'main')}
+                            onClick={() => void openRepository(repository)}
                             disabled={Boolean(connectingBranch)}
                           >
                             <span className="github-repository-name">{repository.full_name}</span>
                             {repository.private && <span className="github-repository-private">Приватний</span>}
-                            {connectingBranch === 'main' && <span className="github-repository-status">Відкриття…</span>}
+                            {connectingBranch === repository.default_branch && <span className="github-repository-status">Відкриття…</span>}
                           </button>
-                          <button
-                            type="button"
-                            className="github-repository-branch-button"
-                            aria-label={`Інша гілка для ${repository.full_name}`}
-                            aria-expanded={branchPickerOpen}
-                            onClick={() => void showOtherBranches(repository)}
-                            disabled={Boolean(connectingBranch) || loadingBranches}
-                          >
-                            Інша гілка
-                          </button>
+
                         </div>
-                        {branchPickerOpen && (
-                          <div className="github-branch-picker">
-                            {loadingBranches ? <p role="status">Завантаження гілок…</p> : (
-                              <select
-                                aria-label={`Гілка репозиторію ${repository.full_name}`}
-                                defaultValue=""
-                                onChange={event => {
-                                  if (event.target.value) void openRepository(repository, event.target.value);
-                                }}
-                                disabled={Boolean(connectingBranch) || branches.length === 0}
-                              >
-                                <option value="" disabled>{branches.length ? 'Оберіть гілку…' : 'Інших гілок немає'}</option>
-                                {branches.map(branch => (
-                                  <option key={branch.name} value={branch.name}>
-                                    {branch.name}
-                                  </option>
-                                ))}
-                              </select>
-                            )}
-                          </div>
-                        )}
+
                       </div>
-                    );
-                  })}
+                  ))}
                   {!filteredRepositories.length && <p className="github-connection-muted">{repositories.length ? 'Нічого не знайдено.' : 'Для цього GitHub-акаунта репозиторіїв не знайдено.'}</p>}
                 </div>
               )}
