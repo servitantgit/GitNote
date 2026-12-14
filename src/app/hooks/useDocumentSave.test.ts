@@ -27,6 +27,50 @@ describe('useDocumentSave', () => {
     expect(result.current.hasPending()).toBe(true);
   });
 
+
+  it('owns the debounced autosave lifecycle and marks documents saved', async () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useDocumentSave());
+    const item = { id: 'note-autosave', updatedAt: 1 };
+    const operation = vi.fn(async () => undefined);
+    const onSaved = vi.fn(() => result.current.clearDirty(item.id));
+    const onError = vi.fn();
+
+    act(() => {
+      result.current.markContentDirty(item.id);
+      result.current.scheduleAutosave([item], operation, onSaved, onError);
+    });
+    expect(result.current.saveState).toBe('pending');
+    expect(operation).not.toHaveBeenCalled();
+
+    await act(async () => { await vi.runAllTimersAsync(); });
+    expect(operation).toHaveBeenCalledWith(item);
+    expect(onSaved).toHaveBeenCalledWith(item);
+    expect(onError).not.toHaveBeenCalled();
+    expect(result.current.saveState).toBe('saved');
+    expect(result.current.documentStatuses[item.id]).toBe('saved');
+    vi.useRealTimers();
+  });
+
+  it('marks autosave failures and reports the original error', async () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useDocumentSave());
+    const item = { id: 'note-failed', updatedAt: 1 };
+    const failure = new Error('Storage unavailable');
+    const onError = vi.fn();
+
+    act(() => {
+      result.current.markContentDirty(item.id);
+      result.current.scheduleAutosave([item], async () => { throw failure; }, () => undefined, onError);
+    });
+    await act(async () => { await vi.runAllTimersAsync(); });
+
+    expect(result.current.saveState).toBe('error');
+    expect(result.current.documentStatuses[item.id]).toBe('error');
+    expect(onError).toHaveBeenCalledWith(failure);
+    vi.useRealTimers();
+  });
+
   it('invalidates an in-flight save and clears its scheduled timer', () => {
     vi.useFakeTimers();
     const { result } = renderHook(() => useDocumentSave());
