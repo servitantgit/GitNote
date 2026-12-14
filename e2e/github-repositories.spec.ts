@@ -56,7 +56,8 @@ test('lists GitHub repositories and connects the selected branch tree', async ({
   await expect(repositoryButton).toBeVisible();
   await repositoryButton.click();
   await expect(page.getByRole('heading', { name: 'Репозиторії GitHub' })).toBeVisible();
-  await expect(page.getByRole('list', { name: 'Доступні репозиторії' })).toContainText('owner/notes');
+  await expect(page.getByRole('list', { name: 'Доступні репозиторії' })).toContainText('notes');
+  await expect(page.getByRole('list', { name: 'Доступні репозиторії' })).not.toContainText('owner/notes');
   await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
   await expect(page.getByTestId('active-repository-label')).toContainText('notes');
   await expect(page.getByLabel('Приватний репозиторій')).toBeVisible();
@@ -193,6 +194,17 @@ test('keeps each connected branch in an independent local workspace', async ({ p
   await page.getByRole('menuitemradio', { name: 'develop' }).click();
   await expect(activeRepository).toContainText('notes');
   await expect(page.getByRole('button', { name: 'develop.md', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'develop.md', exact: true }).click();
+
+  const inactiveTab = page.locator('.document-tab.inactive');
+  await expect(inactiveTab).toHaveCount(1);
+  const inactiveTabButton = inactiveTab.getByRole('tab');
+  await expect(inactiveTabButton).toHaveAttribute('title', /Репозиторій: owner\/notes.*Неактивний репозиторій/);
+  const tabColors = await page.evaluate(() => ({
+    inactive: getComputedStyle(document.querySelector<HTMLElement>('.document-tab.inactive')!).backgroundColor,
+    active: getComputedStyle(document.querySelector<HTMLElement>('.document-tab.active')!).backgroundColor,
+  }));
+  expect(tabColors.inactive).not.toBe(tabColors.active);
   expect(writes).toEqual([]);
 });
 
