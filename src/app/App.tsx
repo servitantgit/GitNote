@@ -1001,6 +1001,7 @@ export function App() {
       });
     } catch (error) {
       setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти файл на GitHub.');
+    }
   }, [binaryDocumentRecords, flushPendingNoteSaves, persistWorkspace, workingTreeCommitting, workingTree.runCommit]);
 
   const requestBinarySave = useCallback((documentId: string, publishToGitHub: boolean) => {
@@ -1664,6 +1665,7 @@ export function App() {
       } else {
         setWorkingTreeError(error instanceof Error ? error.message : 'Не вдалося створити коміт.');
       }
+    }
   };
 
   const checkRemoteRepository = async () => {
