@@ -28,6 +28,12 @@ test('lists GitHub repositories and connects the selected branch tree', async ({
         { name: 'develop', commit: { sha: 'develop-sha' } },
       ]);
       return;
+    } else if (url.pathname === '/repos/owner/notes/git/ref/heads/main') {
+      await fulfillJson({ object: { sha: 'main-head' } });
+    } else if (url.pathname === '/repos/owner/notes/git/commits/main-head') {
+      await fulfillJson({ tree: { sha: 'main-tree' } });
+    } else if (url.pathname === '/repos/owner/notes/git/trees/main-tree') {
+      await fulfillJson({ tree: [{ path: 'main.md', type: 'blob', sha: 'main-blob', size: 13, mode: '100644' }] });
     } else if (url.pathname === '/repos/owner/notes/git/ref/heads/develop') {
       await fulfillJson({ object: { sha: 'develop-head' } });
     } else if (url.pathname === '/repos/owner/notes/git/commits/develop-head') {
