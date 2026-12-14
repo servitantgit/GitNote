@@ -42,7 +42,7 @@ test('desktop workspace presents a clear file navigation and document surface', 
 
   const repositoryPicker = page.getByRole('button', { name: 'Активний репозиторій' });
   await expect(repositoryPicker).toContainText('Локальний робочий простір');
-  await expect(page.getByRole('button', { name: 'Активний репозиторій' })).toHaveCount(0);
+  await expect(repositoryPicker).toBeVisible();
 
   await expect(page.locator('.topbar')).toHaveCSS('height', '64px');
   await expect(page.locator('.sidebar')).toHaveCSS('width', '260px');

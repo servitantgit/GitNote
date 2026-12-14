@@ -434,7 +434,6 @@ test('adds the remote manifest store to schema version 11 without changing exist
 
   await page.goto('/app');
   await expect(page.getByRole('button', { name: 'Активний репозиторій' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Активний репозиторій' })).toHaveCount(0);
   const stored = await readDatabase(page);
   expect(stored.nativeVersion).toBe(120);
   expect(stored.notes).toContainEqual(expect.objectContaining({ id: noteId,
