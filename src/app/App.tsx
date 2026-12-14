@@ -446,9 +446,7 @@ export function App() {
 
       logoutInProgressRef.current = true;
       setLogoutInProgress(true);
-      if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
-      saveTimer.current = null;
-      saveSequence.current += 1;
+      documentSave.invalidatePendingSave();
       remoteOpenSequenceRef.current += 1;
       remoteOpen.invalidate();
 
@@ -666,7 +664,7 @@ export function App() {
   }, [activeRepositoryId, refreshFileNodes, requestWorkspacePrompt, selectedFolderPath]);
 
   const flushPendingNoteSaves = useCallback(async () => {
-    const pending = notes.filter(note => dirtyNoteIds.current.has(note.id) || dirtyTitleNoteIds.current.has(note.id));
+    const pending = notesRef.current.filter(note => dirtyNoteIds.current.has(note.id) || dirtyTitleNoteIds.current.has(note.id));
     await flushSave(
       pending,
       async note => {
@@ -675,7 +673,7 @@ export function App() {
       },
       note => clearDirty(note.id),
     );
-  }, [clearDirty, dirtyNoteIds, dirtyTitleNoteIds, flushSave, notes]);
+  }, [clearDirty, dirtyNoteIds, dirtyTitleNoteIds, flushSave]);
 
   const refreshRemoteDocument = useCallback(async (
     documentId: string,
@@ -781,22 +779,7 @@ export function App() {
         dirtyNoteIds.current.has(note.id) || dirtyTitleNoteIds.current.has(note.id),
       );
       if (pendingNotes.length) {
-        if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
-        saveTimer.current = null;
-        saveSequence.current += 1;
-        await Promise.all(pendingNotes.map(async note => {
-          if (dirtyNoteIds.current.has(note.id)) await documentSource.write(note.id, note.content, note.baseSha);
-          if (dirtyTitleNoteIds.current.has(note.id)) await documentSource.rename(note.id, note.title);
-        }));
-        for (const note of pendingNotes) {
-          const latest = notesRef.current.find(item => item.id === note.id);
-          if (latest?.updatedAt === note.updatedAt) {
-            dirtyNoteIds.current.delete(note.id);
-            dirtyTitleNoteIds.current.delete(note.id);
-          }
-        }
-        setSaveState(dirtyNoteIds.current.size || dirtyTitleNoteIds.current.size ? 'saving' : 'saved');
-        if (dirtyNoteIds.current.size || dirtyTitleNoteIds.current.size) setNotes(current => [...current]);
+        await flushPendingNoteSaves();
       }
 
       if (documentType === 'binary' && choice === 'local' && binaryUiState[documentId]?.dirty) {
@@ -1080,9 +1063,7 @@ export function App() {
     if (!confirmed) return;
 
     try {
-      if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
-      saveTimer.current = null;
-      saveSequence.current += 1;
+      documentSave.invalidatePendingSave();
       await workspaceFileSystem.remove(activeRepositoryId, node.path);
 
       for (const note of removedNotes) {
@@ -1410,9 +1391,7 @@ export function App() {
     const confirmed = await requestWorkspaceConfirmation({ title: 'Видалити нотатку?', message: `«${activeNote.title}» буде видалено з локального сховища.`, confirmLabel: 'Видалити', danger: true });
     if (!confirmed) return;
     try {
-      if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
-      saveTimer.current = null;
-      saveSequence.current += 1;
+      documentSave.invalidatePendingSave();
       if (activeNote.path) await workspaceFileSystem.remove(activeNote.repositoryId, activeNote.path);
       else await documentSource.remove(activeNote.id);
       scrollPositionsRef.current.delete(activeNote.id);
