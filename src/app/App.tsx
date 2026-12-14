@@ -606,7 +606,7 @@ export function App() {
       window.clearTimeout(timer);
       if (saveTimer.current === timer) saveTimer.current = null;
     };
-  }, [notes]);
+  }, [clearDirty, notes, transitionDocument]);
 
   const updateActiveNote = useCallback((updates: Partial<Pick<DocumentRecord, 'title' | 'content'>>) => {
     if (!activeNote) return;
@@ -623,7 +623,7 @@ export function App() {
         persistWorkspace(manager);
       }
     }
-  }, [activeNote, persistWorkspace]);
+  }, [activeNote, markContentDirty, markTitleDirty, persistWorkspace]);
 
   const createNote = useCallback(async () => {
     if (saveState === 'loading') return;
