@@ -1,4 +1,10 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+
+async function openSettings(page: Page) {
+  const accountButton = page.getByRole('button', { name: 'Обліковий запис' });
+  if (await accountButton.getAttribute('aria-expanded') !== 'true') await accountButton.click();
+  await page.getByRole('menuitem', { name: 'Налаштування' }).click();
+}
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/app');
@@ -61,7 +67,7 @@ test('persists appearance and editor preferences across reload', async ({ page }
 
 
 test('persists the Black OLED theme and applies it to Markdown surfaces', async ({ page }) => {
-  await page.getByRole('button', { name: 'Налаштування' }).click();
+  await openSettings(page);
   const dialog = page.getByRole('dialog', { name: 'Налаштування' });
   await dialog.getByLabel('Тема інтерфейсу').selectOption('black');
 
@@ -79,7 +85,7 @@ test('persists the Black OLED theme and applies it to Markdown surfaces', async 
 });
 
 test('persists editor layout toggles and does not restore tabs when disabled', async ({ page }) => {
-  await page.getByRole('button', { name: 'Налаштування' }).click();
+  await openSettings(page);
   const dialog = page.getByRole('dialog', { name: 'Налаштування' });
   await dialog.getByLabel('Показувати номери рядків').uncheck();
   await dialog.getByLabel('Автоматично відкривати зміст').check();
@@ -103,14 +109,14 @@ test('persists editor layout toggles and does not restore tabs when disabled', a
   await page.reload();
   await expect(page.locator('.document-tabs [role="tab"]')).toHaveCount(0);
   await expect(page.locator('.empty-workspace')).toBeVisible();
-  await page.getByRole('button', { name: 'Налаштування' }).click();
+  await openSettings(page);
   await expect(page.getByRole('dialog', { name: 'Налаштування' }).getByLabel('Показувати номери рядків')).not.toBeChecked();
 });
 
 
 test('keeps Office toolbar buttons readable in dark and Black themes', async ({ page }) => {
   const setTheme = async (theme: 'dark' | 'black') => {
-    await page.getByRole('button', { name: 'Налаштування' }).click();
+    await openSettings(page);
     const dialog = page.getByRole('dialog', { name: 'Налаштування' });
     await dialog.getByLabel('Тема інтерфейсу').selectOption(theme);
     await dialog.getByRole('button', { name: 'Закрити налаштування' }).click();
