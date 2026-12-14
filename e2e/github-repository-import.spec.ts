@@ -74,12 +74,13 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
   await expect(page.getByRole('list', { name: 'Доступні репозиторії' })).toContainText('owner/notes');
   await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
 
-  const repositorySelect = page.getByLabel('Активний репозиторій');
-  await expect(repositorySelect).toHaveValue('github:owner/notes#main');
+  const repositoryPicker = page.getByRole('button', { name: 'Активний репозиторій' });
+  await expect(repositoryPicker).toContainText('owner/notes · main');
   await page.evaluate(() => sessionStorage.setItem('gitnotes.github.repository-picker-pending', 'true'));
   await page.reload();
-  await expect(repositorySelect).toHaveValue('github:owner/notes#main');
+  await expect(repositoryPicker).toContainText('owner/notes · main');
   await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Репозиторії GitHub', exact: true })).toHaveCount(0);
   const readme = page.getByRole('button', { name: 'README.md', exact: true });
   await expect(readme).toBeVisible();
   await expect(page.getByRole('button', { name: 'Дії: README.md' })).toHaveCount(0);
