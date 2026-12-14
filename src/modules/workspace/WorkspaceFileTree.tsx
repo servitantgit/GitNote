@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, ReactNode } from 'react';
 import { Check, ChevronDown, ChevronRight, Folder, FolderInput, FolderOpen, LoaderCircle, MoreHorizontal, Pencil, Trash2, X } from 'lucide-react';
 import { WorkspaceFileIcon } from './WorkspaceFileIcon';
-import type { WorkspaceFileNode } from '../../core/domain/workspace-file-system';
+import { isWorkspaceSystemFile, type WorkspaceFileNode } from '../../core/domain/workspace-file-system';
 import './remote-file-loading.css';
 
 interface Props {
@@ -38,6 +38,8 @@ export function WorkspaceFileTree({
   const [moveTargetPath, setMoveTargetPath] = useState('');
   const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
 
+  const visibleNodes = useMemo(() => nodes.filter(node => !(node.kind === 'file' && isWorkspaceSystemFile(node.name))), [nodes]);
+
   useEffect(() => {
     if (!openMenuPath) return;
     const closeOnOutsidePointer = (event: PointerEvent) => {
@@ -56,7 +58,7 @@ export function WorkspaceFileTree({
 
   useEffect(() => {
     if (!activeDocumentId) return;
-    const activeNode = nodes.find(node => node.kind === 'file' && node.documentId === activeDocumentId);
+    const activeNode = visibleNodes.find(node => node.kind === 'file' && node.documentId === activeDocumentId);
     if (!activeNode) return;
     const ancestors = new Set<string>();
     let parentPath = activeNode.parentPath;
@@ -74,7 +76,7 @@ export function WorkspaceFileTree({
 
   const childrenByParent = useMemo(() => {
     const groups = new Map<string, WorkspaceFileNode[]>();
-    for (const node of nodes) {
+    for (const node of visibleNodes) {
       const siblings = groups.get(node.parentPath) ?? [];
       siblings.push(node);
       groups.set(node.parentPath, siblings);
@@ -83,12 +85,12 @@ export function WorkspaceFileTree({
       siblings.sort((a, b) => a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'folder' ? -1 : 1);
     }
     return groups;
-  }, [nodes]);
+  }, [visibleNodes]);
 
   const folderOptions = useMemo(() => [
     { path: '', name: 'Робочий простір' },
-    ...nodes.filter(node => node.kind === 'folder').map(node => ({ path: node.path, name: node.path })),
-  ], [nodes]);
+    ...visibleNodes.filter(node => node.kind === 'folder').map(node => ({ path: node.path, name: node.path })),
+  ], [visibleNodes]);
 
   const toggleFolder = (path: string) => {
     setOpenMenuPath(null);
@@ -106,7 +108,7 @@ export function WorkspaceFileTree({
     event.stopPropagation();
     setDropTargetPath(null);
     const sourcePath = event.dataTransfer.getData('text/plain');
-    const source = nodes.find(node => node.path === sourcePath);
+    const source = visibleNodes.find(node => node.path === sourcePath);
     if (!source || source.path === targetParentPath || (source.kind === 'folder' && targetParentPath.startsWith(source.path + '/'))) return;
     if (source.parentPath === targetParentPath) return;
     setOpenMenuPath(null);
@@ -114,7 +116,7 @@ export function WorkspaceFileTree({
   };
 
   const hasRemoteOnlyDescendants = (node: WorkspaceFileNode) => node.kind === 'folder'
-    && nodes.some(item => item.kind === 'file' && !item.documentId && item.path.startsWith(node.path + '/'));
+    && visibleNodes.some(item => item.kind === 'file' && !item.documentId && item.path.startsWith(node.path + '/'));
 
   const renderActions = (node: WorkspaceFileNode): ReactNode => {
     if ((node.kind === 'file' && !node.documentId) || hasRemoteOnlyDescendants(node)) return null;
