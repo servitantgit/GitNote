@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
-import type { WorkspaceSnapshot } from '../../core/domain/workspace';
+import { describe, expect, it, vi } from 'vitest';
+import { WorkspaceManager, type WorkspaceSnapshot } from '../../core/domain/workspace';
+import { workspaceStore } from '../../infrastructure/storage/database';
 import { useWorkspaceSession } from './useWorkspaceSession';
 
 const snapshot: WorkspaceSnapshot = {
@@ -45,4 +46,20 @@ describe('useWorkspaceSession', () => {
     expect(result.current.activeTab).toBeNull();
     expect(result.current.inactiveTabIds.size).toBe(0);
   });
+  it('owns the active WorkspaceManager and persists its snapshot through the session', () => {
+    const save = vi.spyOn(workspaceStore, 'save').mockResolvedValue(undefined);
+    const { result } = renderHook(() => useWorkspaceSession());
+    const manager = new WorkspaceManager(snapshot);
+
+    act(() => {
+      result.current.setManager(manager);
+      result.current.persistWorkspace(manager);
+    });
+
+    expect(result.current.getManager()).toBe(manager);
+    expect(result.current.workspace).toEqual(manager.getSnapshot());
+    expect(save).toHaveBeenCalledWith(manager.getSnapshot());
+    save.mockRestore();
+  });
+
 });
