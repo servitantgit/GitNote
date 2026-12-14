@@ -1,8 +1,7 @@
 import { useMemo } from 'react';
 import { create } from 'zustand';
 import type { SetStateAction } from 'react';
-import type { WorkspaceSnapshot } from '../../core/domain/workspace';
-import type { WorkspaceTab, WorkspaceRepository } from '../../core/domain/workspace';
+import type { WorkspaceRepository, WorkspaceSnapshot, WorkspaceTab } from '../../core/domain/workspace';
 
 const LOCAL_REPOSITORY_ID = 'local-workspace';
 const LOCAL_REPOSITORY: WorkspaceRepository = {
