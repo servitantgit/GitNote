@@ -254,6 +254,6 @@ export function WorkspaceFileTree({
       {dropTargetPath === '' && <span className="file-tree-drop-indicator" aria-hidden="true"><Check size={12} /></span>}
     </div>
     {renderLevel('', 0)}
-    {nodes.length === 0 && <div className="file-tree-empty">Папка порожня</div>}
+    {visibleNodes.length === 0 && <div className="file-tree-empty">Папка порожня</div>}
   </div>;
 }
