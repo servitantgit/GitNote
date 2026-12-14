@@ -928,6 +928,8 @@ html[data-theme="black"] .html-document-viewer .de-root {
 .workspace-branch-menu button:disabled { opacity:.55; cursor:wait; }
 .workspace-branch-message,.workspace-branch-error { display:block; padding:7px 9px; color:var(--muted); font-size:11px; overflow-wrap:anywhere; }
 .workspace-branch-error { color:var(--danger); }
-.repository-visibility-private { flex:none; color:#219653; }
+.repository-visibility-private { flex:none; color:var(--accent); }
 .repository-visibility-public { flex:none; color:#dc3545; }
+.topbar .repo-indicator .repository-visibility-private svg { color:var(--accent); }
+.topbar .repo-indicator .repository-visibility-public svg { color:#dc3545; }
 @media(max-width:700px) { .workspace-branch-trigger { max-width:112px; } }
