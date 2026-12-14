@@ -3,7 +3,7 @@ import { Github, GitBranch, X } from 'lucide-react';
 import { useModalDialog } from '../../shared/ui/use-modal-dialog';
 import { GitHubClient, type GitHubBranch, type GitHubRepository } from '../../infrastructure/github/github-client';
 import { readGitHubAccessToken } from '../../infrastructure/github/github-session';
-import { githubBranchWorkspaceId, type WorkspaceRepository } from '../../core/domain/workspace';
+import { type WorkspaceRepository } from '../../core/domain/workspace';
 import './github-connection-dialog.css';
 
 export interface GitHubRepositorySelection {
@@ -109,10 +109,11 @@ export function GitHubConnectionDialog({ connectedRepositories, onConnect, onClo
                       .map(item => item.selectedBranch ?? item.defaultBranch);
                     return (
                       <div className={`github-repository-item${expanded ? ' is-expanded' : ''}`} key={repository.id} role="listitem">
-                        <button type="button" className="github-repository-option" aria-expanded={expanded} onClick={() => setSelectedRepository(expanded ? '' : repository.full_name)} disabled={Boolean(connectingBranch)}>
+                        <button type="button" className="github-repository-option" onClick={() => void openBranch(repository.default_branch)} disabled={Boolean(connectingBranch)}>
                           <span className="github-repository-option-main"><strong>{repository.full_name}</strong>{repository.private && <span className="github-repository-private">Приватний</span>}</span>
                           <span className="github-repository-option-meta">{repository.default_branch}</span>
                         </button>
+                        <button type="button" className="github-repository-branches-toggle" aria-label={`Показати гілки ${repository.full_name}`} aria-expanded={expanded} onClick={() => setSelectedRepository(expanded ? '' : repository.full_name)} disabled={Boolean(connectingBranch)}>Гілки</button>
                         {expanded && (
                           <div className="github-repository-branches" aria-label={`Гілки ${repository.full_name}`}>
                             {loadingBranches ? <p role="status">Завантаження гілок…</p> : branches.length > 0 ? branches.map(branch => (
