@@ -146,6 +146,7 @@ export function App() {
     const stored = Number(window.localStorage.getItem('gitnotes-sidebar-width'));
     return Number.isFinite(stored) && stored >= 220 && stored <= 420 ? stored : 260;
   });
+  const sidebarResizeStartRef = useRef<{ pointerX: number; width: number } | null>(null);
   const [sidebarView, setSidebarView] = useState<'files' | 'git' | 'history'>('files');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchNavigation, setSearchNavigation] = useState<{ id: number; documentId: string; ranges: SearchMatchRange[] } | null>(null);
@@ -1865,12 +1866,17 @@ export function App() {
         {sidebarOpen && <button type="button" className="sidebar-backdrop" aria-label="Закрити навігацію" onClick={toggleSidebar} />}
         {sidebarOpen && <aside className="sidebar" style={{ width: sidebarWidth }}>
           <button type="button" className="sidebar-resize-handle" role="separator" aria-orientation="vertical" aria-label="Змінити ширину бічної панелі" aria-valuemin={220} aria-valuemax={420} aria-valuenow={sidebarWidth} tabIndex={0}
-            onPointerDown={event => { if (event.pointerType === 'mouse') event.currentTarget.setPointerCapture(event.pointerId); }}
-            onPointerMove={event => {
-              if (event.buttons !== 1) return;
-              const sidebarLeft = event.currentTarget.parentElement?.getBoundingClientRect().left ?? 0;
-              setSidebarWidth(Math.max(220, Math.min(420, event.clientX - sidebarLeft)));
+            onPointerDown={event => {
+              sidebarResizeStartRef.current = { pointerX: event.clientX, width: sidebarWidth };
+              event.currentTarget.setPointerCapture(event.pointerId);
             }}
+            onPointerMove={event => {
+              const start = sidebarResizeStartRef.current;
+              if (!start || event.buttons !== 1) return;
+              setSidebarWidth(Math.max(220, Math.min(420, start.width + event.clientX - start.pointerX)));
+            }}
+            onPointerUp={() => { sidebarResizeStartRef.current = null; }}
+            onPointerCancel={() => { sidebarResizeStartRef.current = null; }}
             onKeyDown={event => {
               if (event.key === 'ArrowLeft') setSidebarWidth(width => Math.max(220, width - 16));
               if (event.key === 'ArrowRight') setSidebarWidth(width => Math.min(420, width + 16));
