@@ -194,6 +194,9 @@ export class GitHubClient {
 
     const response = await this.fetcher(`${API_BASE}${path}`, {
       ...init,
+      // GitHub may cache authenticated GET responses briefly. Branch refs and
+      // commit history must always reflect the latest successful commit.
+      cache: 'no-store',
       headers: {
         Accept: 'application/vnd.github+json',
         ...(typeof init.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
