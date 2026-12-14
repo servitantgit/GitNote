@@ -67,8 +67,8 @@ test('refreshes an open GitHub note from the branch and offers local or remote c
 
   await page.goto('/app');
   await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
-  await expect(page.getByLabel('Репозиторій', { exact: true })).toContainText('owner/notes');
-  await page.getByRole('button', { name: 'Підключити' }).click();
+  await expect(page.getByRole('list', { name: 'Доступні репозиторії' })).toContainText('owner/notes');
+  await page.getByRole('button', { name: /owner\\/notes/ }).click();
   await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'README.md', exact: true }).click();
   await page.getByRole('tab', { name: 'Source', exact: true }).click();
