@@ -866,3 +866,21 @@ html[data-theme="black"] .html-document-viewer .de-root {
     width: 100%;
   }
 }
+
+/* The app shell owns the viewport width; inner toolbars scroll within their own strips. */
+.app-shell {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
+}
+@media (max-width: 700px) {
+  .document-header:not(.binary-document-header) .breadcrumb {
+    align-items: flex-start;
+  }
+  .document-header:not(.binary-document-header) .document-title-input {
+    display: inline-block;
+    vertical-align: top;
+    box-sizing: border-box;
+    min-width: 0;
+  }
+}
