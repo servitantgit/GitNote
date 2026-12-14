@@ -2025,6 +2025,10 @@ export function App() {
               const note = isNote ? notes.find(item => item.id === documentId) : null;
               const binary = !isNote ? binaryDocumentRecords[documentId] : null;
               const title = note?.title || binary?.title || tab.title || 'Без назви'; const inactive = tab.repositoryId !== activeRepositoryId;
+              const tabRepository = workspace?.repositories.find(repository => repository.id === tab.repositoryId);
+              const tabContextTitle = tabRepository
+                ? `Репозиторій: ${tabRepository.owner}/${tabRepository.name}${inactive ? '. Неактивний репозиторій: синхронізація цієї вкладки недоступна, доки не перемкнетеся на нього.' : '.'}`
+                : (inactive ? 'Репозиторій не активний. Синхронізація цієї вкладки недоступна.' : title);
               const hasUncommittedChanges = isNote
                 ? Boolean(note && note.repositoryId !== LOCAL_REPOSITORY_ID && note.syncState !== 'clean')
                 : Boolean(binary && binary.repositoryId !== LOCAL_REPOSITORY_ID && (binary.syncState !== 'clean' || binaryUiState[documentId]?.dirty));
@@ -2035,7 +2039,7 @@ export function App() {
                   if (manager) persistWorkspace(manager);
                   if (isNote) { const selected = notes.find(item => item.id === documentId); if (selected) openNote(selected); }
                   else void openBinaryDocument(documentId);
-                }} title={inactive ? 'Репозиторій не активний. Локальне редагування доступне.' : title}>{inactive && <LockKeyhole size={12} />}<span>{title}</span>{hasUncommittedChanges && <span className="tab-dirty-indicator" aria-label="Є незбережені зміни" title="Є незбережені зміни">•</span>}</button>
+                }} title={tabContextTitle}>{inactive && <LockKeyhole size={12} />}<span>{title}</span>{hasUncommittedChanges && <span className="tab-dirty-indicator" aria-label="Є незбережені зміни" title="Є незбережені зміни">•</span>}</button>
                 <button className="tab-close" aria-label="Закрити вкладку" title={`Закрити ${title}`} onClick={() => closeTab(tab.id)}><X size={13} /></button>
               </div>;
             })}
