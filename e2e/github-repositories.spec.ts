@@ -73,8 +73,11 @@ test('lists GitHub repositories and connects the selected branch tree', async ({
   await page.getByRole('button', { name: 'Відкрити локальний робочий простір' }).click();
   await expect(activeRepository).toContainText('Локальний робочий простір');
 
-  await page.getByRole('button', { name: 'Поточна гілка: develop' }).click();
-  await page.getByRole('menuitemradio', { name: 'main' }).click();
+  await page.getByRole('button', { name: 'Активний репозиторій' }).click();
+  await page.getByRole('button', { name: 'Відкрити локальний робочий простір' }).click();
+  await expect(activeRepository).toContainText('Локальний робочий простір');
+  await page.getByRole('button', { name: 'Активний репозиторій' }).click();
+  await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
   await expect(activeRepository).toContainText('notes');
 });
 

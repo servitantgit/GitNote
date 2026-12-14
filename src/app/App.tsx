@@ -50,7 +50,7 @@ import './app.css';
 const SearchDialog = lazy(() => import('../modules/search/SearchDialog').then(module => ({ default: module.SearchDialog })));
 
 const LOCAL_REPOSITORY_ID = 'local-workspace';
-const LOCAL_REPOSITORY = { id: LOCAL_REPOSITORY_ID, owner: 'local', name: 'Локальний робочий простір', defaultBranch: 'main', selectedBranch: 'main' };
+const LOCAL_REPOSITORY = { id: LOCAL_REPOSITORY_ID, owner: 'local', name: 'Локальний робочий простір', defaultBranch: 'main', selectedBranch: 'main', isPrivate: undefined };
 const INITIAL_CONTENT = '# Моя перша нотатка\n\nGitNotes — робочий простір для нотаток і документів із Git-контролем версій.\n\n- Source: редагування Markdown\n- Live: Source і Preview поруч із синхронізованою прокруткою\n- Preview: режим читання';
 
 async function listWorkspaceTree(repositoryId: string, parentPath = ''): Promise<WorkspaceFileNode[]> {
@@ -1915,8 +1915,8 @@ export function App() {
         >
           <GitBranch size={15} />
           <span>{activeRepository.name}</span>
-          {isRemoteRepository && activeRepository.isPrivate === true && <LockKeyhole className="repository-visibility-private" size={15} aria-label="Приватний репозиторій" title="Приватний репозиторій. Нотатки доступні лише користувачам із доступом." />}
-          {isRemoteRepository && activeRepository.isPrivate === false && <LockKeyholeOpen className="repository-visibility-public" size={15} aria-label="Публічний репозиторій" title="Репозиторій відкритий. Нотатки з цього репозиторію видні всім." />}
+          {isRemoteRepository && activeRepository.isPrivate === true && <LockKeyhole className="repository-visibility-private" size={15} role="img" aria-label="Приватний репозиторій" title="Приватний репозиторій. Нотатки доступні лише користувачам із доступом." />}
+          {isRemoteRepository && activeRepository.isPrivate === false && <LockKeyholeOpen className="repository-visibility-public" size={15} role="img" aria-label="Публічний репозиторій" title="Репозиторій відкритий. Нотатки з цього репозиторію видні всім." />}
         </button>
         <div className="top-actions">
           <button className="icon-button" aria-label="Пошук у робочому просторі" title="Пошук по всіх локальних нотатках і документах" onClick={() => setSearchOpen(true)} disabled={saveState === 'loading'}><Search size={18} /></button>
