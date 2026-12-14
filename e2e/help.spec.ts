@@ -10,8 +10,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('opens the in-app help from the top bar and closes it with Escape', async ({ page }) => {
-  const helpButton = page.getByRole('button', { name: 'Довідка' });
-  await expect(helpButton).toHaveAttribute('title', 'Довідка');
+  await page.getByRole('button', { name: 'Обліковий запис' }).click();
+  const helpButton = page.getByRole('menuitem', { name: 'Довідка' });
   await helpButton.click();
 
   const dialog = page.getByRole('dialog', { name: 'Довідка GitNotes' });
@@ -30,7 +30,8 @@ test('opens the in-app help from the top bar and closes it with Escape', async (
 
 test('keeps the help dialog within a narrow mobile viewport', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Довідка' }).click();
+  await page.getByRole('button', { name: 'Обліковий запис' }).click();
+  await page.getByRole('menuitem', { name: 'Довідка' }).click();
   const dialog = page.getByRole('dialog', { name: 'Довідка GitNotes' });
   await expect(dialog).toBeVisible();
 
