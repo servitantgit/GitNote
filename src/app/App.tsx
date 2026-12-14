@@ -155,7 +155,8 @@ export function App() {
   const pendingBinaryGitHubSaveRef = useRef(new Set<string>());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const workspaceSession = useWorkspaceSession();
-  const { workspace, setWorkspace, activeTab, activeRepositoryId, activeRepository } = workspaceSession;
+  const { workspace, activeTab, activeRepositoryId, activeRepository } = workspaceSession;
+  const managerRef = workspaceSession.managerRef;
   const githubPickerAutoOpenHandledRef = useRef(false);
   const activeTabElementRef = useRef<HTMLDivElement | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -182,7 +183,6 @@ export function App() {
     flushSave,
   } = documentSave;
   const [storageError, setStorageError] = useState<string | null>(null);
-  const managerRef = useRef<WorkspaceManager | null>(null);
   const logoutInProgressRef = useRef(false);
   const activeNoteIdRef = useRef<string | null>(null);
   const editorStatesRef = useRef(new Map<string, EditorState>());
@@ -307,13 +307,11 @@ export function App() {
   notesRef.current = notes;
 
   const persistWorkspace = useCallback((manager: WorkspaceManager) => {
-    if (logoutInProgressRef.current) return;
-    const snapshot = manager.getSnapshot();
-    setWorkspace(snapshot);
-    void workspaceStore.save(snapshot).catch(error => {
-      setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти стан робочого простору.');
+    workspaceSession.persistWorkspace(manager, {
+      skip: logoutInProgressRef.current,
+      onError: error => setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти стан робочого простору.'),
     });
-  }, []);
+  }, [workspaceSession.persistWorkspace]);
 
   useEffect(() => {
     if (activeRepository.id === LOCAL_REPOSITORY_ID || typeof activeRepository.isPrivate === 'boolean') return;
@@ -512,7 +510,7 @@ export function App() {
         if (!activeExists && !savedWorkspace && nextNotes[0]) manager.openTab(tabForNote(nextNotes[0]));
         const openedBinary = await Promise.all(current.tabs.filter(tab => workspaceTabDocumentType(tab) === 'binary')
           .map(tab => binaryDocumentSource.read(workspaceTabDocumentId(tab))));
-        managerRef.current = manager;
+        workspaceSession.setManager(manager);
         setNotes(nextNotes);
         setFileNodes(await listWorkspaceTree(manager.getSnapshot().activeRepositoryId ?? LOCAL_REPOSITORY_ID));
         setBinaryDocumentRecords(Object.fromEntries(openedBinary.map(document => [document.id, document])));
