@@ -344,7 +344,7 @@ test('upgrades version 3 while preserving the saved workspace and open tab', asy
 
   await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Workspace note');
-  await expect(page.getByLabel('Активний репозиторій').locator('option:checked')).toHaveText('Legacy workspace');
+  await expect(page.getByRole('button', { name: 'Активний репозиторій' })).toContainText('Legacy workspace');
   const stored = await readDatabase(page);
   expect(stored.workspace?.snapshot).toEqual(snapshot);
   expect(stored.nodes).toContainEqual(expect.objectContaining({
@@ -433,7 +433,8 @@ test('adds the remote manifest store to schema version 11 without changing exist
   });
 
   await page.goto('/app');
-  await expect(page.getByRole('button', { name: 'Репозиторії GitHub', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Активний репозиторій' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Репозиторії GitHub', exact: true })).toHaveCount(0);
   const stored = await readDatabase(page);
   expect(stored.nativeVersion).toBe(120);
   expect(stored.notes).toContainEqual(expect.objectContaining({ id: noteId,
