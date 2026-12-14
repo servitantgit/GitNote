@@ -3,6 +3,39 @@ import { describe, expect, it } from 'vitest';
 import { useRemoteOpen } from './useRemoteOpen';
 
 describe('useRemoteOpen', () => {
+  it('owns the file-open loading and cleanup lifecycle', async () => {
+    const { result } = renderHook(() => useRemoteOpen());
+    let sequence = 0;
+    await act(async () => {
+      await result.current.runFileOpen('repo-a\\u0000file.md', true, async context => {
+        sequence = context.sequence;
+        context.setLoading(true);
+        expect(context.isLatest()).toBe(true);
+        expect(result.current.loadingPaths.has('repo-a\\u0000file.md')).toBe(true);
+      });
+    });
+    expect(result.current.isLatest(sequence)).toBe(true);
+    expect(result.current.loadingPaths.has('repo-a\\u0000file.md')).toBe(false);
+  });
+
+  it('coalesces duplicate runFileOpen calls while the first operation is pending', async () => {
+    const { result } = renderHook(() => useRemoteOpen());
+    let release: (() => void) | undefined;
+    let first: Promise<string | null> | undefined;
+    await act(async () => {
+      first = result.current.runFileOpen('repo-a\\u0000file.md', true, async () => new Promise(resolve => {
+        release = () => resolve('opened');
+      }));
+    });
+    let duplicate: string | null | undefined;
+    await act(async () => {
+      duplicate = await result.current.runFileOpen('repo-a\\u0000file.md', true, async () => 'duplicate');
+    });
+    expect(duplicate).toBeNull();
+    await act(async () => release?.());
+    await expect(first).resolves.toBe('opened');
+  });
+
   it('prevents duplicate fetches for the same repository path but allows another path', () => {
     const { result } = renderHook(() => useRemoteOpen());
 
