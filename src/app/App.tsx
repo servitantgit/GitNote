@@ -1915,8 +1915,8 @@ export function App() {
         >
           <GitBranch size={15} />
           <span>{activeRepository.name}</span>
-          {isRemoteRepository && activeRepository.isPrivate === true && <LockKeyhole className="repository-visibility-private" size={15} role="img" aria-label="Приватний репозиторій" title="Приватний репозиторій. Нотатки доступні лише користувачам із доступом." />}
-          {isRemoteRepository && activeRepository.isPrivate === false && <LockKeyholeOpen className="repository-visibility-public" size={15} role="img" aria-label="Публічний репозиторій" title="Репозиторій відкритий. Нотатки з цього репозиторію видні всім." />}
+          {isRemoteRepository && activeRepository.isPrivate === true && <span className="repository-visibility-private" role="img" aria-label="Приватний репозиторій" title="Приватний репозиторій. Нотатки доступні лише користувачам із доступом."><LockKeyhole size={15} /></span>}
+          {isRemoteRepository && activeRepository.isPrivate === false && <span className="repository-visibility-public" role="img" aria-label="Публічний репозиторій" title="Репозиторій відкритий. Нотатки з цього репозиторію видні всім."><LockKeyholeOpen size={15} /></span>}
         </button>
         <div className="top-actions">
           <button className="icon-button" aria-label="Пошук у робочому просторі" title="Пошук по всіх локальних нотатках і документах" onClick={() => setSearchOpen(true)} disabled={saveState === 'loading'}><Search size={18} /></button>
