@@ -86,7 +86,7 @@ test('logout warns about local-only data, clears account data and preserves devi
   await expect(logoutButtonAfterCancel).toBeVisible();
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'))).toBe('test-access-token');
 
-  await (await openAccountMenu(page)).click();
+  await logoutButtonAfterCancel.click();
   await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити дані' }).click();
   await expect(page).toHaveURL('/');
   await expect(page.getByRole('link', { name: 'Увійти через GitHub' })).toBeVisible();
@@ -102,7 +102,8 @@ test('logout warns about local-only data, clears account data and preserves devi
   // A subsequent login with the same account starts from the cleared cache.
   await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'same-account-token'));
   await page.goto('/app');
-  await expect(page.getByRole('button', { name: 'Вийти з акаунта' })).toBeVisible();
+  const sameAccountLogoutButton = await openAccountMenu(page);
+  await expect(sameAccountLogoutButton).toBeVisible();
   const cachedNoteIds = await page.evaluate(async () => {
     const request = indexedDB.open('gitnote-local');
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -120,14 +121,15 @@ test('logout warns about local-only data, clears account data and preserves devi
   });
   expect(cachedNoteIds).not.toContain('logout-test-notes');
 
-  await (await openAccountMenu(page)).click();
+  await sameAccountLogoutButton.click();
   await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити дані' }).click();
   await expect(page).toHaveURL('/');
 
   // A different account must not inherit the previous account's local workspace.
   await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'different-account-token'));
   await page.goto('/app');
-  await expect(page.getByRole('button', { name: 'Вийти з акаунта' })).toBeVisible();
+  const differentAccountLogoutButton = await openAccountMenu(page);
+  await expect(differentAccountLogoutButton).toBeVisible();
   const differentAccountNoteIds = await page.evaluate(async () => {
     const request = indexedDB.open('gitnote-local');
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -150,15 +152,17 @@ test('logout in one tab ends the session and closes the workspace in other tabs'
   await page.goto('/');
   await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'first-tab-token'));
   await page.goto('/app');
-  await expect(page.getByRole('button', { name: 'Вийти з акаунта' })).toBeVisible();
+  const firstTabLogoutButton = await openAccountMenu(page);
+  await expect(firstTabLogoutButton).toBeVisible();
 
   const second = await context.newPage();
   await second.goto('/');
   await second.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'second-tab-token'));
   await second.goto('/app');
-  await expect(second.getByRole('button', { name: 'Вийти з акаунта' })).toBeVisible();
+  const secondTabLogoutButton = await openAccountMenu(second);
+  await expect(secondTabLogoutButton).toBeVisible();
 
-  await (await openAccountMenu(page)).click();
+  await firstTabLogoutButton.click();
   await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити дані' }).click();
 
   await expect(page).toHaveURL('/');
