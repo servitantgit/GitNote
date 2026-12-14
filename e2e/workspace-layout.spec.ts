@@ -180,7 +180,8 @@ test('compact density keeps the mobile navigation aligned below the top bar', as
   await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Налаштування' }).click();
+  await page.getByRole('button', { name: 'Обліковий запис' }).click();
+  await page.getByRole('menuitem', { name: 'Налаштування' }).click();
   const settings = page.getByRole('dialog', { name: 'Налаштування' });
   await settings.getByLabel('Щільність інтерфейсу').selectOption('compact');
   await settings.getByRole('button', { name: 'Закрити налаштування' }).click();
