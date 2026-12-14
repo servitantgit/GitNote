@@ -1236,7 +1236,7 @@ export function App() {
         setStorageError(error instanceof Error ? error.message : `Не вдалося відкрити "${node.path}".`);
       }
     } finally {
-      if (shouldLoadRemoteOnly) remoteOpen.finishFileOpen(loadingKey);
+      if (shouldLoadRemoteOnly) remoteOpen.finishFileOpen(loadingKey, openSequence);
     }
   }, [notes, openNote, openBinaryDocument, workspace, refreshFileNodes, requestWorkspaceConfirmation]);
 
