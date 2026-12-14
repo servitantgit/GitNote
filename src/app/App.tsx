@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EditorState } from '@codemirror/state';
 import type { DocumentScrollPosition } from '../modules/editor/navigation/scroll-position';
-import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, PanelLeftOpen, Trash2, X, LockKeyhole, FilePlus2, Plus, Copy, RotateCcw, Save, Files, History, LogOut } from 'lucide-react';
+import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, PanelLeftOpen, Trash2, X, LockKeyhole, FilePlus2, Plus, Copy, RotateCcw, Save, Files, History, LogOut, UserRound } from 'lucide-react';
 import { WorkspaceCreateMenu } from '../modules/workspace/WorkspaceCreateMenu';
 import { createOfficeDocumentBlob, type OfficeDocumentKind } from '../modules/documents/create-office-document';
 import { EditorWorkspace } from '../modules/editor/EditorWorkspace';
@@ -37,7 +37,7 @@ import { downloadDocument } from '../modules/documents/document-download';
 import { printMarkdownDocument } from '../modules/documents/markdown-print';
 import { githubBranchWorkspaceId, WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType, type WorkspaceSnapshot } from '../core/domain/workspace';
 import { GitHubConnectionDialog, type GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
-import { GitHubApiError, GitHubClient, GitHubConflictError, GitHubRateLimitError } from '../infrastructure/github/github-client';
+import { GitHubApiError, GitHubClient, GitHubConflictError, GitHubRateLimitError, type GitHubUser } from '../infrastructure/github/github-client';
 import { createGitHubRepositoryManifest, downloadGitHubRepositoryFile, downloadGitHubRepositoryFiles, readGitHubRepositoryManifest } from '../infrastructure/github/github-repository-loader';
 import { cacheRemoteWorkspaceFile } from '../infrastructure/storage/local-workspace-file-system';
 import { persistRemoteManifestWorkspace, remoteManifestStore } from '../infrastructure/storage/remote-manifest-store';
@@ -119,6 +119,9 @@ export function App() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [githubConnectionOpen, setGithubConnectionOpen] = useState(false);
   const [logoutInProgress, setLogoutInProgress] = useState(false);
+  const [githubUser, setGitHubUser] = useState<GitHubUser | null>(null);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const [workspaceDialog, setWorkspaceDialog] = useState<WorkspaceActionDialogRequest | null>(null);
   const [attachmentsNoteId, setAttachmentsNoteId] = useState<string | null>(null);
   const [notes, setNotes] = useState<DocumentRecord[]>([]);
@@ -189,6 +192,35 @@ export function App() {
     setSidebarOpen(next);
     if (preferences.rememberSidebarState) updatePreferences({ ...preferences, sidebarOpen: next });
   };
+
+  useEffect(() => {
+    const token = readGitHubAccessToken();
+    if (!token) {
+      setGitHubUser(null);
+      return;
+    }
+    let cancelled = false;
+    void new GitHubClient(token).getAuthenticatedUser()
+      .then(user => { if (!cancelled) setGitHubUser(user); })
+      .catch(() => { if (!cancelled) setGitHubUser(null); });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!accountMenuRef.current?.contains(event.target as Node)) setAccountMenuOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setAccountMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [accountMenuOpen]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -1861,13 +1893,28 @@ export function App() {
           disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteFileLoadingPaths.size > 0 || githubConnectionOpen}
         >
           <GitBranch size={15} />
-          <span>{activeRepository.id === LOCAL_REPOSITORY_ID ? activeRepository.name : `${activeRepository.owner}/${activeRepository.name} · ${activeRepository.selectedBranch ?? activeRepository.defaultBranch}`}</span>
+          <span>{activeRepository.id === LOCAL_REPOSITORY_ID ? activeRepository.name : `${activeRepository.name} · ${activeRepository.selectedBranch ?? activeRepository.defaultBranch}`}</span>
         </button>
         <div className="top-actions">
           <button className="icon-button" aria-label="Пошук у робочому просторі" title="Пошук по всіх локальних нотатках і документах" onClick={() => setSearchOpen(true)} disabled={saveState === 'loading'}><Search size={18} /></button>
-          <button className="icon-button" aria-label="Довідка" title="Довідка" onClick={() => setHelpOpen(true)}><CircleHelp size={18} /></button>
-          <button className="icon-button" aria-label="Налаштування" title="Налаштування" onClick={() => setSettingsOpen(true)}><Settings size={18} /></button>
-          {readGitHubAccessToken() && <button className="icon-button" aria-label={logoutInProgress ? 'Вихід…' : 'Вийти з акаунта'} title="Вийти з акаунта й очистити локальні дані" onClick={() => void logout()} disabled={logoutInProgress || saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteFileLoadingPaths.size > 0 || githubConnectionOpen || Object.values(binaryUiState).some(state => state.saveState === 'saving')}><LogOut size={18} /></button>}
+          <div className="account-menu" ref={accountMenuRef}>
+            <button type="button" className="account-menu-trigger" aria-label="Обліковий запис" title="Обліковий запис" aria-haspopup="menu" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen(open => !open)}>
+              {githubUser?.avatar_url ? <img src={githubUser.avatar_url} alt="" /> : <UserRound size={19} />}
+            </button>
+            {accountMenuOpen && <div className="account-menu-popover" role="menu" aria-label="Меню облікового запису">
+              <div className="account-menu-identity">
+                {githubUser?.avatar_url ? <img src={githubUser.avatar_url} alt="" /> : <UserRound size={20} />}
+                <div><strong>{githubUser?.login ?? (readGitHubAccessToken() ? 'GitHub' : 'Локальний режим')}</strong><span>{readGitHubAccessToken() ? 'GitHub account' : 'Без підключеного акаунта'}</span></div>
+              </div>
+              <div className="account-menu-divider" />
+              <button type="button" role="menuitem" onClick={() => { setHelpOpen(true); setAccountMenuOpen(false); }}><CircleHelp size={16} />Довідка</button>
+              <button type="button" role="menuitem" onClick={() => { setSettingsOpen(true); setAccountMenuOpen(false); }}><Settings size={16} />Налаштування</button>
+              {readGitHubAccessToken() && <>
+                <div className="account-menu-divider" />
+                <button type="button" role="menuitem" className="account-menu-logout" aria-label={logoutInProgress ? 'Вихід…' : 'Вийти з акаунта'} disabled={logoutInProgress || saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteFileLoadingPaths.size > 0 || githubConnectionOpen || Object.values(binaryUiState).some(state => state.saveState === 'saving')} onClick={() => { setAccountMenuOpen(false); void logout(); }}><LogOut size={16} />Вийти з акаунта</button>
+              </>}
+            </div>}
+          </div>
         </div>
       </header>
       {storageError && <div className="storage-error" role="alert"><pre>{storageError}</pre><button type="button" className="storage-error-copy" aria-label="Копіювати діагностику" onClick={() => { if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(storageError); }}><Copy size={14} />Копіювати</button></div>}

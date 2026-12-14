@@ -26,6 +26,11 @@ async function seedGitNotesStorage(page: import('@playwright/test').Page) {
   });
 }
 
+async function openAccountMenu(page: import('@playwright/test').Page) {
+  await page.getByRole('button', { name: 'Обліковий запис' }).click();
+  return page.getByRole('button', { name: 'Вийти з акаунта' });
+}
+
 async function readGitNotesStorage(page: import('@playwright/test').Page) {
   return page.evaluate(async () => {
     const request = indexedDB.open('gitnote-local');
@@ -50,20 +55,24 @@ async function readGitNotesStorage(page: import('@playwright/test').Page) {
 
 test('logout warns about local-only data, clears account data and preserves device preferences', async ({ page }) => {
   await page.goto('/');
+  await page.route('https://api.github.com/user', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ login: 'test-user', name: 'Test User', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' }) }));
   await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-access-token'));
   const githubWrites: string[] = [];
   page.on('request', request => {
     if (request.url().startsWith('https://api.github.com/') && request.method() !== 'GET') githubWrites.push(request.method() + ' ' + request.url());
   });
   await page.goto('/app');
-  const logoutButton = page.getByRole('button', { name: 'Вийти з акаунта' });
+  const accountButton = page.getByRole('button', { name: 'Обліковий запис' });
+  await expect(accountButton).toBeVisible();
+  expect(await page.locator('.top-actions > button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))).toEqual(['Пошук у робочому просторі']);
+  const logoutButton = await openAccountMenu(page);
+  const accountMenu = page.getByRole('menu', { name: 'Меню облікового запису' });
+  await expect(accountMenu).toContainText('test-user');
+  await expect(page.getByRole('menuitem', { name: 'Довідка' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Налаштування' })).toBeVisible();
   await expect(logoutButton).toBeVisible();
-  expect(await page.locator('.top-actions button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))).toEqual([
-    'Пошук у робочому просторі',
-    'Довідка',
-    'Налаштування',
-    'Вийти з акаунта',
-  ]);
+  await expect(page.getByTestId('active-repository-label')).toContainText('GitNote · main');
+  await expect(page.getByTestId('active-repository-label')).not.toContainText('servitantgit');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
 
   const storeNames = await seedGitNotesStorage(page);
@@ -73,10 +82,11 @@ test('logout warns about local-only data, clears account data and preserves devi
   await expect(dialog).toContainText('Вкладень, які зараз зберігаються лише в браузері: 1.');
   await dialog.getByRole('button', { name: 'Скасувати' }).click();
   await expect(page).toHaveURL(/\/app\/?$/);
-  await expect(logoutButton).toBeVisible();
+  const logoutButtonAfterCancel = await openAccountMenu(page);
+  await expect(logoutButtonAfterCancel).toBeVisible();
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'))).toBe('test-access-token');
 
-  await logoutButton.click();
+  await (await openAccountMenu(page)).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити дані' }).click();
   await expect(page).toHaveURL('/');
   await expect(page.getByRole('link', { name: 'Увійти через GitHub' })).toBeVisible();
@@ -110,7 +120,7 @@ test('logout warns about local-only data, clears account data and preserves devi
   });
   expect(cachedNoteIds).not.toContain('logout-test-notes');
 
-  await page.getByRole('button', { name: 'Вийти з акаунта' }).click();
+  await (await openAccountMenu(page)).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити дані' }).click();
   await expect(page).toHaveURL('/');
 
@@ -148,7 +158,7 @@ test('logout in one tab ends the session and closes the workspace in other tabs'
   await second.goto('/app');
   await expect(second.getByRole('button', { name: 'Вийти з акаунта' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Вийти з акаунта' }).click();
+  await (await openAccountMenu(page)).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити дані' }).click();
 
   await expect(page).toHaveURL('/');
