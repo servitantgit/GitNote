@@ -210,6 +210,7 @@ export function App() {
   useEffect(() => {
     if (!accountMenuOpen) return;
     const closeOnOutsideClick = (event: PointerEvent) => {
+      if (settingsOpen || helpOpen) return;
       if (!accountMenuRef.current?.contains(event.target as Node)) setAccountMenuOpen(false);
     };
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -221,7 +222,7 @@ export function App() {
       document.removeEventListener('pointerdown', closeOnOutsideClick);
       document.removeEventListener('keydown', closeOnEscape);
     };
-  }, [accountMenuOpen]);
+  }, [accountMenuOpen, settingsOpen, helpOpen]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -1930,8 +1931,8 @@ export function App() {
                 <div><strong>{githubUser?.login ?? (readGitHubAccessToken() ? 'GitHub' : 'Локальний режим')}</strong><span>{readGitHubAccessToken() ? 'GitHub account' : 'Без підключеного акаунта'}</span></div>
               </div>
               <div className="account-menu-divider" />
-              <button type="button" role="menuitem" onClick={() => { setHelpOpen(true); setAccountMenuOpen(false); }}><CircleHelp size={16} />Довідка</button>
-              <button type="button" role="menuitem" onClick={() => { setSettingsOpen(true); setAccountMenuOpen(false); }}><Settings size={16} />Налаштування</button>
+              <button type="button" role="menuitem" onClick={() => { setHelpOpen(true); }}><CircleHelp size={16} />Довідка</button>
+              <button type="button" role="menuitem" onClick={() => { setSettingsOpen(true); }}><Settings size={16} />Налаштування</button>
               {readGitHubAccessToken() && <>
                 <div className="account-menu-divider" />
                 <button type="button" role="menuitem" className="account-menu-logout" aria-label={logoutInProgress ? 'Вихід…' : 'Вийти з акаунта'} disabled={logoutInProgress || saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteFileLoadingPaths.size > 0 || githubConnectionOpen || Object.values(binaryUiState).some(state => state.saveState === 'saving')} onClick={() => { setAccountMenuOpen(false); void logout(); }}><LogOut size={16} />Вийти з акаунта</button>
