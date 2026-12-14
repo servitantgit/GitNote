@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 
 export interface RemoteOpenSession {
   isLatest(sequence: number): boolean;
+  beginOperation(): number;
   invalidate(): void;
   beginFileOpen(key: string, preventDuplicate: boolean): number | null;
   setFileLoading(key: string, loading: boolean): void;
@@ -19,6 +20,7 @@ export function useRemoteOpen(): RemoteOpenSession {
   const [loadingPaths, setLoadingPaths] = useState<Set<string>>(() => new Set());
 
   const isLatest = useCallback((sequence: number) => sequence === sequenceRef.current, []);
+  const beginOperation = useCallback(() => ++sequenceRef.current, []);
   const invalidate = useCallback(() => {
     sequenceRef.current += 1;
     openingKeysRef.current.clear();
@@ -49,5 +51,5 @@ export function useRemoteOpen(): RemoteOpenSession {
     });
   }, []);
 
-  return { isLatest, invalidate, beginFileOpen, setFileLoading, finishFileOpen, loadingPaths };
+  return { isLatest, beginOperation, invalidate, beginFileOpen, setFileLoading, finishFileOpen, loadingPaths };
 }
