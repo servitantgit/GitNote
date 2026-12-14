@@ -81,6 +81,22 @@ describe('openRemoteWorkspaceFile', () => {
     expect(current.setLoading).not.toHaveBeenCalled();
   });
 
+  it('does not cache a response that becomes stale while the blob is downloading', async () => {
+    const runtime = makeRuntime();
+    let latest = true;
+    runtime.downloadFile.mockImplementation(async () => {
+      latest = false;
+      return { kind: 'note', path: node.path, sha: 'blob-1', mode: '100644', content: '# Hello' };
+    });
+    const request = makeRequest();
+    const context = { isLatest: () => latest, setLoading: vi.fn() };
+
+    await openRemoteWorkspaceFile(request, context, runtime);
+    expect(runtime.downloadFile).toHaveBeenCalledOnce();
+    expect(runtime.cacheFile).not.toHaveBeenCalled();
+    expect(request.openNote).not.toHaveBeenCalled();
+  });
+
   it('does not continue a stale request after awaiting confirmation', async () => {
     const largeManifest = { ...manifest, files: [{ ...manifest.files[0], size: 60 * 1024 * 1024 }] };
     const runtime = makeRuntime();
