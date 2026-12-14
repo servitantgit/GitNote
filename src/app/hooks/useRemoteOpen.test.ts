@@ -28,6 +28,17 @@ describe('useRemoteOpen', () => {
     expect(result.current.loadingPaths.has(key)).toBe(false);
   });
 
+  it('clears loading when duplicate prevention is disabled', async () => {
+    const { result } = renderHook(() => useRemoteOpen());
+    const key = 'repo-a\\u0000local.md';
+    await act(async () => {
+      await result.current.runFileOpen(key, false, async ({ setLoading }) => {
+        setLoading(true);
+      });
+    });
+    expect(result.current.loadingPaths.has(key)).toBe(false);
+  });
+
   it('coalesces duplicate runFileOpen calls while the first operation is pending', async () => {
     const { result } = renderHook(() => useRemoteOpen());
     let release: (() => void) | undefined;
