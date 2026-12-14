@@ -439,3 +439,11 @@ The Chromium mobile image regression test verifies that Markdown images remain p
 ### Verified CI baseline
 
 - CI run 49160973121 (run 412) on commit 19dc1be6420bce01e6ccd5974be7c63eb3b2412f completed successfully. Unit tests, Browser tests (Chromium), and Production build all passed on the same commit. The explicit CDP touch sequence changed Preview `scrollTop` with page zoom still active; the screenshot attachment is now taken only after zoom reset.
+
+
+### Note header and action-control visual consistency
+
+- The Markdown note header now renders the editable filename as the final segment of the breadcrumb (`Нотатки / filename`) instead of placing it on a separate heading row. The filename input remains the same control and continues to call the existing title-update path; persistence, rename behavior, and document identity are unchanged.
+- Reduced the filename typography and constrained its desktop width so the header consumes less vertical space and leaves more room for the editor. On narrow screens the path remains a single logical row, while action controls wrap below it to remain reachable.
+- Unified Save, attachment, download, print, and delete controls within the note action row: consistent 34px control height, border, surface, radius, spacing, hover/focus treatment, and disabled behavior. Their semantic emphasis and actions remain unchanged.
+- Updated the mobile layout regression to verify that the breadcrumb root and editable filename share a row, with actions below. Verify Unit tests, Chromium browser tests, and Production build on the exact latest `main` SHA before considering the change complete.
