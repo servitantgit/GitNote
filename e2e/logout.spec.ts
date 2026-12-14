@@ -28,7 +28,7 @@ async function seedGitNotesStorage(page: import('@playwright/test').Page) {
 
 async function openAccountMenu(page: import('@playwright/test').Page) {
   await page.getByRole('button', { name: 'Обліковий запис' }).click();
-  return page.getByRole('button', { name: 'Вийти з акаунта' });
+  return page.getByRole('menuitem', { name: 'Вийти з акаунта' });
 }
 
 async function readGitNotesStorage(page: import('@playwright/test').Page) {
