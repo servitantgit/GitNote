@@ -42,13 +42,13 @@ describe('useRemoteOpen', () => {
     act(() => { operation = result.current.openRemoteFile(file); });
     expect(calls).toBe(1);
     expect(receivedContext?.setLoading).toBeTypeOf('function');
-    expect(result.current.loadingPaths.has('repo-a\\u0000Notes/a.md')).toBe(true);
+    expect(result.current.loadingPaths.has('repo-a\u0000Notes/a.md')).toBe(true);
 
     await act(async () => {
       release();
       await operation;
     });
-    expect(result.current.loadingPaths.has('repo-a\\u0000Notes/a.md')).toBe(false);
+    expect(result.current.loadingPaths.has('repo-a\u0000Notes/a.md')).toBe(false);
   });
 
   it('prevents duplicate remote fetches for the same repository path', async () => {
