@@ -1,6 +1,13 @@
 import { useCallback, useRef, useState } from 'react';
 
+export interface RemoteFileOpenContext {
+  sequence: number;
+  isLatest(): boolean;
+  setLoading(loading: boolean): void;
+}
+
 export interface RemoteOpenSession {
+  runFileOpen<T>(key: string, preventDuplicate: boolean, operation: (context: RemoteFileOpenContext) => Promise<T>): Promise<T | null>;
   isLatest(sequence: number): boolean;
   beginOperation(): number;
   invalidate(): void;
@@ -51,5 +58,23 @@ export function useRemoteOpen(): RemoteOpenSession {
     });
   }, []);
 
-  return { isLatest, beginOperation, invalidate, beginFileOpen, setFileLoading, finishFileOpen, loadingPaths };
+  const runFileOpen = useCallback(async <T,>(
+    key: string,
+    preventDuplicate: boolean,
+    operation: (context: RemoteFileOpenContext) => Promise<T>,
+  ): Promise<T | null> => {
+    const sequence = beginFileOpen(key, preventDuplicate);
+    if (sequence === null) return null;
+    try {
+      return await operation({
+        sequence,
+        isLatest: () => isLatest(sequence),
+        setLoading: loading => setFileLoading(key, loading),
+      });
+    } finally {
+      if (preventDuplicate) finishFileOpen(key, sequence);
+    }
+  }, [beginFileOpen, finishFileOpen, isLatest, setFileLoading]);
+
+  return { isLatest, beginOperation, invalidate, beginFileOpen, setFileLoading, finishFileOpen, runFileOpen, loadingPaths };
 }
