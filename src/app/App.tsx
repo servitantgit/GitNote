@@ -514,7 +514,7 @@ export function App() {
         setNotes(nextNotes);
         setFileNodes(await listWorkspaceTree(manager.getSnapshot().activeRepositoryId ?? LOCAL_REPOSITORY_ID));
         setBinaryDocumentRecords(Object.fromEntries(openedBinary.map(document => [document.id, document])));
-        setWorkspace(manager.getSnapshot());
+        workspaceSession.setWorkspace(manager.getSnapshot());
         await workspaceStore.save(manager.getSnapshot());
         if (!cancelled) setSaveState('saved');
       } catch (error) {
