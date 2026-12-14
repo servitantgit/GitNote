@@ -3,7 +3,6 @@ import { Github, X } from 'lucide-react';
 import { useModalDialog } from '../../shared/ui/use-modal-dialog';
 import { GitHubClient, type GitHubBranch, type GitHubRepository } from '../../infrastructure/github/github-client';
 import { readGitHubAccessToken } from '../../infrastructure/github/github-session';
-import { type WorkspaceRepository } from '../../core/domain/workspace';
 import './github-connection-dialog.css';
 
 export interface GitHubRepositorySelection {
@@ -12,12 +11,12 @@ export interface GitHubRepositorySelection {
 }
 
 interface Props {
-  connectedRepositories: WorkspaceRepository[];
   onConnect: (selection: GitHubRepositorySelection) => Promise<void>;
+  onSelectLocal: () => Promise<void>;
   onClose: () => void;
 }
 
-export function GitHubConnectionDialog({ connectedRepositories, onConnect, onClose }: Props) {
+export function GitHubConnectionDialog({ onConnect, onSelectLocal, onClose }: Props) {
   const dialogRef = useModalDialog<HTMLElement>();
   const [token] = useState(() => readGitHubAccessToken());
   const [repositories, setRepositories] = useState<GitHubRepository[]>([]);
@@ -28,6 +27,7 @@ export function GitHubConnectionDialog({ connectedRepositories, onConnect, onClo
   const [loadingBranches, setLoadingBranches] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [connectingBranch, setConnectingBranch] = useState<string | null>(null);
+  const [selectingLocal, setSelectingLocal] = useState(false);
   const client = useMemo(() => token ? new GitHubClient(token) : null, [token]);
   const filteredRepositories = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
@@ -70,6 +70,18 @@ export function GitHubConnectionDialog({ connectedRepositories, onConnect, onClo
     }
   };
 
+  const selectLocalWorkspace = async () => {
+    if (selectingLocal || connectingBranch) return;
+    setSelectingLocal(true);
+    setError(null);
+    try {
+      await onSelectLocal();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Не вдалося відкрити локальний робочий простір.');
+      setSelectingLocal(false);
+    }
+  };
+
   const showOtherBranches = async (repository: GitHubRepository) => {
     if (!token || loadingBranches || connectingBranch) return;
     if (branchRepository === repository.full_name) {
@@ -100,6 +112,16 @@ export function GitHubConnectionDialog({ connectedRepositories, onConnect, onClo
           <button type="button" className="icon-button" aria-label="Закрити репозиторії GitHub" onClick={onClose}><X size={18} /></button>
         </header>
         <div className="github-connection-body">
+          <button
+            type="button"
+            className="github-local-workspace-option"
+            aria-label="Відкрити локальний робочий простір"
+            onClick={() => void selectLocalWorkspace()}
+            disabled={selectingLocal || Boolean(connectingBranch)}
+          >
+            <span>Локальний робочий простір</span>
+            {selectingLocal && <span role="status">Відкриття…</span>}
+          </button>
           {!token ? (
             <div className="github-connection-empty">
               <p>Спочатку потрібно авторизувати GitHub.</p>
@@ -119,9 +141,6 @@ export function GitHubConnectionDialog({ connectedRepositories, onConnect, onClo
                 <div className="github-repository-list" role="list" aria-label="Доступні репозиторії">
                   {filteredRepositories.map(repository => {
                     const branchPickerOpen = branchRepository === repository.full_name;
-                    const importedBranches = connectedRepositories
-                      .filter(item => item.owner === repository.owner.login && item.name === repository.name)
-                      .map(item => item.selectedBranch ?? item.defaultBranch);
                     return (
                       <div className="github-repository-item" key={repository.id} role="listitem">
                         <div className="github-repository-row">
@@ -161,7 +180,7 @@ export function GitHubConnectionDialog({ connectedRepositories, onConnect, onClo
                                 <option value="" disabled>{branches.length ? 'Оберіть гілку…' : 'Інших гілок немає'}</option>
                                 {branches.map(branch => (
                                   <option key={branch.name} value={branch.name}>
-                                    {branch.name}{importedBranches.includes(branch.name) ? ' · Додано' : ''}
+                                    {branch.name}
                                   </option>
                                 ))}
                               </select>
@@ -176,13 +195,6 @@ export function GitHubConnectionDialog({ connectedRepositories, onConnect, onClo
               )}
               {error && <p className="github-connection-error" role="alert">{error}</p>}
             </>
-          )}
-          {connectedRepositories.length > 0 && (
-            <section className="github-connected-list" aria-label="Додані репозиторії">
-              <h3>Додані до GitNotes</h3>
-              {connectedRepositories.map(repository => <div key={repository.id}><strong>{repository.owner}/{repository.name}</strong><span>{repository.selectedBranch ?? repository.defaultBranch}</span></div>)}
-              <p>Зміни зберігаються локально. Коміти та перегляд/розв’язання конфліктів доступні на вкладці «Git».</p>
-            </section>
           )}
         </div>
       </section>
