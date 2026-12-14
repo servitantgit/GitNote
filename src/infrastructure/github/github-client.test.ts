@@ -49,6 +49,7 @@ describe('GitHubClient', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
     const [url, options] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
     expect(new URL(url).searchParams.get('affiliation')).toBe('owner,collaborator,organization_member');
+    expect(options.cache).toBe('no-store');
     expect(options.headers).toMatchObject({
       Accept: 'application/vnd.github+json',
       Authorization: 'Bearer token',
@@ -166,6 +167,7 @@ describe('GitHubClient', () => {
     }]);
     expect(String(fetcher.mock.calls[0][0])).toContain('/repos/owner/notes/commits?sha=feature%2Fnotes&per_page=30&page=2');
     expect((fetcher.mock.calls[0][1] as RequestInit).method).toBeUndefined();
+    expect((fetcher.mock.calls[0][1] as RequestInit).cache).toBe('no-store');
   });
 
   it('loads commit details and per-file patches', async () => {
