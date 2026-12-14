@@ -71,7 +71,7 @@ describe('useWorkingTree', () => {
       })).rejects.toThrow('branch moved');
     });
     expect(result.current.error).toBe('Conflict: branch moved');
-    expect(result.current.notice).toBe('Коміт створено: 1234567');
+    expect(result.current.notice).toBeNull();
   });
 
   it('rejects overlapping commit operations', async () => {
