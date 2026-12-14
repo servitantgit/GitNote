@@ -1157,19 +1157,10 @@ export function App() {
     const branch = activeTab?.repositoryId === repositoryId
       ? activeTab.branch
       : repository.selectedBranch ?? repository.defaultBranch;
-    const diagnostic = {
-      remoteTree: 'not requested',
-      remoteFile: 'not checked',
-      blobDownload: 'not started',
-      localCache: 'not updated',
-      documentOpen: 'not started',
-    };
     void (async () => {
       const client = new GitHubClient(token, repository.owner, repository.name);
-      diagnostic.remoteTree = 'requesting';
       const snapshot = await client.getRepositorySnapshot(branch);
       if (logoutInProgressRef.current) return;
-      diagnostic.remoteTree = `loaded; head=${snapshot.headSha}; files=${snapshot.files.length}`;
       const currentManifest = createGitHubRepositoryManifest(repositoryId, branch, snapshot);
       const storedManifest = await remoteManifestStore.get(repositoryId, branch);
       if (logoutInProgressRef.current) return;
@@ -1178,7 +1169,6 @@ export function App() {
       }
       const remoteFile = snapshot.files.find(file => file.path === path);
       if (!remoteFile) {
-        diagnostic.remoteFile = 'not found (exact, case-sensitive path match)';
         const filename = path.split('/').at(-1)?.toLowerCase();
         const similarPaths = snapshot.files
           .filter(file => file.path.split('/').at(-1)?.toLowerCase() === filename)
@@ -1186,58 +1176,33 @@ export function App() {
           .slice(0, 10);
         throw new Error(`Target path is absent from the returned Git tree. Same-filename paths: ${similarPaths.join(' | ') || '(none)'}`);
       }
-      diagnostic.remoteFile = `found; sha=${remoteFile.sha}; size=${remoteFile.size}; mode=${remoteFile.mode}`;
-      diagnostic.blobDownload = 'requesting';
-      const downloaded = await downloadGitHubRepositoryFile(client, snapshot, path);
-      if (logoutInProgressRef.current) return;
-      if (!downloaded) throw new Error('The target disappeared from the snapshot before blob download.');
-      diagnostic.blobDownload = `downloaded; kind=${downloaded.kind}`;
-      const manifestFile = currentManifest.files.find(file => file.path === path);
-      const cachedNode = await cacheRemoteWorkspaceFile(repositoryId, downloaded, manifestFile);
-      if (logoutInProgressRef.current) return;
-      diagnostic.localCache = `cached; nodeId=${cachedNode.id}; documentId=${cachedNode.documentId ?? '(missing)'}`;
-      const refreshedNodes = await listWorkspaceTree(repositoryId);
-      if (workspace?.activeRepositoryId === repositoryId) setFileNodes(refreshedNodes);
-
-      if (!cachedNode.documentId) throw new Error(`File "${path}" has no local document record after caching.`);
-      if (downloaded.kind === 'note') {
-        const meta = (await documentSource.list()).find(item => item.id === cachedNode.documentId);
-        if (!meta) throw new Error(`Note metadata for "${path}" was not found after caching.`);
-        const note = { ...meta, ...await documentSource.read(meta.id) };
-        setNotes(current => current.some(item => item.id === note.id)
+      const remoteNode: WorkspaceFileNode = {
+        id: `remote:${repositoryId}:${path}`,
+        repositoryId,
+        path,
+        parentPath: parentWorkspacePath(path),
+        name: workspacePathName(path),
+        kind: 'file',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      await remoteOpen.openRemoteFile({
+        node: remoteNode,
+        repository: { ...repository, selectedBranch: branch },
+        confirmLargeFile: requestWorkspaceConfirmation,
+        getActiveRepositoryId: () => managerRef.current?.getSnapshot().activeRepositoryId ?? null,
+        refreshFileNodes,
+        onNoteMaterialized: note => setNotes(current => current.some(item => item.id === note.id)
           ? current.map(item => item.id === note.id ? note : item)
-          : [...current, note]);
-        setStorageError(null);
-        openNote(note);
-      } else {
-        await openBinaryDocument(cachedNode.documentId);
-      }
-      diagnostic.documentOpen = 'opened';
+          : [...current, note]),
+        openNote,
+        openBinaryDocument,
+      });
     })().catch(error => {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      const apiDetails = error instanceof GitHubApiError
-        ? `\nhttpStatus: ${error.status}\napiEndpoint: ${error.endpoint}`
-        : '';
-      const details = [
-        'GitNotes internal-link diagnostic',
-        `repositoryId: ${repositoryId}`,
-        `repository: ${repository.owner}/${repository.name}`,
-        `branch: ${branch}`,
-        `sourceNote: ${activeNote.path}`,
-        `originalTarget: ${target}`,
-        `resolvedPath: ${path}`,
-        'localTreeBeforeLookup: miss',
-        `remoteTree: ${diagnostic.remoteTree}`,
-        `remoteFile: ${diagnostic.remoteFile}`,
-        `blobDownload: ${diagnostic.blobDownload}`,
-        `localCache: ${diagnostic.localCache}`,
-        `documentOpen: ${diagnostic.documentOpen}`,
-        `error: ${errorMessage}${apiDetails}`,
-      ].join('\n');
-      setStorageError(details);
+      setStorageError(error instanceof Error ? error.message : `Не вдалося відкрити файл "${path}".`);
     });
     return true;
-  }, [activeNote, activeTab, fileNodes, openFileNode, openNote, openBinaryDocument, workspace]);
+  }, [activeNote, activeTab, fileNodes, openFileNode, openNote, openBinaryDocument, workspace, remoteOpen.openRemoteFile, refreshFileNodes, requestWorkspaceConfirmation]);
 
   const importBinaryDocument = useCallback(async (file: File) => {
     try {
