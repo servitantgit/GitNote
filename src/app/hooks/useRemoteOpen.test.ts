@@ -1,4 +1,4 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RemoteFileOpenRequest } from '../services/open-remote-workspace-file';
 import { openRemoteWorkspaceFile } from '../services/open-remote-workspace-file';
@@ -38,7 +38,7 @@ describe('useRemoteOpen', () => {
 
     let operation: Promise<void | null> | undefined;
     act(() => { operation = result.current.openRemoteFile(file); });
-    await waitFor(() => expect(release).toBeDefined());
+    expect(release).toBeDefined();
     expect(result.current.loadingPaths.has('repo-a\u0000Notes/a.md')).toBe(true);
 
     await act(async () => {
@@ -74,7 +74,7 @@ describe('useRemoteOpen', () => {
 
     let operation: Promise<void | null> | undefined;
     act(() => { operation = result.current.openRemoteFile(file); });
-    await waitFor(() => expect(reject).toBeDefined());
+    expect(reject).toBeDefined();
     act(() => { result.current.beginOperation(); });
     await act(async () => {
       reject?.(new Error('stale failure'));
