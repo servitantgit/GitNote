@@ -181,6 +181,7 @@ export function App() {
     clearDirty,
     transitionDocument,
     scheduleAutosave,
+    flushSave,
   } = documentSave;
   const [storageError, setStorageError] = useState<string | null>(null);
   const managerRef = useRef<WorkspaceManager | null>(null);
@@ -666,25 +667,16 @@ export function App() {
   }, [activeRepositoryId, refreshFileNodes, requestWorkspacePrompt, selectedFolderPath]);
 
   const flushPendingNoteSaves = useCallback(async () => {
-    if (saveState === 'saving') throw new Error('Дочекайтеся завершення поточного збереження.');
-    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
-    saveTimer.current = null;
     const pending = notes.filter(note => dirtyNoteIds.current.has(note.id) || dirtyTitleNoteIds.current.has(note.id));
-    if (pending.length === 0) return;
-    setSaveState('saving');
-    pending.forEach(note => transitionDocument(note.id, { type: 'save-start' }));
-    try {
-      await Promise.all(pending.map(async note => {
+    await flushSave(
+      pending,
+      async note => {
         if (dirtyNoteIds.current.has(note.id)) await documentSource.write(note.id, note.content, note.baseSha);
         if (dirtyTitleNoteIds.current.has(note.id)) await documentSource.rename(note.id, note.title);
-      }));
-      for (const note of pending) clearDirty(note.id);
-      setSaveState('saved');
-    } catch (error) {
-      pending.forEach(note => transitionDocument(note.id, { type: 'save-failure' }));
-      throw error;
-    }
-  }, [notes, saveState, transitionDocument, clearDirty]);
+      },
+      note => clearDirty(note.id),
+    );
+  }, [clearDirty, dirtyNoteIds, dirtyTitleNoteIds, flushSave, notes]);
 
   const refreshRemoteDocument = useCallback(async (
     documentId: string,
