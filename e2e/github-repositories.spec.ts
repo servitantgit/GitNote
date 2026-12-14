@@ -43,7 +43,8 @@ test('lists GitHub repositories and connects the selected branch tree', async ({
   });
 
   await page.goto('/app');
-  await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
+  const repositoryButton = page.getByRole('button', { name: 'Репозиторії GitHub', exact: true });
+  await repositoryButton.click();
   await expect(page.getByRole('heading', { name: 'Репозиторії GitHub' })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Доступні репозиторії' })).toContainText('owner/notes');
   await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
