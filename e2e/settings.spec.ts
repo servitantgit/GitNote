@@ -28,8 +28,9 @@ test('traps keyboard focus inside Settings and restores focus to its opener', as
   await page.keyboard.press('Tab');
   await expect(close).toBeFocused();
 
-  await close.click();
+  await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Обліковий запис' })).toHaveAttribute('aria-expanded', 'true');
 });
 
 test('persists appearance and editor preferences across reload', async ({ page }) => {
