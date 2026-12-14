@@ -1,10 +1,9 @@
 import { act, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { RemoteFileOpenRequest } from '../services/open-remote-workspace-file';
 import { openRemoteWorkspaceFile } from '../services/open-remote-workspace-file';
+import type { RemoteFileOpenContext } from './useRemoteOpen';
 import { useRemoteOpen } from './useRemoteOpen';
-
-const openRemoteMock = vi.fn<typeof openRemoteWorkspaceFile>();
 
 function request(path: string): RemoteFileOpenRequest {
   return {
@@ -25,75 +24,84 @@ function request(path: string): RemoteFileOpenRequest {
 }
 
 describe('useRemoteOpen', () => {
-  beforeEach(() => openRemoteMock.mockReset());
-
   it('owns remote open loading state and always clears it on completion', async () => {
-    const { result } = renderHook(() => useRemoteOpen(openRemoteMock));
     const file = request('Notes/a.md');
-    let release: (() => void) | undefined;
-    openRemoteMock.mockImplementation(async (_request, context) => {
+    let release!: () => void;
+    let receivedContext: RemoteFileOpenContext | undefined;
+    let calls = 0;
+    const remoteOpen: typeof openRemoteWorkspaceFile = async (_request, context) => {
+      calls += 1;
+      receivedContext = context as RemoteFileOpenContext;
+      const pending = new Promise<void>(resolve => { release = resolve; });
       context.setLoading(true);
-      await new Promise<void>(resolve => { release = resolve; });
-    });
+      await pending;
+    };
+    const { result } = renderHook(() => useRemoteOpen(remoteOpen));
 
-    let operation: Promise<void | null> | undefined;
+    let operation!: Promise<void | null>;
     act(() => { operation = result.current.openRemoteFile(file); });
-    expect(release).toBeDefined();
-    expect(result.current.loadingPaths.has('repo-a\u0000Notes/a.md')).toBe(true);
+    expect(calls).toBe(1);
+    expect(receivedContext?.setLoading).toBeTypeOf('function');
+    expect(result.current.loadingPaths.has('repo-a\\u0000Notes/a.md')).toBe(true);
 
     await act(async () => {
-      release?.();
+      release();
       await operation;
     });
-    expect(result.current.loadingPaths.has('repo-a\u0000Notes/a.md')).toBe(false);
-    expect(openRemoteMock).toHaveBeenCalledOnce();
+    expect(result.current.loadingPaths.has('repo-a\\u0000Notes/a.md')).toBe(false);
   });
 
   it('prevents duplicate remote fetches for the same repository path', async () => {
-    const { result } = renderHook(() => useRemoteOpen(openRemoteMock));
     const file = request('Notes/a.md');
-    let release: (() => void) | undefined;
-    openRemoteMock.mockImplementation(async () => new Promise<void>(resolve => { release = resolve; }));
+    let release!: () => void;
+    let calls = 0;
+    const remoteOpen: typeof openRemoteWorkspaceFile = async () => {
+      calls += 1;
+      await new Promise<void>(resolve => { release = resolve; });
+    };
+    const { result } = renderHook(() => useRemoteOpen(remoteOpen));
 
-    let first: Promise<void | null> | undefined;
+    let first!: Promise<void | null>;
     act(() => { first = result.current.openRemoteFile(file); });
-    expect(release).toBeDefined();
+    expect(calls).toBe(1);
     let duplicate: void | null | undefined;
     await act(async () => { duplicate = await result.current.openRemoteFile(file); });
 
     expect(duplicate).toBeNull();
-    expect(openRemoteMock).toHaveBeenCalledOnce();
-    await act(async () => { release?.(); await first; });
+    expect(calls).toBe(1);
+    await act(async () => { release(); await first; });
   });
 
   it('ignores a stale remote-open failure after a newer navigation starts', async () => {
-    const { result } = renderHook(() => useRemoteOpen(openRemoteMock));
     const file = request('Notes/a.md');
-    let reject: ((error: Error) => void) | undefined;
-    openRemoteMock.mockImplementation(async () => new Promise<void>((_resolve, rejectPromise) => { reject = rejectPromise; }));
+    let reject!: (error: Error) => void;
+    const remoteOpen: typeof openRemoteWorkspaceFile = async () => new Promise<void>((_resolve, rejectPromise) => {
+      reject = rejectPromise;
+    });
+    const { result } = renderHook(() => useRemoteOpen(remoteOpen));
 
-    let operation: Promise<void | null> | undefined;
+    let operation!: Promise<void | null>;
     act(() => { operation = result.current.openRemoteFile(file); });
-    expect(reject).toBeDefined();
     act(() => { result.current.beginOperation(); });
     await act(async () => {
-      reject?.(new Error('stale failure'));
+      reject(new Error('stale failure'));
       await operation;
     });
     expect(result.current.loadingPaths.size).toBe(0);
   });
 
   it('invalidates an in-flight remote open when the session is invalidated', async () => {
-    const { result } = renderHook(() => useRemoteOpen(openRemoteMock));
     const file = request('Notes/a.md');
-    let release: (() => void) | undefined;
-    openRemoteMock.mockImplementation(async () => new Promise<void>(resolve => { release = resolve; }));
+    let release!: () => void;
+    const remoteOpen: typeof openRemoteWorkspaceFile = async () => new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const { result } = renderHook(() => useRemoteOpen(remoteOpen));
 
-    let operation: Promise<void | null> | undefined;
+    let operation!: Promise<void | null>;
     act(() => { operation = result.current.openRemoteFile(file); });
-    expect(release).toBeDefined();
     act(() => { result.current.invalidate(); });
-    await act(async () => { release?.(); await operation; });
+    await act(async () => { release(); await operation; });
 
     expect(result.current.isLatest(1)).toBe(false);
     expect(result.current.loadingPaths.size).toBe(0);

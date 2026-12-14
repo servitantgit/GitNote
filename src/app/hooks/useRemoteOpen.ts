@@ -82,7 +82,7 @@ export function useRemoteOpen(openRemoteFileOperation: RemoteFileOpenOperation =
         if (context.isLatest()) throw error;
       }
     });
-  }, [runFileOpen]);
+  }, [openRemoteFileOperation, runFileOpen]);
 
   return { openRemoteFile, isLatest, beginOperation, invalidate, loadingPaths };
 }
