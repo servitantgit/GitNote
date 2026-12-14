@@ -1,9 +1,10 @@
 import { useState } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 import type { WorkingTreeChange } from '../../core/domain/working-tree';
 
 export interface WorkingTreeState {
   changes: WorkingTreeChange[];
-  setChanges: React.Dispatch<React.SetStateAction<WorkingTreeChange[]>>;
+  setChanges: Dispatch<SetStateAction<WorkingTreeChange[]>>;
   loading: boolean;
   setLoading: React.Dispatch<React.SetStateAction<boolean>>;
   error: string | null;
