@@ -65,4 +65,39 @@ describe('useWorkingTree', () => {
     expect(result.current.committing).toBe(false);
   });
 
+
+  it('keeps only the latest refresh result and ignores stale failures', async () => {
+    const { result } = renderHook(() => useWorkingTree());
+    let resolveFirst!: (value: ReturnType<typeof makeChange>[]) => void;
+    let rejectSecond!: (reason: Error) => void;
+    const makeChange = () => ({ id: 'modified:one', documentId: 'one', documentKind: 'note' as const, path: 'Notes/one.md', kind: 'modified' as const });
+    let resolveSecond!: (value: ReturnType<typeof makeChange>[]) => void;
+
+    const first = result.current.refresh(() => new Promise(resolve => { resolveFirst = resolve; }));
+    const second = result.current.refresh(() => new Promise((resolve, reject) => { resolveSecond = resolve; rejectSecond = reject; }));
+    await act(async () => { resolveSecond([makeChange()]); await second; });
+    await act(async () => { resolveFirst([]); await first; });
+    expect(result.current.changes).toHaveLength(1);
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(false);
+
+    let resolveThird!: (value: ReturnType<typeof makeChange>[]) => void;
+    const third = result.current.refresh(() => new Promise(resolve => { resolveThird = resolve; }));
+    result.current.cancelRefresh();
+    await act(async () => { resolveThird([]); await third; });
+    expect(result.current.changes).toHaveLength(1);
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('does not let an outdated refresh overwrite a newer refresh error', async () => {
+    const { result } = renderHook(() => useWorkingTree());
+    let resolveOld!: (value: never[]) => void;
+    const old = result.current.refresh(() => new Promise(resolve => { resolveOld = resolve; }));
+    await act(async () => {
+      await expect(result.current.refresh(async () => { throw new Error('latest failure'); })).rejects.toThrow('latest failure');
+    });
+    await act(async () => { resolveOld([]); await old; });
+    expect(result.current.error).toBe('latest failure');
+    expect(result.current.loading).toBe(false);
+  });
 });
