@@ -930,7 +930,7 @@ test('stores newly created notes as files in the local VFS', async ({ page }) =>
     });
   });
   const note = vfs.notes.find(item => item.title === 'Без назви');
-  expect(note?.path).toMatch(/^Notes\/.+\.md$/);
+  expect(note?.path).toMatch(/^[^/]+\.md$/);
   expect(vfs.nodes).toContainEqual(expect.objectContaining({
     path: note?.path,
     kind: 'file',
