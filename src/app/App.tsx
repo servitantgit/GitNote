@@ -38,7 +38,7 @@ import { downloadDocument } from '../modules/documents/document-download';
 import { printMarkdownDocument } from '../modules/documents/markdown-print';
 import { githubBranchWorkspaceId, WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType } from '../core/domain/workspace';
 import { GitHubConnectionDialog, type GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
-import { GitHubApiError, GitHubClient, GitHubConflictError, GitHubRateLimitError, type GitHubUser } from '../infrastructure/github/github-client';
+import { GitHubClient, GitHubConflictError, GitHubRateLimitError, type GitHubUser } from '../infrastructure/github/github-client';
 import { createGitHubRepositoryManifest, downloadGitHubRepositoryFile, downloadGitHubRepositoryFiles, readGitHubRepositoryManifest } from '../infrastructure/github/github-repository-loader';
 import { cacheRemoteWorkspaceFile } from '../infrastructure/storage/local-workspace-file-system';
 import { persistRemoteManifestWorkspace, remoteManifestStore } from '../infrastructure/storage/remote-manifest-store';
