@@ -176,6 +176,10 @@ export function App() {
     timer: saveTimer,
     dirtyNoteIds,
     dirtyTitleNoteIds,
+    markContentDirty,
+    markTitleDirty,
+    clearDirty,
+    transitionDocument,
   } = documentSave;
   const [storageError, setStorageError] = useState<string | null>(null);
   const managerRef = useRef<WorkspaceManager | null>(null);
@@ -582,8 +586,7 @@ export function App() {
           for (const savedNote of pendingNotes) {
             const currentNote = notes.find(note => note.id === savedNote.id);
             if (currentNote?.updatedAt === savedNote.updatedAt) {
-              dirtyNoteIds.current.delete(savedNote.id);
-              dirtyTitleNoteIds.current.delete(savedNote.id);
+              clearDirty(savedNote.id);
             }
           }
           setStorageError(null);
@@ -605,8 +608,8 @@ export function App() {
 
   const updateActiveNote = useCallback((updates: Partial<Pick<DocumentRecord, 'title' | 'content'>>) => {
     if (!activeNote) return;
-    if (updates.content !== undefined) dirtyNoteIds.current.add(activeNote.id);
-    if (updates.title !== undefined) dirtyTitleNoteIds.current.add(activeNote.id);
+    if (updates.content !== undefined) markContentDirty(activeNote.id);
+    if (updates.title !== undefined) markTitleDirty(activeNote.id);
     setNotes(current => current.map(note => note.id === activeNote.id
       ? { ...note, ...updates, syncState: note.syncState === 'conflict' ? 'conflict' : note.path ? 'dirty' : 'local', updatedAt: Date.now() }
       : note));
@@ -696,8 +699,7 @@ export function App() {
       if (dirtyTitleNoteIds.current.has(note.id)) await documentSource.rename(note.id, note.title);
     }));
     for (const note of pending) {
-      dirtyNoteIds.current.delete(note.id);
-      dirtyTitleNoteIds.current.delete(note.id);
+      clearDirty(note.id);
     }
     setSaveState('saved');
   }, [notes, saveState]);
@@ -1515,7 +1517,7 @@ export function App() {
   const handleEditorContentChange = useCallback((content: string) => {
     const noteId = activeNoteIdRef.current;
     if (!noteId) return;
-    dirtyNoteIds.current.add(noteId);
+    markContentDirty(noteId);
     setNotes(current => current.map(note => note.id === noteId
       ? { ...note, content, syncState: note.path ? (note.syncState === 'conflict' ? 'conflict' : 'dirty') : 'local', updatedAt: Date.now() }
       : note));
