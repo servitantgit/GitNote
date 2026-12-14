@@ -10,7 +10,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('traps keyboard focus inside Settings and restores focus to its opener', async ({ page }) => {
-  const trigger = page.getByRole('button', { name: 'Налаштування' });
+  await page.getByRole('button', { name: 'Обліковий запис' }).click();
+  const trigger = page.getByRole('menuitem', { name: 'Налаштування' });
   await trigger.click();
   const dialog = page.getByRole('dialog', { name: 'Налаштування' });
   const close = dialog.getByRole('button', { name: 'Закрити налаштування' });
@@ -26,7 +27,8 @@ test('traps keyboard focus inside Settings and restores focus to its opener', as
 });
 
 test('persists appearance and editor preferences across reload', async ({ page }) => {
-  await page.getByRole('button', { name: 'Налаштування' }).click();
+  await page.getByRole('button', { name: 'Обліковий запис' }).click();
+  await page.getByRole('menuitem', { name: 'Налаштування' }).click();
   const dialog = page.getByRole('dialog', { name: 'Налаштування' });
   await dialog.getByLabel('Тема інтерфейсу').selectOption('dark');
   await dialog.getByLabel('Розмір шрифту редактора').selectOption('16');
