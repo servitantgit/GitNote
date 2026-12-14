@@ -1189,6 +1189,7 @@ export function App() {
       await remoteOpen.openRemoteFile({
         node: remoteNode,
         repository: { ...repository, selectedBranch: branch },
+        requireActiveRepository: false,
         confirmLargeFile: requestWorkspaceConfirmation,
         getActiveRepositoryId: () => managerRef.current?.getSnapshot().activeRepositoryId ?? null,
         refreshFileNodes,
