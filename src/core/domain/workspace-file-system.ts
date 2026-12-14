@@ -51,6 +51,11 @@ export function workspacePathName(path: string): string {
   return normalized.slice(normalized.lastIndexOf('/') + 1);
 }
 
+/** Files used only to preserve repository structure are not user-facing workspace documents. */
+export function isWorkspaceSystemFile(nameOrPath: string): boolean {
+  return nameOrPath.replace(/\\/g, '/').split('/').at(-1) === '.gitkeep';
+}
+
 /** Resolve an internal Markdown link to a repository-relative workspace path.
  * Absolute URLs are accepted only when they use the current GitNotes origin.
  * Relative destinations are resolved against the note directory; root-relative
