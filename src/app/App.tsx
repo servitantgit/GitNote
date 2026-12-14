@@ -46,6 +46,7 @@ import { commitWorkingTree, commitWorkspaceDocument } from '../infrastructure/gi
 import { announceGitNotesLogout, clearGitHubAccessToken, GITHUB_REPOSITORY_PICKER_PENDING_KEY, readGitHubAccessToken } from '../infrastructure/github/github-session';
 import { clearGitNotesBrowserData } from '../infrastructure/storage/logout-cleanup';
 import { useRemoteOpen } from './hooks/useRemoteOpen';
+import { useWorkingTree } from './hooks/useWorkingTree';
 import './app.css';
 
 const SearchDialog = lazy(() => import('../modules/search/SearchDialog').then(module => ({ default: module.SearchDialog })));
@@ -128,11 +129,19 @@ export function App() {
   const [attachmentsNoteId, setAttachmentsNoteId] = useState<string | null>(null);
   const [notes, setNotes] = useState<DocumentRecord[]>([]);
   const [fileNodes, setFileNodes] = useState<WorkspaceFileNode[]>([]);
-  const [workingTreeChanges, setWorkingTreeChanges] = useState<import('../core/domain/working-tree').WorkingTreeChange[]>([]);
-  const [workingTreeLoading, setWorkingTreeLoading] = useState(false);
-  const [workingTreeError, setWorkingTreeError] = useState<string | null>(null);
-  const [workingTreeCommitting, setWorkingTreeCommitting] = useState(false);
-  const [workingTreeNotice, setWorkingTreeNotice] = useState<string | null>(null);
+  const workingTree = useWorkingTree();
+  const {
+    changes: workingTreeChanges,
+    setChanges: setWorkingTreeChanges,
+    loading: workingTreeLoading,
+    setLoading: setWorkingTreeLoading,
+    error: workingTreeError,
+    setError: setWorkingTreeError,
+    committing: workingTreeCommitting,
+    setCommitting: setWorkingTreeCommitting,
+    notice: workingTreeNotice,
+    setNotice: setWorkingTreeNotice,
+  } = workingTree;
   const [remoteInspection, setRemoteInspection] = useState<RemoteRepositoryInspection | null>(null);
   const [remoteChecking, setRemoteChecking] = useState(false);
   const [resolvingRemoteChangeId, setResolvingRemoteChangeId] = useState<string | null>(null);
