@@ -46,7 +46,7 @@ test('lists GitHub repositories and connects the selected branch tree', async ({
   await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Репозиторії GitHub' })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Доступні репозиторії' })).toContainText('owner/notes');
-  await page.getByRole('button', { name: /owner\\/notes/ }).click();
+  await page.getByRole('button', { name: /owner\/notes/ }).click();
   await page.getByRole('button', { name: 'develop' }).click();
 
   await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
@@ -119,7 +119,7 @@ test('keeps each connected branch in an independent local workspace', async ({ p
   await page.goto('/app');
   const repositoryButton = page.getByRole('button', { name: 'Репозиторії GitHub', exact: true });
   await repositoryButton.click();
-  await page.getByRole('button', { name: /owner\\/notes/ }).click();
+  await page.getByRole('button', { name: /owner\/notes/ }).click();
   await page.getByRole('button', { name: 'main' }).click();
   const activeRepository = page.getByLabel('Активний репозиторій');
   await expect(activeRepository).toHaveValue('github:owner/notes#main');
@@ -149,8 +149,8 @@ test('keeps each connected branch in an independent local workspace', async ({ p
   })).toBe('# Main branch local edit');
 
   await repositoryButton.click();
-  await page.getByLabel('Гілка').selectOption('develop');
-  await page.getByRole('button', { name: 'Підключити' }).click();
+  await page.getByRole('button', { name: /owner\/notes/ }).click();
+  await page.getByRole('button', { name: 'develop' }).click();
   await expect(activeRepository).toHaveValue('github:owner/notes#develop');
   await expect(page.getByRole('button', { name: 'develop.md', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'main.md', exact: true })).toHaveCount(0);
@@ -215,7 +215,8 @@ test('Git and commit history open as separate sidebar contexts', async ({ page }
 
   await page.goto('/app');
   await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
-  await page.getByRole('button', { name: 'Підключити' }).click();
+  await page.getByRole('button', { name: /owner\/notes/ }).click();
+  await page.getByRole('button', { name: 'main' }).click();
   await expect(page.getByLabel('Активний репозиторій')).toHaveValue('github:owner/notes#main');
 
   const files = page.getByRole('tab', { name: 'Файли' });
@@ -299,7 +300,7 @@ test('shows MD-Editor-style modified markers only after a remote document is edi
 
   await page.goto('/app');
   await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
-  await page.getByRole('button', { name: /owner\\/notes/ }).click();
+  await page.getByRole('button', { name: /owner\/notes/ }).click();
   await page.getByRole('button', { name: 'main' }).click();
   await expect(page.getByLabel('Активний репозиторій')).toHaveValue('github:owner/notes#main');
 
