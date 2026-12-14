@@ -47,6 +47,7 @@ The current code still contains local persistence paths, a local-workspace entry
 - Save and Git Working Tree Commit are different operations. Save persists the current editable document to its cloud repository under the established document workflow; Working Tree Commit remains the explicit reviewed batch operation. No automatic commit/push while typing.
 - The remote-first loading model remains: load repository metadata/tree first, fetch file bodies on demand, and retain only the local cache/drafts needed for the active working session. Do not download every repository blob just to display the tree.
 - Unsaved edits are the only intended exception to the rule that persistent user documents live in the cloud. They must be visible and explicitly handled before logout or any operation that would discard them.
+- GitHub REST reads that determine branch HEAD or commit history must bypass browser HTTP caching (`cache: 'no-store'`). After any successful document Save or Working Tree Commit, refresh an already-open commit-history view so the newest commit appears immediately. A subsequent Save must use the exact HEAD returned by the previous successful commit; never weaken compare-and-swap or silently accept a changed remote branch.
 
 This is an approved target architecture, not a claim that logout cleanup or the complete cloud-only lifecycle is already implemented. Track the migration and its tests as implementation work.
 
