@@ -9,13 +9,9 @@ export interface RemoteFileOpenContext {
 
 export interface RemoteOpenSession {
   openRemoteFile(request: RemoteFileOpenRequest): Promise<void | null>;
-  runFileOpen<T>(key: string, preventDuplicate: boolean, operation: (context: RemoteFileOpenContext) => Promise<T>): Promise<T | null>;
   isLatest(sequence: number): boolean;
   beginOperation(): number;
   invalidate(): void;
-  beginFileOpen(key: string, preventDuplicate: boolean): number | null;
-  setFileLoading(key: string, loading: boolean): void;
-  finishFileOpen(key: string, sequence: number): void;
   loadingPaths: Set<string>;
 }
 
@@ -86,5 +82,5 @@ export function useRemoteOpen(): RemoteOpenSession {
     });
   }, [runFileOpen]);
 
-  return { openRemoteFile, isLatest, beginOperation, invalidate, beginFileOpen, setFileLoading, finishFileOpen, runFileOpen, loadingPaths };
+  return { openRemoteFile, isLatest, beginOperation, invalidate, loadingPaths };
 }
