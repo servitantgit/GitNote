@@ -28,6 +28,7 @@ export interface RemoteFileOpenRequest {
   onNoteMaterialized(note: DocumentRecord): void;
   openNote(note: DocumentRecord): void;
   openBinaryDocument(documentId: string): Promise<void>;
+  onProgress?(stage: 'blobDownload' | 'localCache' | 'documentOpen', detail: string): void;
 }
 
 export interface RemoteFileOpenContext {
@@ -101,16 +102,20 @@ export async function openRemoteWorkspaceFile(
   if (!isLatest()) return;
   setLoading(true);
   const client = runtime.createClient(token, repository.owner, repository.name);
+  request.onProgress?.('blobDownload', 'requesting');
   const downloaded = await runtime.downloadFile(client, {
     headSha: manifest.headSha,
     files: [{ path: remoteFile.path, sha: remoteFile.sha, size: remoteFile.size, mode: remoteFile.mode }],
   }, node.path);
   if (!downloaded) throw new Error(`Не вдалося завантажити "${node.path}" за SHA з manifest.`);
+  request.onProgress?.('blobDownload', `downloaded; kind=${downloaded.kind}`);
 
   // Cache immutable remote content even if navigation changed while downloading.
   // Only the active UI/document side effects are guarded by the sequence below.
+  request.onProgress?.('localCache', 'caching');
   const cachedNode = await runtime.cacheFile(node.repositoryId, downloaded, remoteFile);
   const documentId = cachedNode.documentId;
+  request.onProgress?.('localCache', `cached; documentId=${documentId ?? '(missing)'}`);
   if (!documentId) throw new Error(`Файл "${node.path}" не отримав локальний document ID після завантаження.`);
 
   let materializedNote: DocumentRecord | null = null;
@@ -128,6 +133,8 @@ export async function openRemoteWorkspaceFile(
   // completed download. Only opening the document is navigation-dependent.
   if (!isLatest() || (requireActiveRepository && getActiveRepositoryId() !== node.repositoryId)) return;
 
+  request.onProgress?.('documentOpen', 'opening');
   if (materializedNote) openNote(materializedNote);
   else await openBinaryDocument(documentId);
+  request.onProgress?.('documentOpen', 'opened');
 }

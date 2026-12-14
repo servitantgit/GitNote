@@ -51,6 +51,7 @@ function makeRequest(overrides: Partial<Parameters<typeof openRemoteWorkspaceFil
     onNoteMaterialized: vi.fn(),
     openNote: vi.fn(),
     openBinaryDocument: vi.fn(async () => undefined),
+    onProgress: vi.fn(),
     ...overrides,
   };
 }
@@ -127,6 +128,12 @@ describe('openRemoteWorkspaceFile', () => {
     } satisfies DocumentRecord);
     expect(request.openNote).toHaveBeenCalledOnce();
     expect(request.openBinaryDocument).not.toHaveBeenCalled();
+    expect(request.onProgress).toHaveBeenNthCalledWith(1, 'blobDownload', 'requesting');
+    expect(request.onProgress).toHaveBeenNthCalledWith(2, 'blobDownload', 'downloaded; kind=note');
+    expect(request.onProgress).toHaveBeenNthCalledWith(3, 'localCache', 'caching');
+    expect(request.onProgress).toHaveBeenNthCalledWith(4, 'localCache', 'cached; documentId=doc-1');
+    expect(request.onProgress).toHaveBeenNthCalledWith(5, 'documentOpen', 'opening');
+    expect(request.onProgress).toHaveBeenNthCalledWith(6, 'documentOpen', 'opened');
   });
 
   it('materializes and opens a downloaded binary document', async () => {

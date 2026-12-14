@@ -38,7 +38,7 @@ import { downloadDocument } from '../modules/documents/document-download';
 import { printMarkdownDocument } from '../modules/documents/markdown-print';
 import { githubBranchWorkspaceId, WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType } from '../core/domain/workspace';
 import { GitHubConnectionDialog, type GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
-import { GitHubClient, GitHubConflictError, GitHubRateLimitError, type GitHubUser } from '../infrastructure/github/github-client';
+import { GitHubApiError, GitHubClient, GitHubConflictError, GitHubRateLimitError, type GitHubUser } from '../infrastructure/github/github-client';
 import { createGitHubRepositoryManifest, downloadGitHubRepositoryFile, downloadGitHubRepositoryFiles, readGitHubRepositoryManifest } from '../infrastructure/github/github-repository-loader';
 import { cacheRemoteWorkspaceFile } from '../infrastructure/storage/local-workspace-file-system';
 import { persistRemoteManifestWorkspace, remoteManifestStore } from '../infrastructure/storage/remote-manifest-store';
@@ -1158,9 +1158,18 @@ export function App() {
       ? activeTab.branch
       : repository.selectedBranch ?? repository.defaultBranch;
     void (async () => {
+      const diagnostic = {
+        remoteTree: 'not requested',
+        remoteFile: 'not checked',
+        blobDownload: 'not started',
+        localCache: 'not updated',
+        documentOpen: 'not started',
+      };
       const client = new GitHubClient(token, repository.owner, repository.name);
+      diagnostic.remoteTree = 'requesting';
       const snapshot = await client.getRepositorySnapshot(branch);
       if (logoutInProgressRef.current) return;
+      diagnostic.remoteTree = `loaded; head=${snapshot.headSha}; files=${snapshot.files.length}`;
       const currentManifest = createGitHubRepositoryManifest(repositoryId, branch, snapshot);
       const storedManifest = await remoteManifestStore.get(repositoryId, branch);
       if (logoutInProgressRef.current) return;
@@ -1169,6 +1178,7 @@ export function App() {
       }
       const remoteFile = snapshot.files.find(file => file.path === path);
       if (!remoteFile) {
+        diagnostic.remoteFile = 'not found (exact, case-sensitive path match)';
         const filename = path.split('/').at(-1)?.toLowerCase();
         const similarPaths = snapshot.files
           .filter(file => file.path.split('/').at(-1)?.toLowerCase() === filename)
@@ -1176,6 +1186,7 @@ export function App() {
           .slice(0, 10);
         throw new Error(`Target path is absent from the returned Git tree. Same-filename paths: ${similarPaths.join(' | ') || '(none)'}`);
       }
+      diagnostic.remoteFile = `found; sha=${remoteFile.sha}; size=${remoteFile.size}; mode=${remoteFile.mode}`;
       const remoteNode: WorkspaceFileNode = {
         id: `remote:${repositoryId}:${path}`,
         repositoryId,
@@ -1189,6 +1200,7 @@ export function App() {
       await remoteOpen.openRemoteFile({
         node: remoteNode,
         repository: { ...repository, selectedBranch: branch },
+        onProgress: (stage, detail) => { diagnostic[stage] = detail; },
         requireActiveRepository: false,
         confirmLargeFile: requestWorkspaceConfirmation,
         getActiveRepositoryId: () => managerRef.current?.getSnapshot().activeRepositoryId ?? null,
@@ -1200,7 +1212,28 @@ export function App() {
         openBinaryDocument,
       });
     })().catch(error => {
-      setStorageError(error instanceof Error ? error.message : `Не вдалося відкрити файл "${path}".`);
+      if (logoutInProgressRef.current) return;
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      const apiDetails = error instanceof GitHubApiError
+        ? `\\nhttpStatus: ${error.status}\\napiEndpoint: ${error.endpoint}`
+        : '';
+      const details = [
+        'GitNotes internal-link diagnostic',
+        `repositoryId: ${repositoryId}`,
+        `repository: ${repository.owner}/${repository.name}`,
+        `branch: ${branch}`,
+        `sourceNote: ${activeNote.path}`,
+        `originalTarget: ${target}`,
+        `resolvedPath: ${path}`,
+        'localTreeBeforeLookup: miss',
+        `remoteTree: ${diagnostic.remoteTree}`,
+        `remoteFile: ${diagnostic.remoteFile}`,
+        `blobDownload: ${diagnostic.blobDownload}`,
+        `localCache: ${diagnostic.localCache}`,
+        `documentOpen: ${diagnostic.documentOpen}`,
+        `error: ${errorMessage}${apiDetails}`,
+      ].join('\\n');
+      setStorageError(details);
     });
     return true;
   }, [activeNote, activeTab, fileNodes, openFileNode, openNote, openBinaryDocument, workspace, remoteOpen.openRemoteFile, refreshFileNodes, requestWorkspaceConfirmation]);
