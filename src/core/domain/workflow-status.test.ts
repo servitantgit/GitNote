@@ -34,16 +34,16 @@ describe('document workflow transitions', () => {
 
 describe('repository commit transitions', () => {
   it.each([
-    ['idle', 'commit-start', 'committing'],
-    ['committing', 'commit-success', 'committed'],
-    ['committing', 'commit-failure', 'error'],
-    ['conflict', 'commit-start', 'conflict'],
-    ['conflict', 'commit-success', 'conflict'],
-    ['conflict', 'resolve-conflict', 'idle'],
-  ] as const satisfies readonly [RepositoryWorkflowStatus, Parameters<typeof transitionRepositoryStatus>[1]['type'], RepositoryWorkflowStatus][])(
-    '%s + %s -> %s',
-    (current, type, expected) => {
-      expect(transitionRepositoryStatus(current, { type })).toBe(expected);
+    ['idle', { type: 'commit-start' }, 'committing'],
+    ['committing', { type: 'commit-success' }, 'committed'],
+    ['committing', { type: 'commit-failure' }, 'error'],
+    ['conflict', { type: 'commit-start' }, 'conflict'],
+    ['conflict', { type: 'commit-success' }, 'conflict'],
+    ['conflict', { type: 'resolve-conflict' }, 'idle'],
+  ] as const satisfies readonly [RepositoryWorkflowStatus, RepositoryWorkflowEvent, RepositoryWorkflowStatus][])(
+    '%s + %j -> %s',
+    (current, event, expected) => {
+      expect(transitionRepositoryStatus(current, event)).toBe(expected);
     },
   );
 });
