@@ -58,7 +58,7 @@ test('routes GitHub OAuth directly to repository and branch selection, then open
   await expect.poll(() => new URL(page.url()).hash).toBe('');
 
   await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
-  await expect(page.getByLabel('Активний репозиторій')).toHaveValue('github:owner/notes#main');
+  await expect(page.getByRole('button', { name: 'Активний репозиторій' })).toContainText('owner/notes · main');
   await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toHaveCount(0);
 });
