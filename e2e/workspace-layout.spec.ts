@@ -82,11 +82,11 @@ test('desktop sidebar collapses, restores, resizes by dragging and remembers its
   await page.mouse.move(startX + 90, centerY, { steps: 8 });
   await page.mouse.up();
 
-  await expect(sidebar).toHaveCSS('width', '350px');
+  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(350);
   await expect(resizeHandle).toHaveAttribute('aria-valuenow', '350');
   await page.reload();
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
-  await expect(page.locator('.sidebar')).toHaveCSS('width', '350px');
+  await expect.poll(async () => (await page.locator('.sidebar').boundingBox())?.width).toBe(350);
 });
 
 test('mobile workspace keeps navigation controls available without horizontal page overflow', async ({ page }) => {
