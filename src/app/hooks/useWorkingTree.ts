@@ -15,7 +15,7 @@ export interface WorkingTreeState {
   notice: string | null;
   setNotice: Dispatch<SetStateAction<string | null>>;
   status: RepositoryWorkflowStatus;
-  runCommit<T>(operation: () => Promise<T>): Promise<T>;
+  runCommit<T>(operation: () => Promise<T>, options?: { getNotice?: (result: T) => string | null; getErrorMessage?: (error: unknown) => string }): Promise<T>;
   refresh(operation: () => Promise<WorkingTreeChange[]>, fallbackMessage?: string): Promise<WorkingTreeChange[]>;
   cancelRefresh(): void;
   reset(): void;
@@ -56,7 +56,7 @@ export function useWorkingTree(): WorkingTreeState {
       if (sequence === refreshSequenceRef.current) setLoading(false);
     }
   }, []);
-  const runCommit = useCallback(async <T,>(operation: () => Promise<T>): Promise<T> => {
+  const runCommit = useCallback(async <T,>(operation: () => Promise<T>, options?: { getNotice?: (result: T) => string | null; getErrorMessage?: (error: unknown) => string }): Promise<T> => {
     if (committingRef.current) throw new Error('A Working Tree commit is already in progress.');
     committingRef.current = true;
     setCommitting(true);
@@ -66,10 +66,11 @@ export function useWorkingTree(): WorkingTreeState {
     try {
       const result = await operation();
       setStatus(current => transitionRepositoryStatus(current, { type: 'commit-success' }));
+      if (options?.getNotice) setNotice(options.getNotice(result));
       return result;
     } catch (error) {
       setStatus(current => transitionRepositoryStatus(current, { type: 'commit-failure' }));
-      setError(error instanceof Error ? error.message : 'Не вдалося створити коміт.');
+      setError(options?.getErrorMessage?.(error) ?? (error instanceof Error ? error.message : 'Не вдалося створити коміт.'));
       throw error;
     } finally {
       committingRef.current = false;
