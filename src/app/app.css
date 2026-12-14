@@ -935,6 +935,18 @@ html[data-theme="black"] .html-document-viewer .de-root {
 @media(max-width:700px) { .workspace-branch-trigger { max-width:112px; } }
 
 
-/* Tabs from another repository remain visible but are clearly unavailable for sync. */
-.document-tab.inactive { filter: grayscale(1); opacity: .48; }
-.document-tab.inactive > button:first-child { color: var(--muted); }
+/* Tabs from another repository use an explicit neutral treatment, not opacity alone. */
+.document-tab.inactive {
+  background: color-mix(in srgb, var(--muted) 13%, var(--panel)) !important;
+  border-top-color: var(--border) !important;
+  border-bottom-color: var(--border) !important;
+  box-shadow: none !important;
+}
+.document-tab.inactive > button:first-child,
+.document-tab.inactive > .tab-close {
+  color: color-mix(in srgb, var(--muted) 78%, var(--panel)) !important;
+}
+.document-tab.inactive > button:first-child { font-weight: 450; }
+.document-tab.inactive:hover {
+  background: color-mix(in srgb, var(--muted) 18%, var(--panel)) !important;
+}
