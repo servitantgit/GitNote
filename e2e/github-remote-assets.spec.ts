@@ -48,7 +48,7 @@ test('renders a remote-only repository image from Markdown and caches the origin
   });
 
   await page.goto('/app');
-  await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
+  await page.getByRole('button', { name: 'Активний репозиторій' }).click();
   await expect(page.getByRole('list', { name: 'Доступні репозиторії' })).toContainText('owner/notes');
   await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
   const docsFolder = page.getByRole('button', { name: 'docs', exact: true });

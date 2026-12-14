@@ -265,9 +265,13 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
   ];
 
   await page.getByRole('tab', { name: 'Файли' }).click();
-  await repositorySelect.selectOption('local-workspace');
+  const repositoryPicker = page.getByRole('button', { name: 'Активний репозиторій' });
+  await repositoryPicker.click();
+  await page.getByRole('button', { name: 'Відкрити локальний робочий простір' }).click();
+  await expect(repositoryPicker).toContainText('Локальний робочий простір');
   await expect(page.getByRole('button', { name: localNote!.path.split('/').at(-1)!, exact: true })).toBeVisible();
-  await repositorySelect.selectOption('github:owner/notes#main');
+  await repositoryPicker.click();
+  await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
   await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
   const readmeActions = page.getByRole('button', { name: 'Дії: README.md' });
   await expect(readmeActions).toBeEnabled();
