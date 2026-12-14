@@ -697,15 +697,18 @@ export function App() {
     if (pending.length === 0) return;
     setSaveState('saving');
     pending.forEach(note => transitionDocument(note.id, { type: 'save-start' }));
-    await Promise.all(pending.map(async note => {
-      if (dirtyNoteIds.current.has(note.id)) await documentSource.write(note.id, note.content, note.baseSha);
-      if (dirtyTitleNoteIds.current.has(note.id)) await documentSource.rename(note.id, note.title);
-    }));
-    for (const note of pending) {
-      clearDirty(note.id);
+    try {
+      await Promise.all(pending.map(async note => {
+        if (dirtyNoteIds.current.has(note.id)) await documentSource.write(note.id, note.content, note.baseSha);
+        if (dirtyTitleNoteIds.current.has(note.id)) await documentSource.rename(note.id, note.title);
+      }));
+      for (const note of pending) clearDirty(note.id);
+      setSaveState('saved');
+    } catch (error) {
+      pending.forEach(note => transitionDocument(note.id, { type: 'save-failure' }));
+      throw error;
     }
-    setSaveState('saved');
-  }, [notes, saveState]);
+  }, [notes, saveState, transitionDocument, clearDirty]);
 
   const refreshRemoteDocument = useCallback(async (
     documentId: string,
