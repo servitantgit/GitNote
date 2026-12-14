@@ -179,7 +179,6 @@ export function App() {
     markContentDirty,
     markTitleDirty,
     clearDirty,
-    transitionDocument,
   } = documentSave;
   const [storageError, setStorageError] = useState<string | null>(null);
   const managerRef = useRef<WorkspaceManager | null>(null);
