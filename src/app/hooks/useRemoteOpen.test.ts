@@ -42,13 +42,13 @@ describe('useRemoteOpen', () => {
 
     let operation: Promise<void | null> | undefined;
     act(() => { operation = result.current.openRemoteFile(file); });
-    expect(result.current.loadingPaths.has('repo-a\\u0000Notes/a.md')).toBe(true);
+    expect(result.current.loadingPaths.has('repo-a\u0000Notes/a.md')).toBe(true);
 
     await act(async () => {
       release?.();
       await operation;
     });
-    expect(result.current.loadingPaths.has('repo-a\\u0000Notes/a.md')).toBe(false);
+    expect(result.current.loadingPaths.has('repo-a\u0000Notes/a.md')).toBe(false);
     expect(openRemoteMock).toHaveBeenCalledOnce();
   });
 
