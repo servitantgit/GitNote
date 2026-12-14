@@ -1104,9 +1104,8 @@ export function App() {
   const openFileNode = useCallback(async (node: WorkspaceFileNode) => {
     const shouldLoadRemoteOnly = !node.documentId;
     const loadingKey = `${node.repositoryId}\u0000${node.path}`;
-    const openSequence = remoteOpen.beginFileOpen(loadingKey, shouldLoadRemoteOnly);
-    if (openSequence === null) return;
     try {
+      await remoteOpen.runFileOpen(loadingKey, shouldLoadRemoteOnly, async ({ sequence: openSequence, isLatest, setLoading }) => {
       let documentId = node.documentId;
       if (!documentId) {
         const repository = workspace?.repositories.find(item => item.id === node.repositoryId);
@@ -1134,8 +1133,8 @@ export function App() {
           });
           if (!confirmed) return;
         }
-        if (!remoteOpen.isLatest(openSequence)) return;
-        remoteOpen.setFileLoading(loadingKey, true);
+        if (!isLatest()) return;
+        setLoading(true);
         const client = new GitHubClient(token, repository.owner, repository.name);
         const downloaded = await downloadGitHubRepositoryFile(client, {
           headSha: manifest.headSha,
@@ -1157,7 +1156,7 @@ export function App() {
         if (managerRef.current?.getSnapshot().activeRepositoryId === node.repositoryId) {
           await refreshFileNodes(node.repositoryId);
         }
-        if (!remoteOpen.isLatest(openSequence)
+        if (!isLatest()
           || managerRef.current?.getSnapshot().activeRepositoryId !== node.repositoryId) return;
         if (materializedNote) openNote(materializedNote);
         else await openBinaryDocument(documentId);
@@ -1168,12 +1167,9 @@ export function App() {
       }
       setStorageError(null);
       if (window.matchMedia('(max-width: 700px)').matches) setSidebarOpen(false);
+      });
     } catch (error) {
-      if (remoteOpen.isLatest(openSequence)) {
-        setStorageError(error instanceof Error ? error.message : `Не вдалося відкрити "${node.path}".`);
-      }
-    } finally {
-      if (shouldLoadRemoteOnly) remoteOpen.finishFileOpen(loadingKey, openSequence);
+      setStorageError(error instanceof Error ? error.message : `Не вдалося відкрити "${node.path}".`);
     }
   }, [notes, openNote, openBinaryDocument, workspace, refreshFileNodes, requestWorkspaceConfirmation]);
 
