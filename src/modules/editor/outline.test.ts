@@ -38,7 +38,7 @@ describe('parseDocumentOutline', () => {
 });
 
 describe('findActiveOutlineIndex', () => {
-  const headings = parseDocumentOutline('# First\\n\\n# Second\\n\\n# Third');
+  const headings = parseDocumentOutline('# First\n\n# Second\n\n# Third');
 
   it('activates a heading entering the two-line viewport threshold after scrolling', () => {
     expect(findActiveOutlineIndex(headings, 1)).toBe(1);
