@@ -5,17 +5,27 @@ import { useRemoteOpen } from './useRemoteOpen';
 describe('useRemoteOpen', () => {
   it('owns the file-open loading and cleanup lifecycle', async () => {
     const { result } = renderHook(() => useRemoteOpen());
-    let sequence = 0;
-    await act(async () => {
-      await result.current.runFileOpen('repo-a\\u0000file.md', true, async context => {
-        sequence = context.sequence;
-        context.setLoading(true);
+    const key = 'repo-a\\u0000file.md';
+    let release: (() => void) | undefined;
+    let operation: Promise<string | null> | undefined;
+
+    act(() => {
+      operation = result.current.runFileOpen(key, true, async context => {
         expect(context.isLatest()).toBe(true);
-        expect(result.current.loadingPaths.has('repo-a\\u0000file.md')).toBe(true);
+        context.setLoading(true);
+        await new Promise<void>(resolve => {
+          release = resolve;
+        });
+        return 'opened';
       });
     });
-    expect(result.current.isLatest(sequence)).toBe(true);
-    expect(result.current.loadingPaths.has('repo-a\\u0000file.md')).toBe(false);
+
+    expect(result.current.loadingPaths.has(key)).toBe(true);
+    await act(async () => {
+      release?.();
+      await operation;
+    });
+    expect(result.current.loadingPaths.has(key)).toBe(false);
   });
 
   it('coalesces duplicate runFileOpen calls while the first operation is pending', async () => {
