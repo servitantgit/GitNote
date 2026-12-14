@@ -26,7 +26,10 @@ export function SettingsDialog({ preferences, onChange, onClose }: Props) {
     if (event.target === event.currentTarget) onClose();
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') onClose();
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      onClose();
+    }
   };
 
   return (
