@@ -46,7 +46,6 @@ import { commitWorkingTree, commitWorkspaceDocument } from '../infrastructure/gi
 import { announceGitNotesLogout, clearGitHubAccessToken, GITHUB_REPOSITORY_PICKER_PENDING_KEY, readGitHubAccessToken } from '../infrastructure/github/github-session';
 import { clearGitNotesBrowserData } from '../infrastructure/storage/logout-cleanup';
 import { useRemoteOpen } from './hooks/useRemoteOpen';
-import { openRemoteWorkspaceFile } from './services/open-remote-workspace-file';
 import { useWorkingTree } from './hooks/useWorkingTree';
 import { useWorkspaceSession } from './hooks/useWorkspaceSession';
 import { useDocumentSave } from './hooks/useDocumentSave';
@@ -1092,23 +1091,15 @@ export function App() {
   }, [binaryDocumentRecords, persistWorkspace, workspace]);
 
   const openFileNode = useCallback(async (node: WorkspaceFileNode) => {
-    const shouldLoadRemoteOnly = !node.documentId;
-    const loadingKey = `${node.repositoryId}\u0000${node.path}`;
-    let openSequence = 0;
     try {
-      await remoteOpen.runFileOpen(loadingKey, shouldLoadRemoteOnly, async ({ sequence, isLatest, setLoading }) => {
-        openSequence = sequence;
-      let documentId = node.documentId;
-      if (!documentId) {
+      if (!node.documentId) {
         const repository = workspace?.repositories.find(item => item.id === node.repositoryId);
         if (!repository || node.repositoryId === LOCAL_REPOSITORY_ID) {
           throw new Error(`Локальний файл "${node.path}" не має документа.`);
         }
-        await openRemoteWorkspaceFile({
+        await remoteOpen.openRemoteFile({
           node,
           repository,
-          isLatest,
-          setLoading,
           confirmLargeFile: requestWorkspaceConfirmation,
           getActiveRepositoryId: () => managerRef.current?.getSnapshot().activeRepositoryId ?? null,
           refreshFileNodes,
@@ -1119,19 +1110,16 @@ export function App() {
           openBinaryDocument,
         });
       } else {
-        const note = notes.find(item => item.id === documentId);
+        const note = notes.find(item => item.id === node.documentId);
         if (note) openNote(note);
-        else await openBinaryDocument(documentId);
+        else await openBinaryDocument(node.documentId);
       }
       setStorageError(null);
       if (window.matchMedia('(max-width: 700px)').matches) setSidebarOpen(false);
-      });
     } catch (error) {
-      if (remoteOpen.isLatest(openSequence)) {
-        setStorageError(error instanceof Error ? error.message : `Не вдалося відкрити "${node.path}".`);
-      }
+      setStorageError(error instanceof Error ? error.message : `Не вдалося відкрити "${node.path}".`);
     }
-  }, [notes, openNote, openBinaryDocument, workspace, refreshFileNodes, requestWorkspaceConfirmation]);
+  }, [notes, openNote, openBinaryDocument, workspace, refreshFileNodes, requestWorkspaceConfirmation, remoteOpen.openRemoteFile]);
 
   const openWorkspaceLink = useCallback((target: string): boolean => {
     if (!activeNote?.path) return false;
