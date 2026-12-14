@@ -39,7 +39,6 @@ These instructions are mandatory for every task in this repository.
 - Preserve the IndexedDB database name gitnote-local for compatibility with existing local data.
 
 
-
 ### 3.1 Approved cloud-workspace boundary (supersedes older local-workspace wording)
 
 - GitNotes is a cloud editor/workspace accessible through a browser without installation. The user's persistent working documents and attachments belong in the connected cloud repository, not in a permanent browser-local workspace.
@@ -199,3 +198,20 @@ If a step fails or produces an unexpected result:
 5. Report the diagnosis and proposed next action before attempting a materially different fix.
 
 Do not conceal partial completion. Report what changed, what was verified, what failed or remains unverified, the commit SHA (if committed), and the specific rollback point.
+
+### 8.7 Mandatory regression investigation
+
+A failed test's error message is a symptom, not a root-cause analysis. Do not edit code or tests after merely identifying which assertion failed.
+
+For every suspected regression, complete and record the following investigation before proposing a fix:
+
+1. **Establish the regression window.** Identify the latest known-good commit and the first known-bad commit for the same test/scenario. Verify that the test passed on the good commit and fails on the bad commit; do not infer this only from timestamps or unrelated CI runs.
+2. **Compare the actual changes.** Inspect the commit range and per-commit diffs, including moved code, deleted branches, changed callbacks, error handling, state ownership, dependencies and test changes. Identify the smallest change set that could explain the behavior.
+3. **Reconstruct the behavior.** Trace the full path from user action/test setup through callers, state, services and UI/error rendering. Compare the good and bad implementations line by line where behavior changed. Follow both success and failure paths, including asynchronous ordering and stale-operation guards when relevant.
+4. **Check the test contract independently.** Read the test before and after the regression window. Establish the intended behavior from existing product requirements, earlier working implementation, related tests and user-visible contracts. A test passing in isolation is not proof that the product behavior is preserved.
+5. **Use evidence to discriminate causes.** Reproduce or isolate the scenario when possible. Inspect complete CI logs, Playwright trace, screenshot, browser console/network activity and relevant persisted state. Distinguish implementation regression from test defect, environment issue, race/flakiness or changed fixture. Do not guess when evidence is available.
+6. **State a causal explanation.** Name the specific code change and explain the mechanism by which it produces the observed failure. Connect the regression to the known-good behavior and the failing assertion. If the evidence does not isolate one cause, say what remains unproven and continue investigating.
+7. **Only then define the fix.** Describe the smallest behavior-preserving correction and the regression test that will prove it. Do not weaken, skip or rewrite an assertion to match a regression. If a test itself is demonstrably wrong, show the independent evidence before changing it.
+8. **Verify the fix against the regression window.** Run the focused test and adjacent scenarios, then the complete required CI suite. Confirm the original failing behavior is restored and no neighboring behavior regressed.
+
+For non-trivial regressions, send the user the concise investigation result (known-good commit, first known-bad commit, changed code, causal mechanism and evidence) before making the fix. Do not create a sequence of speculative corrective commits. A green unit-test job does not close a regression while its browser-level contract remains broken.
