@@ -10,6 +10,7 @@ interface Props {
   token: string;
   onClose: () => void;
   inline?: boolean;
+  refreshKey?: number;
 }
 
 const PAGE_SIZE = 30;
@@ -41,7 +42,7 @@ function numberPatchLines(patch: string): NumberedPatchLine[] {
   });
 }
 
-export function CommitHistoryDialog({ owner, repository, branch, token, onClose, inline = false }: Props) {
+export function CommitHistoryDialog({ owner, repository, branch, token, onClose, inline = false, refreshKey = 0 }: Props) {
   const dialogRef = useModalDialog<HTMLElement>(!inline);
   const client = useMemo(() => token ? new GitHubClient(token, owner, repository) : null, [token, owner, repository]);
   const [commits, setCommits] = useState<GitHubCommitSummary[]>([]);
@@ -83,7 +84,7 @@ export function CommitHistoryDialog({ owner, repository, branch, token, onClose,
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [client, branch]);
+  }, [client, branch, refreshKey]);
 
   const loadCommitDetail = async (commit: GitHubCommitSummary) => {
     if (!client) return;
