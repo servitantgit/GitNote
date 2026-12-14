@@ -1104,8 +1104,10 @@ export function App() {
   const openFileNode = useCallback(async (node: WorkspaceFileNode) => {
     const shouldLoadRemoteOnly = !node.documentId;
     const loadingKey = `${node.repositoryId}\u0000${node.path}`;
+    let openSequence = 0;
     try {
-      await remoteOpen.runFileOpen(loadingKey, shouldLoadRemoteOnly, async ({ sequence: openSequence, isLatest, setLoading }) => {
+      await remoteOpen.runFileOpen(loadingKey, shouldLoadRemoteOnly, async ({ sequence, isLatest, setLoading }) => {
+        openSequence = sequence;
       let documentId = node.documentId;
       if (!documentId) {
         const repository = workspace?.repositories.find(item => item.id === node.repositoryId);
@@ -1169,7 +1171,9 @@ export function App() {
       if (window.matchMedia('(max-width: 700px)').matches) setSidebarOpen(false);
       });
     } catch (error) {
-      setStorageError(error instanceof Error ? error.message : `Не вдалося відкрити "${node.path}".`);
+      if (remoteOpen.isLatest(openSequence)) {
+        setStorageError(error instanceof Error ? error.message : `Не вдалося відкрити "${node.path}".`);
+      }
     }
   }, [notes, openNote, openBinaryDocument, workspace, refreshFileNodes, requestWorkspaceConfirmation]);
 
