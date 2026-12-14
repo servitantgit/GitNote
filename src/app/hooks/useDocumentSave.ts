@@ -66,6 +66,29 @@ export function useDocumentSave() {
   }, [hasPending, transitionDocument]);
 
 
+  const flushSave = useCallback(async <T extends { id: string }>(
+    items: T[],
+    operation: (item: T) => Promise<void>,
+    onSaved: (item: T) => void,
+  ) => {
+    if (saveState === 'saving') throw new Error('Дочекайтеся завершення поточного збереження.');
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+    sequence.current += 1;
+    if (items.length === 0) return;
+    setSaveState('saving');
+    items.forEach(item => transitionDocument(item.id, { type: 'save-start' }));
+    try {
+      await Promise.all(items.map(operation));
+      items.forEach(onSaved);
+      setSaveState('saved');
+    } catch (error) {
+      items.forEach(item => transitionDocument(item.id, { type: 'save-failure' }));
+      setSaveState('error');
+      throw error;
+    }
+  }, [saveState, transitionDocument]);
+
   const invalidatePendingSave = () => {
     sequence.current += 1;
     if (timer.current !== null) window.clearTimeout(timer.current);
@@ -87,6 +110,7 @@ export function useDocumentSave() {
     clearDirty,
     hasPending,
     scheduleAutosave,
+    flushSave,
     invalidatePendingSave,
   };
 }
