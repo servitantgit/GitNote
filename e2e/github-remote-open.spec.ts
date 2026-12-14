@@ -11,6 +11,8 @@ test('refreshes an open GitHub note from the branch and offers local or remote c
     { path: 'README.md', type: 'blob', sha: 'readme-blob-1', size: versions.get('readme-blob-1')!.length, mode: '100644' },
   ];
   const writes: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
+  let savedBlobSha = '';
+  const savedCommits: string[] = [];
 
   await page.addInitScript(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-token'));
   await page.route('https://api.github.com/**', async route => {
@@ -51,14 +53,25 @@ test('refreshes an open GitHub note from the branch and offers local or remote c
       } else {
         await fulfillJson({ encoding: 'base64', content: bytes.toString('base64'), size: bytes.length });
       }
+    } else if (url.pathname === '/repos/owner/notes/commits' && method === 'GET') {
+      await fulfillJson(savedCommits.map(sha => ({
+        sha,
+        html_url: `https://github.com/owner/notes/commit/${sha}`,
+        commit: { message: 'Update Work Notes/README.md', author: { name: 'Test Author', date: '2026-12-14T04:00:00Z' } },
+        author: { login: 'owner' },
+      })));
     } else if (url.pathname === '/repos/owner/notes/git/blobs' && method === 'POST') {
-      await fulfillJson({ sha: 'saved-local-blob' });
+      savedBlobSha = `saved-local-blob-${savedCommits.length + 1}`;
+      await fulfillJson({ sha: savedBlobSha });
     } else if (url.pathname === '/repos/owner/notes/git/trees' && method === 'POST') {
-      await fulfillJson({ sha: 'saved-tree' });
+      await fulfillJson({ sha: `saved-tree-${savedCommits.length + 1}` });
     } else if (url.pathname === '/repos/owner/notes/git/commits' && method === 'POST') {
-      await fulfillJson({ sha: 'saved-commit', html_url: 'https://github.com/owner/notes/commit/saved-commit' });
+      const sha = `saved-commit-${savedCommits.length + 1}`;
+      savedCommits.unshift(sha);
+      await fulfillJson({ sha, html_url: `https://github.com/owner/notes/commit/${sha}` });
     } else if (url.pathname === '/repos/owner/notes/git/refs/heads/main' && method === 'PATCH') {
-      remoteHead = 'saved-commit';
+      remoteHead = String(body?.sha ?? '');
+      remoteFiles = remoteFiles.map(file => file.path === 'Work Notes/README.md' ? { ...file, sha: savedBlobSha } : file);
       await fulfillJson({ ref: 'refs/heads/main', object: { sha: remoteHead } });
     } else {
       await fulfillJson({ message: `Unexpected endpoint: ${method} ${url.pathname}` }, 404);
@@ -124,14 +137,26 @@ test('refreshes an open GitHub note from the branch and offers local or remote c
   await page.locator('.cm-content').fill('# Local draft saved after discard test');
   await page.waitForTimeout(500);
   await expect(save).toBeEnabled();
+  await page.getByRole('tab', { name: 'Історія' }).click();
+  const history = page.getByRole('region', { name: 'Історія комітів' });
+  await expect(history).toBeVisible();
   await save.click();
-  await page.getByRole('tab', { name: 'Git' }).click();
-  await expect(page.getByTestId('working-tree-panel')).toContainText('Збережено на GitHub: saved-c');
+  await expect(history.locator('.commit-history-list li')).toHaveCount(1);
+  await expect(history).toContainText('Update Work Notes/README.md');
   await expect(save).toBeDisabled();
-  expect(writes.some(write => write.method === 'POST' && write.path.endsWith('/git/blobs'))).toBe(true);
-  expect(writes.filter(write => write.method === 'POST' && write.path.endsWith('/git/commits'))).toHaveLength(1);
-  expect(writes.some(write => write.method === 'POST' && write.path.endsWith('/git/trees')
-    && JSON.stringify(write.body.tree).includes('Work Notes/README.md'))).toBe(true);
-  expect(writes.some(write => write.method === 'PATCH' && write.path.endsWith('/git/refs/heads/main')
-    && write.body.sha === 'saved-commit' && write.body.force === false)).toBe(true);
+
+  // A second Save must use the newly committed branch HEAD, not a cached ref.
+  await page.locator('.cm-content').fill('# Second local save');
+  await page.waitForTimeout(500);
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(history.locator('.commit-history-list li')).toHaveCount(2);
+  await expect(save).toBeDisabled();
+
+  expect(savedCommits).toHaveLength(2);
+  expect(writes.filter(write => write.method === 'POST' && write.path.endsWith('/git/blobs'))).toHaveLength(2);
+  expect(writes.filter(write => write.method === 'POST' && write.path.endsWith('/git/commits'))).toHaveLength(2);
+  expect(writes.filter(write => write.method === 'PATCH' && write.path.endsWith('/git/refs/heads/main'))).toHaveLength(2);
+  expect(writes.filter(write => write.method === 'PATCH' && write.path.endsWith('/git/refs/heads/main')
+    && write.body.force === false)).toHaveLength(2);
 });
