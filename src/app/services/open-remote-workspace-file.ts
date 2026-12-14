@@ -36,7 +36,7 @@ export interface RemoteFileOpenContext {
 
 export interface RemoteFileOpenRuntime {
   readAccessToken(): string | null;
-  getManifest(repositoryId: string, branch: string): Promise<RemoteRepositoryManifest | null>;
+  getManifest(repositoryId: string, branch: string): Promise<RemoteRepositoryManifest | undefined>;
   createClient(token: string, owner: string, repository: string): GitHubClient;
   downloadFile(client: GitHubClient, snapshot: { headSha: string; files: Array<{ path: string; sha: string; size: number; mode: '100644' | '100755' }> }, path: string): Promise<RemoteWorkspaceImportFile | null>;
   cacheFile(repositoryId: string, downloaded: RemoteWorkspaceImportFile, remoteFile: RemoteManifestFile): Promise<{ documentId?: string }>;
