@@ -54,6 +54,26 @@ describe('useWorkingTree', () => {
     expect(result.current.error).toBe('Remote rejected commit');
   });
 
+  it('owns commit success notices and domain-specific error messages', async () => {
+    const { result } = renderHook(() => useWorkingTree());
+    await act(async () => {
+      await result.current.runCommit(async () => ({ sha: '1234567890' }), {
+        getNotice: commit => `Коміт створено: ${commit.sha.slice(0, 7)}`,
+      });
+    });
+    expect(result.current.notice).toBe('Коміт створено: 1234567');
+
+    await act(async () => {
+      await expect(result.current.runCommit(async () => {
+        throw new Error('branch moved');
+      }, {
+        getErrorMessage: error => error instanceof Error ? `Conflict: ${error.message}` : 'Unknown failure',
+      })).rejects.toThrow('branch moved');
+    });
+    expect(result.current.error).toBe('Conflict: branch moved');
+    expect(result.current.notice).toBe('Коміт створено: 1234567');
+  });
+
   it('rejects overlapping commit operations', async () => {
     const { result } = renderHook(() => useWorkingTree());
     let release: (() => void) | undefined;
