@@ -1,3 +1,53 @@
+test('hides .gitkeep files from the workspace tree without deleting them', async ({ page }) => {
+  await page.goto('/app');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+
+  await page.evaluate(async () => {
+    const request = indexedDB.open('gitnote-local');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction('fileNodes', 'readwrite');
+      transaction.objectStore('fileNodes').put({
+        id: 'test-gitkeep-marker',
+        repositoryId: 'local-workspace',
+        path: '.gitkeep',
+        parentPath: '',
+        name: '.gitkeep',
+        kind: 'file',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+    db.close();
+  });
+
+  await page.reload();
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+  await expect(page.getByRole('button', { name: '.gitkeep', exact: true })).toHaveCount(0);
+
+  const markerStillStored = await page.evaluate(async () => {
+    const request = indexedDB.open('gitnote-local');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const marker = await new Promise<unknown>((resolve, reject) => {
+      const transaction = db.transaction('fileNodes', 'readonly');
+      const get = transaction.objectStore('fileNodes').get('test-gitkeep-marker');
+      get.onsuccess = () => resolve(get.result);
+      get.onerror = () => reject(get.error);
+    });
+    db.close();
+    return Boolean(marker);
+  });
+  expect(markerStillStored).toBe(true);
+});
+
 import { expect, test } from '@playwright/test';
 
 test('renames, moves by drag and drop, and recursively deletes workspace tree entries', async ({ page }) => {
