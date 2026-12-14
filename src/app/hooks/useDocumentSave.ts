@@ -30,7 +30,41 @@ export function useDocumentSave() {
     dirtyTitleNoteIds.current.delete(id);
     transitionDocument(id, { type: 'save-success' });
   }, [transitionDocument]);
-  const hasPending = () => dirtyNoteIds.current.size > 0 || dirtyTitleNoteIds.current.size > 0;
+
+  const hasPending = useCallback(() => dirtyNoteIds.current.size > 0 || dirtyTitleNoteIds.current.size > 0, []);
+
+  const scheduleAutosave = useCallback(<T extends { id: string }>(
+    items: T[],
+    operation: (item: T) => Promise<void>,
+    onSaved: (item: T) => void,
+    onError: (error: unknown) => void,
+  ) => {
+    const currentSequence = ++sequence.current;
+    setSaveState('pending');
+    const scheduledTimer = window.setTimeout(() => {
+      timer.current = null;
+      setSaveState('saving');
+      items.forEach(item => transitionDocument(item.id, { type: 'save-start' }));
+      void Promise.all(items.map(operation))
+        .then(() => {
+          if (sequence.current !== currentSequence) return;
+          items.forEach(onSaved);
+          setSaveState(hasPending() ? 'pending' : 'saved');
+        })
+        .catch(error => {
+          if (sequence.current !== currentSequence) return;
+          items.forEach(item => transitionDocument(item.id, { type: 'save-failure' }));
+          setSaveState('error');
+          onError(error);
+        });
+    }, 350);
+    timer.current = scheduledTimer;
+    return () => {
+      window.clearTimeout(scheduledTimer);
+      if (timer.current === scheduledTimer) timer.current = null;
+    };
+  }, [hasPending, transitionDocument]);
+
 
   const invalidatePendingSave = () => {
     sequence.current += 1;
@@ -52,6 +86,7 @@ export function useDocumentSave() {
     markTitleDirty,
     clearDirty,
     hasPending,
+    scheduleAutosave,
     invalidatePendingSave,
   };
 }
