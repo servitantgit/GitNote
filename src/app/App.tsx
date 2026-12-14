@@ -140,7 +140,6 @@ export function App() {
     error: workingTreeError,
     setError: setWorkingTreeError,
     committing: workingTreeCommitting,
-    setCommitting: setWorkingTreeCommitting,
     notice: workingTreeNotice,
     setNotice: setWorkingTreeNotice,
   } = workingTree;
