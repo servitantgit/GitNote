@@ -5,14 +5,14 @@ import { openRemoteWorkspaceFile } from '../services/open-remote-workspace-file'
 import type { RemoteFileOpenContext } from './useRemoteOpen';
 import { useRemoteOpen } from './useRemoteOpen';
 
-function request(path: string): RemoteFileOpenRequest {
+function request(path: string, branch = 'main'): RemoteFileOpenRequest {
   return {
     node: {
       id: path, repositoryId: 'repo-a', path, parentPath: '', name: path,
       kind: 'file', createdAt: 1, updatedAt: 1,
     },
     repository: {
-      id: 'repo-a', owner: 'owner', name: 'repo', defaultBranch: 'main', selectedBranch: 'main',
+      id: 'repo-a', owner: 'owner', name: 'repo', defaultBranch: 'main', selectedBranch: branch,
     },
     confirmLargeFile: vi.fn(async () => true),
     getActiveRepositoryId: () => 'repo-a',
@@ -70,6 +70,42 @@ describe('useRemoteOpen', () => {
     expect(duplicate).toBeNull();
     expect(calls).toBe(1);
     await act(async () => { release(); await first; });
+  });
+
+
+  it('allows the same repository path to open independently on different branches and reference-counts loading', async () => {
+    const mainFile = request('Notes/a.md', 'main');
+    const featureFile = request('Notes/a.md', 'feature');
+    const releases: Array<() => void> = [];
+    let calls = 0;
+    const remoteOpen: typeof openRemoteWorkspaceFile = async (_file, context) => {
+      calls += 1;
+      context.setLoading(true);
+      await new Promise<void>(resolve => { releases.push(resolve); });
+    };
+    const { result } = renderHook(() => useRemoteOpen(remoteOpen));
+
+    let mainOperation!: Promise<void | null>;
+    let featureOperation!: Promise<void | null>;
+    act(() => {
+      mainOperation = result.current.openRemoteFile(mainFile);
+      featureOperation = result.current.openRemoteFile(featureFile);
+    });
+
+    expect(calls).toBe(2);
+    expect(result.current.loadingPaths.has('repo-a\\u0000Notes/a.md')).toBe(true);
+
+    await act(async () => {
+      releases[0]();
+      await mainOperation;
+    });
+    expect(result.current.loadingPaths.has('repo-a\\u0000Notes/a.md')).toBe(true);
+
+    await act(async () => {
+      releases[1]();
+      await featureOperation;
+    });
+    expect(result.current.loadingPaths.has('repo-a\\u0000Notes/a.md')).toBe(false);
   });
 
   it('ignores a stale remote-open failure after a newer navigation starts', async () => {
