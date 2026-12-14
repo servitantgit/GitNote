@@ -1,0 +1,50 @@
+import { act, renderHook } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { useRemoteOpen } from './useRemoteOpen';
+
+describe('useRemoteOpen', () => {
+  it('prevents duplicate fetches for the same repository path but allows another path', () => {
+    const { result } = renderHook(() => useRemoteOpen());
+
+    let first: number | null = null;
+    let duplicate: number | null = null;
+    let other: number | null = null;
+    act(() => {
+      first = result.current.beginFileOpen('repo-a\u0000Notes/a.md', true);
+      duplicate = result.current.beginFileOpen('repo-a\u0000Notes/a.md', true);
+      other = result.current.beginFileOpen('repo-a\u0000Notes/b.md', true);
+    });
+
+    expect(first).not.toBeNull();
+    expect(duplicate).toBeNull();
+    expect(other).not.toBeNull();
+  });
+
+  it('invalidates an older in-flight open when a newer navigation starts', () => {
+    const { result } = renderHook(() => useRemoteOpen());
+    let first = 0;
+    let second = 0;
+
+    act(() => {
+      first = result.current.beginFileOpen('repo-a\u0000a.md', true) ?? 0;
+      second = result.current.beginFileOpen('repo-a\u0000b.md', true) ?? 0;
+    });
+
+    expect(result.current.isLatest(first)).toBe(false);
+    expect(result.current.isLatest(second)).toBe(true);
+    act(() => result.current.invalidate());
+    expect(result.current.isLatest(second)).toBe(false);
+  });
+
+  it('tracks loading paths independently and always clears a finished file', () => {
+    const { result } = renderHook(() => useRemoteOpen());
+    act(() => {
+      result.current.setFileLoading('repo-a\u0000a.md', true);
+      result.current.setFileLoading('repo-a\u0000b.md', true);
+    });
+    expect([...result.current.loadingPaths]).toEqual(['repo-a\u0000a.md', 'repo-a\u0000b.md']);
+
+    act(() => result.current.finishFileOpen('repo-a\u0000a.md'));
+    expect([...result.current.loadingPaths]).toEqual(['repo-a\u0000b.md']);
+  });
+});
