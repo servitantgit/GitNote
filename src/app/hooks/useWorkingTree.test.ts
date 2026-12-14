@@ -35,4 +35,32 @@ describe('useWorkingTree', () => {
     expect(previous).toBe(first);
     expect(result.current.changes).toBe(second);
   });
+  it('owns the commit lifecycle, reports errors and releases the lock', async () => {
+    const { result } = renderHook(() => useWorkingTree());
+    await act(async () => {
+      await result.current.runCommit(async () => 'commit-sha');
+    });
+    expect(result.current.committing).toBe(false);
+    expect(result.current.error).toBeNull();
+
+    await act(async () => {
+      await expect(result.current.runCommit(async () => {
+        throw new Error('Remote rejected commit');
+      })).rejects.toThrow('Remote rejected commit');
+    });
+    expect(result.current.committing).toBe(false);
+    expect(result.current.error).toBe('Remote rejected commit');
+  });
+
+  it('rejects overlapping commit operations', async () => {
+    const { result } = renderHook(() => useWorkingTree());
+    let release: (() => void) | undefined;
+    const pending = result.current.runCommit(() => new Promise<void>(resolve => { release = resolve; }));
+    await act(async () => {
+      await expect(result.current.runCommit(async () => undefined)).rejects.toThrow('already in progress');
+    });
+    await act(async () => { release?.(); await pending; });
+    expect(result.current.committing).toBe(false);
+  });
+
 });
