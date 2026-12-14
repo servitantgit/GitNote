@@ -38,13 +38,16 @@ describe('useRemoteOpen', () => {
 
   it('tracks loading paths independently and always clears a finished file', () => {
     const { result } = renderHook(() => useRemoteOpen());
+    let first = 0;
     act(() => {
+      first = result.current.beginFileOpen('repo-a\u0000a.md', true) ?? 0;
+      result.current.beginFileOpen('repo-a\u0000b.md', true);
       result.current.setFileLoading('repo-a\u0000a.md', true);
       result.current.setFileLoading('repo-a\u0000b.md', true);
     });
     expect([...result.current.loadingPaths]).toEqual(['repo-a\u0000a.md', 'repo-a\u0000b.md']);
 
-    act(() => result.current.finishFileOpen('repo-a\u0000a.md'));
+    act(() => result.current.finishFileOpen('repo-a\u0000a.md', first));
     expect([...result.current.loadingPaths]).toEqual(['repo-a\u0000b.md']);
   });
   it('allows retry after invalidation and ignores cleanup from the stale request', () => {
