@@ -46,7 +46,7 @@ test('lists GitHub repositories and connects the selected branch tree', async ({
   await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Репозиторії GitHub' })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Доступні репозиторії' })).toContainText('owner/notes');
-  await page.getByRole('button', { name: /owner\/notes/ }).click();
+  await page.getByRole('button', { name: 'Показати гілки owner/notes' }).click();
   await page.getByRole('button', { name: 'develop' }).click();
 
   await page.getByRole('button', { name: 'Репозиторії GitHub', exact: true }).click();
@@ -120,7 +120,6 @@ test('keeps each connected branch in an independent local workspace', async ({ p
   const repositoryButton = page.getByRole('button', { name: 'Репозиторії GitHub', exact: true });
   await repositoryButton.click();
   await page.getByRole('button', { name: /owner\/notes/ }).click();
-  await page.getByRole('button', { name: 'main' }).click();
   const activeRepository = page.getByLabel('Активний репозиторій');
   await expect(activeRepository).toHaveValue('github:owner/notes#main');
   const mainFile = page.getByRole('button', { name: 'main.md', exact: true });
@@ -149,7 +148,7 @@ test('keeps each connected branch in an independent local workspace', async ({ p
   })).toBe('# Main branch local edit');
 
   await repositoryButton.click();
-  await page.getByRole('button', { name: /owner\/notes/ }).click();
+  await page.getByRole('button', { name: 'Показати гілки owner/notes' }).click();
   await page.getByRole('button', { name: 'develop' }).click();
   await expect(activeRepository).toHaveValue('github:owner/notes#develop');
   await expect(page.getByRole('button', { name: 'develop.md', exact: true })).toBeVisible();
