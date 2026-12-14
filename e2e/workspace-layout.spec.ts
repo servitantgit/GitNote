@@ -105,11 +105,18 @@ test('mobile workspace keeps navigation controls available without horizontal pa
   await navigationToggle.click();
   await expect(page.locator('.sidebar')).toBeVisible();
   await expect(page.locator('.document-area')).toBeVisible();
-  const dimensions = await page.evaluate(() => ({
-    viewport: document.documentElement.clientWidth,
-    page: document.documentElement.scrollWidth,
-  }));
-  expect(dimensions.page).toBeLessThanOrEqual(dimensions.viewport);
+  const dimensions = await page.evaluate(() => {
+    const viewport = document.documentElement.clientWidth;
+    return {
+      viewport,
+      page: document.documentElement.scrollWidth,
+      overflowingElements: Array.from(document.querySelectorAll<HTMLElement>('*'))
+        .map(element => ({ tag: element.tagName, className: String(element.className), right: element.getBoundingClientRect().right, width: element.getBoundingClientRect().width }))
+        .filter(element => element.right > viewport + 0.5)
+        .slice(0, 12),
+    };
+  });
+  expect(dimensions.page, JSON.stringify(dimensions.overflowingElements)).toBeLessThanOrEqual(dimensions.viewport);
 });
 
 
@@ -260,6 +267,10 @@ test('narrow mobile top bar stays compact and document tabs scroll independently
     return {
       viewportWidth,
       pageWidth: document.documentElement.scrollWidth,
+      overflowingElements: Array.from(document.querySelectorAll<HTMLElement>('*'))
+        .map(element => ({ tag: element.tagName, className: String(element.className), right: element.getBoundingClientRect().right, width: element.getBoundingClientRect().width }))
+        .filter(element => element.right > viewportWidth + 0.5)
+        .slice(0, 12),
       topbarWidth: topbar.scrollWidth,
       topbarClientWidth: topbar.clientWidth,
       controlsInsideTopbar: controls.every(control => {
@@ -271,7 +282,7 @@ test('narrow mobile top bar stays compact and document tabs scroll independently
     };
   });
 
-  expect(layout.pageWidth).toBeLessThanOrEqual(layout.viewportWidth);
+  expect(layout.pageWidth, JSON.stringify(layout.overflowingElements)).toBeLessThanOrEqual(layout.viewportWidth);
   expect(layout.topbarWidth).toBeLessThanOrEqual(layout.topbarClientWidth);
   expect(layout.controlsInsideTopbar).toBe(true);
   expect(layout.tabsScrollWidth).toBeGreaterThan(layout.tabsClientWidth);
