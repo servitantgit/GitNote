@@ -124,7 +124,7 @@ export function GitHubConnectionDialog({ onConnect, onSelectLocal, onClose }: Pr
                             onClick={() => void openRepository(repository)}
                             disabled={Boolean(connectingBranch)}
                           >
-                            <span className="github-repository-name">{repository.full_name}</span>
+                            <span className="github-repository-name">{repository.name}</span>
                             {repository.private && <span className="github-repository-private">Приватний</span>}
                             {connectingBranch === repository.default_branch && <span className="github-repository-status">Відкриття…</span>}
                           </button>
