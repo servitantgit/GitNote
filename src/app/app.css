@@ -930,6 +930,6 @@ html[data-theme="black"] .html-document-viewer .de-root {
 .workspace-branch-error { color:var(--danger); }
 .repository-visibility-private { flex:none; color:var(--accent); }
 .repository-visibility-public { flex:none; color:#dc3545; }
-.topbar .repo-indicator .repository-visibility-private svg { color:var(--accent); }
-.topbar .repo-indicator .repository-visibility-public svg { color:#dc3545; }
+.topbar .repo-indicator .repository-visibility-private svg { color:var(--accent) !important; stroke:var(--accent); }
+.topbar .repo-indicator .repository-visibility-public svg { color:#dc3545 !important; stroke:#dc3545; }
 @media(max-width:700px) { .workspace-branch-trigger { max-width:112px; } }
