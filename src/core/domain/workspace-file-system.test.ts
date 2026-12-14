@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeWorkspacePath, parentWorkspacePath, resolveWorkspaceAssetPath, resolveWorkspaceLinkPath, validateWorkspaceName, workspacePathName } from './workspace-file-system';
+import { isWorkspaceSystemFile, normalizeWorkspacePath, parentWorkspacePath, resolveWorkspaceAssetPath, resolveWorkspaceLinkPath, validateWorkspaceName, workspacePathName } from './workspace-file-system';
 
 describe('workspace path rules', () => {
+  it('identifies Git keep files by their exact basename', () => {
+    expect(isWorkspaceSystemFile('.gitkeep')).toBe(true);
+    expect(isWorkspaceSystemFile('Projects/.gitkeep')).toBe(true);
+    expect(isWorkspaceSystemFile('Projects/notes.md')).toBe(false);
+    expect(isWorkspaceSystemFile('gitkeep')).toBe(false);
+    expect(isWorkspaceSystemFile('.gitkeep.md')).toBe(false);
+  });
+
   it('normalizes separators and redundant outer separators', () => {
     expect(normalizeWorkspacePath('\\Notes\\Draft.md')).toBe('Notes/Draft.md');
     expect(normalizeWorkspacePath('/Notes/Draft.md/')).toBe('Notes/Draft.md');
