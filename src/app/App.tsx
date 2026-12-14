@@ -48,6 +48,7 @@ import { clearGitNotesBrowserData } from '../infrastructure/storage/logout-clean
 import { useRemoteOpen } from './hooks/useRemoteOpen';
 import { useWorkingTree } from './hooks/useWorkingTree';
 import { useWorkspaceSession } from './hooks/useWorkspaceSession';
+import { useDocumentSave } from './hooks/useDocumentSave';
 import './app.css';
 
 const SearchDialog = lazy(() => import('../modules/search/SearchDialog').then(module => ({ default: module.SearchDialog })));
@@ -168,14 +169,18 @@ export function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchNavigation, setSearchNavigation] = useState<{ id: number; documentId: string; ranges: SearchMatchRange[] } | null>(null);
   const searchNavigationSequenceRef = useRef(0);
-  const [saveState, setSaveState] = useState<SaveState>('loading');
+  const documentSave = useDocumentSave();
+  const {
+    saveState,
+    setSaveState,
+    sequence: saveSequence,
+    timer: saveTimer,
+    dirtyNoteIds,
+    dirtyTitleNoteIds,
+  } = documentSave;
   const [storageError, setStorageError] = useState<string | null>(null);
   const managerRef = useRef<WorkspaceManager | null>(null);
   const logoutInProgressRef = useRef(false);
-  const saveSequence = useRef(0);
-  const saveTimer = useRef<number | null>(null);
-  const dirtyNoteIds = useRef(new Set<string>());
-  const dirtyTitleNoteIds = useRef(new Set<string>());
   const activeNoteIdRef = useRef<string | null>(null);
   const editorStatesRef = useRef(new Map<string, EditorState>());
   const scrollPositionsRef = useRef(new Map<string, DocumentScrollPosition>());
