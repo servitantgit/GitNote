@@ -2,26 +2,28 @@ import { describe, expect, it } from 'vitest';
 import {
   transitionDocumentStatus,
   transitionRepositoryStatus,
+  type DocumentWorkflowEvent,
   type DocumentWorkflowStatus,
+  type RepositoryWorkflowEvent,
   type RepositoryWorkflowStatus,
 } from './workflow-status';
 
 describe('document workflow transitions', () => {
   it.each([
-    ['clean', 'edit', 'dirty'],
-    ['saved', 'edit', 'dirty'],
-    ['dirty', 'save-start', 'saving'],
-    ['saving', 'save-success', 'saved'],
-    ['saving', 'save-failure', 'error'],
-    ['dirty', 'discard', 'clean'],
-    ['conflict', 'save-start', 'conflict'],
-    ['conflict', 'save-success', 'conflict'],
-    ['conflict', 'resolve-conflict', 'dirty'],
-    ['error', 'edit', 'dirty'],
-  ] as const satisfies readonly [DocumentWorkflowStatus, Parameters<typeof transitionDocumentStatus>[1]['type'], DocumentWorkflowStatus][])(
-    '%s + %s -> %s',
-    (current, type, expected) => {
-      expect(transitionDocumentStatus(current, { type })).toBe(expected);
+    ['clean', { type: 'edit' }, 'dirty'],
+    ['saved', { type: 'edit' }, 'dirty'],
+    ['dirty', { type: 'save-start' }, 'saving'],
+    ['saving', { type: 'save-success' }, 'saved'],
+    ['saving', { type: 'save-failure' }, 'error'],
+    ['dirty', { type: 'discard' }, 'clean'],
+    ['conflict', { type: 'save-start' }, 'conflict'],
+    ['conflict', { type: 'save-success' }, 'conflict'],
+    ['conflict', { type: 'resolve-conflict' }, 'dirty'],
+    ['error', { type: 'edit' }, 'dirty'],
+  ] as const satisfies readonly [DocumentWorkflowStatus, DocumentWorkflowEvent, DocumentWorkflowStatus][]) (
+    '%s + %j -> %s',
+    (current, event, expected) => {
+      expect(transitionDocumentStatus(current, event)).toBe(expected);
     },
   );
 
