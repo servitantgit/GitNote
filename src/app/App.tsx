@@ -148,6 +148,7 @@ export function App() {
   });
   const sidebarResizeStartRef = useRef<{ pointerX: number; width: number } | null>(null);
   const [sidebarView, setSidebarView] = useState<'files' | 'git' | 'history'>('files');
+  const [commitHistoryRefreshKey, setCommitHistoryRefreshKey] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchNavigation, setSearchNavigation] = useState<{ id: number; documentId: string; ranges: SearchMatchRange[] } | null>(null);
   const searchNavigationSequenceRef = useRef(0);
@@ -928,6 +929,7 @@ export function App() {
       }
       manager.registerRepository({ ...repository, lastKnownHead: result.commit.sha });
       persistWorkspace(manager);
+      setCommitHistoryRefreshKey(current => current + 1);
       setRemoteInspection(null);
       setRemoteCheckError(null);
       setWorkingTreeNotice(`Збережено на GitHub: ${result.commit.sha.slice(0, 7)}`);
@@ -1582,6 +1584,7 @@ export function App() {
       if (manager) {
         manager.registerRepository({ ...activeRepository, lastKnownHead: result.commit.sha });
         persistWorkspace(manager);
+        setCommitHistoryRefreshKey(current => current + 1);
       }
       setRemoteInspection(null);
       setRemoteCheckError(null);
@@ -1927,7 +1930,7 @@ export function App() {
           {sidebarView === 'git' && isRemoteRepository && <div className="sidebar-context-panel">
             <WorkingTreePanel changes={workingTreeChanges} loading={workingTreeLoading} error={workingTreeError} notice={workingTreeNotice} committing={workingTreeCommitting} onCommit={() => void createWorkingTreeCommit()} remoteChanges={remoteInspection?.changes} remoteHeadChanged={remoteInspection?.hasNewCommits} remoteChecked={Boolean(remoteInspection)} remoteChecking={remoteChecking} remoteError={remoteCheckError} onCheckRemote={() => void checkRemoteRepository()} onRefreshRemote={() => void refreshRemoteRepository()} onResolveRemoteChange={(change, resolution) => void resolveRemoteConflict(change, resolution)} resolvingRemoteChangeId={resolvingRemoteChangeId} />
           </div>}
-          {sidebarView === 'history' && isRemoteRepository && <CommitHistoryDialog inline owner={activeRepository.owner} repository={activeRepository.name} branch={activeRepository.selectedBranch ?? activeRepository.defaultBranch} token={readGitHubAccessToken() ?? ''} onClose={() => setSidebarView('files')} />}
+          {sidebarView === 'history' && isRemoteRepository && <CommitHistoryDialog inline owner={activeRepository.owner} repository={activeRepository.name} branch={activeRepository.selectedBranch ?? activeRepository.defaultBranch} token={readGitHubAccessToken() ?? ''} refreshKey={commitHistoryRefreshKey} onClose={() => setSidebarView('files')} />}
         </aside>}
         <section className="document-area">
           <div className="document-tabs" role="tablist" aria-label="Відкриті документи">
