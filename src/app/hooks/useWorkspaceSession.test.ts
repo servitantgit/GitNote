@@ -26,7 +26,7 @@ describe('useWorkspaceSession', () => {
   });
 
   it('updates repository and tab context together when the active repository changes', () => {
-    const { result } = renderHook(() => useWorkspaceSession(snapshot));
+    const { result } = renderHook(() => useWorkspaceSession());
     act(() => result.current.setWorkspace(current => current ? {
       ...current,
       activeRepositoryId: 'repo-b',
