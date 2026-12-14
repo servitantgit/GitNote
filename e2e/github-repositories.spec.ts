@@ -195,6 +195,10 @@ test('keeps each connected branch in an independent local workspace', async ({ p
   await expect(activeRepository).toContainText('notes');
   await expect(page.getByRole('button', { name: 'develop.md', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'develop.md', exact: true }).click();
+  const activeRepositoryTabBackground = await page.locator('.document-tab.active').evaluate(element => getComputedStyle(element).backgroundColor);
+
+  await page.getByRole('button', { name: 'Активний репозиторій' }).click();
+  await page.getByRole('button', { name: 'Відкрити локальний робочий простір' }).click();
 
   const inactiveMainTab = page.locator('.document-tab.inactive').filter({
     has: page.getByRole('tab', { name: 'main.md', exact: true }),
@@ -203,8 +207,7 @@ test('keeps each connected branch in an independent local workspace', async ({ p
   const inactiveTabButton = inactiveMainTab.getByRole('tab');
   await expect(inactiveTabButton).toHaveAttribute('title', /Репозиторій: owner\/notes.*Неактивний репозиторій/);
   const inactiveBackground = await inactiveMainTab.evaluate(element => getComputedStyle(element).backgroundColor);
-  const activeBackground = await page.locator('.document-tab.active').evaluate(element => getComputedStyle(element).backgroundColor);
-  expect(inactiveBackground).not.toBe(activeBackground);
+  expect(inactiveBackground).not.toBe(activeRepositoryTabBackground);
   expect(writes).toEqual([]);
 });
 
