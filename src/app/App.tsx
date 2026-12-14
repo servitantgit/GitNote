@@ -98,7 +98,7 @@ const IMPORT_ACCEPT = getImportableDocumentExtensions().map(extension => `.${ext
 
 type SaveState = 'loading' | 'saved' | 'pending' | 'saving' | 'error';
 
-function makeNote(title = 'Без назви', content = '', parentPath = 'Notes', repositoryId = LOCAL_REPOSITORY_ID): DocumentRecord {
+function makeNote(title = 'Без назви', content = '', parentPath = '', repositoryId = LOCAL_REPOSITORY_ID): DocumentRecord {
   const now = Date.now();
   const id = crypto.randomUUID();
   return { id, repositoryId, title, content, path: parentPath ? `${parentPath}/${id}.md` : `${id}.md`, syncState: 'local', createdAt: now, updatedAt: now };
@@ -557,7 +557,7 @@ export function App() {
 
   const createNote = useCallback(async () => {
     if (saveState === 'loading') return;
-    const note = makeNote('Без назви', '', selectedFolderPath || (activeRepositoryId === LOCAL_REPOSITORY_ID ? 'Notes' : ''), activeRepositoryId);
+    const note = makeNote('Без назви', '', selectedFolderPath, activeRepositoryId);
     try {
       await workspaceFileSystem.createDocument(note, note.path!);
       setNotes(current => [note, ...current]);
@@ -1972,7 +1972,7 @@ export function App() {
             />
             <button className="icon-button delete-note-button" aria-label="Видалити документ" title="Видалити документ" onClick={() => void deleteActiveBinaryDocument()}><Trash2 size={16} /></button>
           </div></div>}
-          {activeNote && <div className="document-header"><div className="document-title-wrap"><div className="breadcrumb" aria-label="Шлях до нотатки"><span className="breadcrumb-root">Нотатки</span>{(activeNote.path?.split('/').filter(Boolean).slice(0, -1).filter((segment, index) => !(index === 0 && segment.toLowerCase() === 'notes')) ?? []).map((segment, index) => <span className="breadcrumb-folder" key={index}><span className="breadcrumb-separator">/</span><span className="breadcrumb-folder-name" title={segment}>{segment}</span></span>)}<span className="breadcrumb-separator">/</span><input className="document-title-input" aria-label="Назва нотатки" value={activeNote.title} onChange={event => updateActiveNote({ title: event.target.value })} placeholder="Без назви" /></div></div><div className="document-actions">
+          {activeNote && <div className="document-header"><div className="document-title-wrap"><div className="breadcrumb" aria-label="Шлях до нотатки">{(activeNote.path?.split('/').filter(Boolean).slice(0, -1) ?? []).map((segment, index) => <span className="breadcrumb-folder" key={index}><span className="breadcrumb-separator">/</span><span className="breadcrumb-folder-name" title={segment}>{segment}</span></span>)}<span className="breadcrumb-separator">/</span><input className="document-title-input" aria-label="Назва нотатки" value={activeNote.title} onChange={event => updateActiveNote({ title: event.target.value })} placeholder="Без назви" /></div></div><div className="document-actions">
             {activeNote.repositoryId === LOCAL_REPOSITORY_ID
               ? <button type="button" className="document-save-button" aria-label="Save" title="Зберегти нотатку локально" disabled={workingTreeCommitting || saveState === 'saving'} onClick={() => void flushPendingNoteSaves()}><Save size={15} />Save</button>
               : <><button type="button" className="document-save-button" aria-label="Save" title="Зберегти цей файл на GitHub" disabled={activeNote.syncState === 'clean' || workingTreeCommitting || saveState === 'saving' || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void saveActiveDocumentToGitHub(activeNote.id, 'note')}><Save size={15} />Save</button>
