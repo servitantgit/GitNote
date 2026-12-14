@@ -25,8 +25,8 @@ describe('useWorkingTree', () => {
 
   it('replaces the change snapshot without mutating the previous snapshot', () => {
     const { result } = renderHook(() => useWorkingTree());
-    const first = [{ id: 'one', path: 'Notes/one.md', kind: 'added' }] as never;
-    const second = [{ id: 'two', path: 'Notes/two.md', kind: 'modified' }] as never;
+    const first = [{ id: 'added:one', documentId: 'one', documentKind: 'note' as const, path: 'Notes/one.md', kind: 'added' as const }];
+    const second = [{ id: 'modified:two', documentId: 'two', documentKind: 'note' as const, path: 'Notes/two.md', kind: 'modified' as const }];
 
     act(() => result.current.setChanges(first));
     const previous = result.current.changes;
