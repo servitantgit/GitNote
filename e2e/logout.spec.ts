@@ -58,7 +58,7 @@ test('logout warns about local-only data, clears account data and preserves devi
   await page.goto('/app');
   const logoutButton = page.getByRole('button', { name: 'Вийти з акаунта' });
   await expect(logoutButton).toBeVisible();
-  await expect(page.locator('.top-actions button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))).resolves.toEqual([
+  expect(await page.locator('.top-actions button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))).toEqual([
     'Пошук у робочому просторі',
     'Довідка',
     'Налаштування',
