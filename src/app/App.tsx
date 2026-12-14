@@ -1824,7 +1824,6 @@ export function App() {
   };
 
   const isRemoteRepository = activeRepositoryId !== LOCAL_REPOSITORY_ID;
-  const activeTabRepository = activeTab ? workspace?.repositories.find(repository => repository.id === activeTab.repositoryId) : null;
   const activeBinaryOpenTarget = activeBinaryDocument
     ? resolveDocumentOpenTarget(activeBinaryDocument.title, activeBinaryDocument.mediaType)
     : null;
