@@ -936,17 +936,17 @@ html[data-theme="black"] .html-document-viewer .de-root {
 
 
 /* Tabs from another repository use an explicit neutral treatment, not opacity alone. */
-.document-tab.inactive {
+.document-tab.inactive:not(.active) {
   background: var(--surface) !important;
   border-top-color: var(--border) !important;
   border-bottom-color: var(--border) !important;
   box-shadow: none !important;
 }
-.document-tab.inactive > button:first-child,
-.document-tab.inactive > .tab-close {
+.document-tab.inactive:not(.active) > button:first-child,
+.document-tab.inactive:not(.active) > .tab-close {
   color: color-mix(in srgb, var(--muted) 78%, var(--panel)) !important;
 }
 .document-tab.inactive > button:first-child { font-weight: 450; }
-.document-tab.inactive:hover {
+.document-tab.inactive:not(.active):hover {
   background: color-mix(in srgb, var(--muted) 18%, var(--panel)) !important;
 }
