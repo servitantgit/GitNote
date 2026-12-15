@@ -469,7 +469,7 @@ export function App() {
     loadBinaryMetadata: () => binaryDocumentSource.list(),
     loadPreferences: () => settingsStore.get(),
     createWelcomeNote: () => makeNote('Моя перша нотатка', INITIAL_CONTENT),
-    createDocument: (note: DocumentRecord) => workspaceFileSystem.createDocument(note, note.path!),
+    createDocument: async (note: DocumentRecord) => { await workspaceFileSystem.createDocument(note, note.path!); },
     listWorkspaceTree,
     readBinaryDocument: (documentId: string) => binaryDocumentSource.read(documentId),
     saveWorkspace: (snapshot: WorkspaceSnapshot) => workspaceStore.save(snapshot),
