@@ -475,10 +475,12 @@ export function App() {
     saveWorkspace: (snapshot: WorkspaceSnapshot) => workspaceStore.save(snapshot),
   }), []);
 
+  const handleStartupPreferencesLoaded = useCallback((loadedPreferences: AppPreferences) => {
+    setPreferences(loadedPreferences);
+    setMode(loadedPreferences.defaultMode);
+    setSidebarOpen(loadedPreferences.rememberSidebarState ? loadedPreferences.sidebarOpen : true);
+  }, []);
   const handleStartupLoaded = useCallback((result: ApplicationStartupResult) => {
-    setPreferences(result.preferences);
-    setMode(result.preferences.defaultMode);
-    setSidebarOpen(result.preferences.rememberSidebarState ? result.preferences.sidebarOpen : true);
     setNotes(result.notes);
     setFileNodes(result.fileNodes);
     setBinaryDocumentRecords(result.binaryDocumentRecords);
@@ -492,6 +494,7 @@ export function App() {
   useApplicationController({
     commands: workspaceSession.commands,
     startup: startupDependencies,
+    onStartupPreferencesLoaded: handleStartupPreferencesLoaded,
     onStartupLoaded: handleStartupLoaded,
     onStartupError: handleStartupError,
     onStartupComplete: handleStartupComplete,
