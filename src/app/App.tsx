@@ -1145,7 +1145,6 @@ export function App() {
   const activeBinaryOpenTarget = activeBinaryDocument
     ? resolveDocumentOpenTarget(activeBinaryDocument.title, activeBinaryDocument.mediaType)
     : null;
-  const activeBinaryHandler = activeBinaryOpenTarget?.handler;
 
 
   const shellRegions = {
