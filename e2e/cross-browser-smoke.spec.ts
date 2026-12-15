@@ -9,7 +9,12 @@ test('opens, saves and restores a Markdown note through IndexedDB', async ({ pag
 
   const title = 'Cross-browser smoke note';
   await page.getByLabel('Назва нотатки').fill(title);
-  await page.locator('.cm-content').fill('# Cross-browser persistence\n\nIndexedDB smoke check.');
+  const editor = page.locator('.cm-content');
+  await editor.click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.insertText('# Cross-browser persistence\n\nIndexedDB smoke check.');
+  await expect(editor).toContainText('Cross-browser persistence');
+  await expect(editor).toContainText('IndexedDB smoke check.');
   const saveButton = page.locator('.document-header:not(.binary-document-header) .document-save-button');
   await expect(saveButton).toBeEnabled();
   await saveButton.click();
