@@ -1142,9 +1142,6 @@ export function App() {
   const createWorkingTreeCommit = applicationController.githubCommits.createWorkingTreeCommit;
 
   const isRemoteRepository = activeRepositoryId !== LOCAL_REPOSITORY_ID;
-  const activeBinaryOpenTarget = activeBinaryDocument
-    ? resolveDocumentOpenTarget(activeBinaryDocument.title, activeBinaryDocument.mediaType)
-    : null;
 
 
   const shellRegions = {
