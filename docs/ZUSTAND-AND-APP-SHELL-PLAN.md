@@ -1,6 +1,6 @@
 # Zustand and Application Shell: audit and implementation plan
 
-**Status:** Stage 0, Stage 1 and Stage 2 complete; Stage 3 not started.
+**Status:** Stage 0, Stage 1, Stage 2 and Stage 3 complete; Stage 4 not started.
 **Baseline branch:** `main`
 **Baseline commit:** `e22b697eebb7fab850ba41c4de54f6c06ed25868`
 **Baseline CI:** GitHub Actions run #710 completed successfully for this commit.
@@ -115,7 +115,7 @@ The shell extraction must not change user-visible layout, responsive behavior, a
 
 **Baseline inspection (2026-12-15):** `main` was verified at `28dad3b7f90d12cf8b7b98412c409c93f2e1b87b` with all three required CI jobs successful (run #828). `src/app/App.tsx` contains the top-level header, notice, sidebar, document workspace and overlay composition; the existing `e2e/workspace-layout.spec.ts` covers desktop layout, sidebar collapse/resize/persistence, mobile navigation, compact density and empty workspace. Existing GitHub/logout E2E specs cover repository selection and logout gating. The extraction boundary is limited to typed presentation regions and density; event handlers, state, service calls and workflows remain in `App.tsx` and the existing controllers. CSS ownership and markup within each region are preserved.
 
-**Implementation log:** Introduce `src/app/AppShell.tsx` as a presentation-only layout composer with typed `appearance` and `regions` groups. `App.tsx` supplies header, notice, sidebar, workspace and overlay slots. Focused component tests cover slot composition/order and density. The first implementation CI run #832 exposed two independently evidenced extraction/test issues: TypeScript parse errors at the notice slot because JSX child braces were retained outside a JSX parent, and two unit-test failures because the Vitest setup does not register jest-dom matchers. The remaining 352 unit tests passed. The notice slot now uses a normal conditional expression and the tests use native DOM/classList assertions. Stage 3 exit gate remains pending until full required CI passes on the exact implementation commit.
+**Implementation log:** Introduce `src/app/AppShell.tsx` as a presentation-only layout composer with typed `appearance` and `regions` groups. `App.tsx` supplies header, notice, sidebar, workspace and overlay slots. Focused component tests cover slot composition/order and density. The first implementation CI run #832 exposed two independently evidenced extraction/test issues: TypeScript parse errors at the notice slot because JSX child braces were retained outside a JSX parent, and two unit-test failures because the Vitest setup does not register jest-dom matchers. The remaining 352 unit tests passed. The notice slot now uses a normal conditional expression and the tests use native DOM/classList assertions. That initial exit gate was subsequently satisfied after the complete presentation-region extraction and verification recorded below.
 
 
 1. Move top-level layout composition into `src/app/AppShell.tsx` (or an equally clear app-shell module).
@@ -124,6 +124,8 @@ The shell extraction must not change user-visible layout, responsive behavior, a
 4. Preserve CSS ownership and avoid unrelated visual changes.
 
 **Exit gate:** shell renders from supplied props only; no GitHub/storage/domain service imports; existing desktop/mobile and interaction tests pass.
+
+**Completion evidence (2026-12-15):** The presentation regions are now separated into `AppHeader`, `AppSidebar`, `AppWorkspace` and `AppOverlays`, each receiving cohesive typed prop groups. `AppShell` composes the header, notice, sidebar, workspace and overlay slots and applies density from its appearance props; it has no GitHub, storage, WorkspaceManager or document-service imports and performs no application workflows. `App.tsx` remains the application composition/controller adapter: it owns state and passes view models and callbacks into the presentation components. Editor/runtime state and async workflows remain with their existing owners. No CSS or product behavior redesign was part of this extraction. Existing desktop/mobile layout, sidebar interaction, repository, document and logout browser coverage passed alongside unit tests and production build in GitHub Actions run #858 for commit `600c66983c44b49fde58c527a167ea0417f4054e`. The focused `AppShell.test.tsx` verifies region composition/order and density behavior. Stage 3 exit gate is satisfied; Stage 4 has not begun.
 
 ### Stage 4 — Architecture verification and documentation
 
