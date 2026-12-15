@@ -20,7 +20,6 @@ export interface ApplicationControllerOptions {
   startup: ApplicationStartupDependencies;
   repository: Omit<ApplicationRepositoryControllerDependencies, 'commands'>;
   logout: ApplicationLogoutControllerDependencies;
-  logout: ApplicationLogoutControllerDependencies;
   onStartupPreferencesLoaded(preferences: ApplicationStartupResult['preferences']): void;
   onStartupLoaded(result: ApplicationStartupResult): void;
   onStartupError(error: unknown): void;
