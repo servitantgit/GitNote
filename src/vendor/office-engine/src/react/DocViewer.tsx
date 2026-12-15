@@ -279,6 +279,17 @@ function Viewer(props: DocViewerProps) {
     () => code === null ? '' : createHtmlPreviewDocument(code, props.htmlPreviewAllowActiveContent === true),
     [code, props.htmlPreviewAllowActiveContent],
   )
+  const htmlPreviewFrameRef = useRef<HTMLIFrameElement | null>(null)
+  const htmlPreviewErrorRef = useRef(props.onError)
+  htmlPreviewErrorRef.current = props.onError
+  useEffect(() => {
+    const frame = htmlPreviewFrameRef.current
+    if (!frame || !sandboxedHtmlPreview) return
+    const handleError = () => htmlPreviewErrorRef.current?.(new Error('Не вдалося завантажити HTML preview.'))
+    frame.addEventListener('error', handleError)
+    return () => frame.removeEventListener('error', handleError)
+  }, [client, htmlPreviewDocument, sandboxedHtmlPreview])
+
   const sourceEdited = useRef(false)
   const crlf = useRef(false)
   const reloadTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
