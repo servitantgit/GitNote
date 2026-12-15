@@ -5,6 +5,8 @@
 **Repository:** `servitantgit/GitNote`, `main`  
 **Approved product decision:** separate workspace/cache per verified numeric GitHub user ID.
 
+**Stage 3.2.b migration map:** [ACCOUNT-ISOLATION-STAGE-3-2-B-MIGRATION-MAP.md](ACCOUNT-ISOLATION-STAGE-3-2-B-MIGRATION-MAP.md). This records the verified runtime dependency inventory and the safe adapter/composition/bootstrap migration order. No runtime consumer has been migrated yet.
+
 ## 1. Post-Stage-3.1 findings
 
 The identity gate is implemented, but it does not yet isolate storage. The following are confirmed in the reviewed source:
