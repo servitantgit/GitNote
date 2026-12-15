@@ -14,6 +14,7 @@ import type { SearchMatchRange } from '../modules/search/search-query';
 import { database, settingsStore, workspaceStore } from '../infrastructure/storage/database';
 import { DEFAULT_PREFERENCES, type AppPreferences } from '../modules/settings/preferences';
 import type { WorkspaceActionDialogRequest, WorkspaceActionDialogResult } from '../modules/workspace/WorkspaceActionDialog';
+import type { GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
 import type { BinaryDocumentRecord, DocumentRecord } from '../core/domain/document-source';
 import type { WorkspaceSnapshot } from '../core/domain/workspace';
 import type { ApplicationStartupResult } from './controllers/application-startup';
