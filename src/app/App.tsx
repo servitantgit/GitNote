@@ -295,12 +295,10 @@ export function App() {
   activeNoteIdRef.current = activeNote?.id ?? null;
   notesRef.current = notes;
 
-  const persistWorkspace = useCallback(() => {
-    workspaceSession.persistCurrentWorkspace({
-      skip: logoutInProgressRef.current,
-      onError: error => setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти стан робочого простору.'),
-    });
-  }, [workspaceSession.persistCurrentWorkspace]);
+  const persistWorkspace = useCallback(() => workspaceSession.persistCurrentWorkspace({
+    skip: logoutInProgressRef.current,
+    onError: error => setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти стан робочого простору.'),
+  }), [workspaceSession.persistCurrentWorkspace]);
 
   useEffect(() => {
     if (activeRepository.id === LOCAL_REPOSITORY_ID || typeof activeRepository.isPrivate === 'boolean') return;
