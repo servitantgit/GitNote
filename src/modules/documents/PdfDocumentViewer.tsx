@@ -12,6 +12,8 @@ export function PdfDocumentViewer({ document, printRequest, onError }: Props) {
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const loadedRef = useRef(false);
   const pendingPrintRef = useRef(false);
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
   const [url, setUrl] = useState('');
 
   useEffect(() => {
@@ -21,6 +23,14 @@ export function PdfDocumentViewer({ document, printRequest, onError }: Props) {
     pendingPrintRef.current = false;
     return () => URL.revokeObjectURL(nextUrl);
   }, [document.id, document.content]);
+
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame) return;
+    const handleError = () => onErrorRef.current?.(new Error('Не вдалося завантажити PDF-переглядач.'));
+    frame.addEventListener('error', handleError);
+    return () => frame.removeEventListener('error', handleError);
+  }, [url]);
 
   const print = () => {
     const target = frameRef.current?.contentWindow;
@@ -43,7 +53,6 @@ export function PdfDocumentViewer({ document, printRequest, onError }: Props) {
           className="pdf-document-frame"
           src={url}
           title={document.title}
-          onError={() => onError?.(new Error('Не вдалося завантажити PDF-переглядач.'))}
           onLoad={() => {
             loadedRef.current = true;
             if (pendingPrintRef.current) {

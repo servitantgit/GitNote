@@ -703,12 +703,12 @@ function Viewer(props: DocViewerProps) {
     ) : (
       <iframe
         key={clientKey(client)}
+        ref={htmlPreviewFrameRef}
         className="de-html-preview"
         title={`${title || 'HTML'} preview`}
         sandbox="allow-scripts allow-forms allow-modals"
         referrerPolicy="no-referrer"
         srcDoc={htmlPreviewDocument}
-        onError={() => props.onError?.(new Error('Не вдалося завантажити HTML preview.'))}
         style={{ display: 'block', width: '100%', height: '100%', minWidth: 0, minHeight: 0, border: 0, background: '#fff' }}
         data-testid="sandboxed-html-preview"
       />
