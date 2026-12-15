@@ -1,4 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { authenticateTestUser } from './authenticated-workspace';
+test.beforeEach(async ({ page }) => {
+  await authenticateTestUser(page);
+});
+
 
 test('opens, saves and restores a Markdown note through IndexedDB', async ({ page }) => {
   await page.goto('/app');
