@@ -42,7 +42,8 @@ import { GitHubApiError, GitHubClient, GitHubConflictError, GitHubRateLimitError
 import { createGitHubRepositoryManifest, downloadGitHubRepositoryFile, downloadGitHubRepositoryFiles, readGitHubRepositoryManifest } from '../infrastructure/github/github-repository-loader';
 import { cacheRemoteWorkspaceFile } from '../infrastructure/storage/local-workspace-file-system';
 import { persistRemoteManifestWorkspace, remoteManifestStore } from '../infrastructure/storage/remote-manifest-store';
-import { commitWorkingTree, commitWorkspaceDocument } from '../infrastructure/github/commit-working-tree';
+import { commitWorkspaceDocument } from '../infrastructure/github/commit-working-tree';
+import { executeWorkingTreeCommit } from './services/execute-working-tree-commit';
 import { announceGitNotesLogout, clearGitHubAccessToken, GITHUB_REPOSITORY_PICKER_PENDING_KEY, readGitHubAccessToken } from '../infrastructure/github/github-session';
 import { clearGitNotesBrowserData } from '../infrastructure/storage/logout-cleanup';
 import { useRemoteOpen } from './hooks/useRemoteOpen';
@@ -1503,35 +1504,35 @@ export function App() {
     }
     try {
       await workingTree.runCommit(async () => {
-      await flushPendingNoteSaves();
-      const token = readGitHubAccessToken();
-      if (!token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
-      const branch = activeRepository.selectedBranch ?? activeRepository.defaultBranch;
-      const client = new GitHubClient(token, activeRepository.owner, activeRepository.name);
-      const expectedHead = workspace?.repositories.find(repository => repository.id === activeRepositoryId)?.lastKnownHead ?? '';
-      const result = await commitWorkingTree(client, activeRepositoryId, branch, expectedHead, message.trim());
-      const committedById = new Map(result.documents.map(document => [document.id, document]));
-      setNotes(current => current.map(note => {
-        const committed = committedById.get(note.id);
-        if (!committed || committed.kind !== 'note') return note;
-        const unchanged = note.content === committed.contentSnapshot && note.path === committed.path;
-        return { ...note, baseSha: committed.baseSha, baseMode: committed.mode, syncState: unchanged ? 'clean' : 'dirty' };
-      }));
-      setBinaryDocumentRecords(current => Object.fromEntries(Object.entries(current).map(([id, document]) => {
-        const committed = committedById.get(id);
-        if (!committed || committed.kind !== 'binary') return [id, document];
-        return [id, { ...document, baseSha: committed.baseSha, baseMode: committed.mode, syncState: binaryUiState[id]?.dirty ? 'dirty' : 'clean' }];
-      })));
-      const manager = managerRef.current;
-      if (manager) {
-        manager.registerRepository({ ...activeRepository, lastKnownHead: result.commit.sha });
-        persistWorkspace(manager);
-        setCommitHistoryRefreshKey(current => current + 1);
-      }
-      setRemoteInspection(null);
-      setRemoteCheckError(null);
-      setStorageError(null);
-      return result;
+        const expectedHead = workspace?.repositories.find(repository => repository.id === activeRepositoryId)?.lastKnownHead ?? '';
+        const result = await executeWorkingTreeCommit(
+          activeRepository,
+          expectedHead,
+          message,
+          { flushPendingNoteSaves },
+        );
+        const committedById = new Map(result.documents.map(document => [document.id, document]));
+        setNotes(current => current.map(note => {
+          const committed = committedById.get(note.id);
+          if (!committed || committed.kind !== 'note') return note;
+          const unchanged = note.content === committed.contentSnapshot && note.path === committed.path;
+          return { ...note, baseSha: committed.baseSha, baseMode: committed.mode, syncState: unchanged ? 'clean' : 'dirty' };
+        }));
+        setBinaryDocumentRecords(current => Object.fromEntries(Object.entries(current).map(([id, document]) => {
+          const committed = committedById.get(id);
+          if (!committed || committed.kind !== 'binary') return [id, document];
+          return [id, { ...document, baseSha: committed.baseSha, baseMode: committed.mode, syncState: binaryUiState[id]?.dirty ? 'dirty' : 'clean' }];
+        })));
+        const manager = managerRef.current;
+        if (manager) {
+          manager.registerRepository({ ...activeRepository, lastKnownHead: result.commit.sha });
+          persistWorkspace(manager);
+          setCommitHistoryRefreshKey(current => current + 1);
+        }
+        setRemoteInspection(null);
+        setRemoteCheckError(null);
+        setStorageError(null);
+        return result;
       }, {
         getNotice: result => `Коміт створено: ${result.commit.sha.slice(0, 7)}`,
         getErrorMessage: error => error instanceof GitHubConflictError
