@@ -36,7 +36,7 @@ import { noteAttachmentStore } from '../infrastructure/storage/local-note-attach
 import { compressImage } from '../modules/attachments/image-compress';
 import { downloadDocument } from '../modules/documents/document-download';
 import { printMarkdownDocument } from '../modules/documents/markdown-print';
-import { githubBranchWorkspaceId, WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType } from '../core/domain/workspace';
+import { githubBranchWorkspaceId, workspaceTabDocumentId, workspaceTabDocumentType } from '../core/domain/workspace';
 import { GitHubConnectionDialog, type GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
 import { GitHubApiError, GitHubClient, GitHubConflictError, GitHubRateLimitError, type GitHubUser } from '../infrastructure/github/github-client';
 import { createGitHubRepositoryManifest, downloadGitHubRepositoryFile, downloadGitHubRepositoryFiles, readGitHubRepositoryManifest } from '../infrastructure/github/github-repository-loader';
@@ -146,7 +146,6 @@ export function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const workspaceSession = useWorkspaceSession();
   const { workspace, activeTab, activeRepositoryId, activeRepository } = workspaceSession;
-  const managerRef = workspaceSession.managerRef;
   const githubPickerAutoOpenHandledRef = useRef(false);
   const activeTabElementRef = useRef<HTMLDivElement | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -296,12 +295,12 @@ export function App() {
   activeNoteIdRef.current = activeNote?.id ?? null;
   notesRef.current = notes;
 
-  const persistWorkspace = useCallback((manager: WorkspaceManager) => {
-    workspaceSession.persistWorkspace(manager, {
+  const persistWorkspace = useCallback(() => {
+    workspaceSession.persistCurrentWorkspace({
       skip: logoutInProgressRef.current,
       onError: error => setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти стан робочого простору.'),
     });
-  }, [workspaceSession.persistWorkspace]);
+  }, [workspaceSession.persistCurrentWorkspace]);
 
   useEffect(() => {
     if (activeRepository.id === LOCAL_REPOSITORY_ID || typeof activeRepository.isPrivate === 'boolean') return;
@@ -311,11 +310,10 @@ export function App() {
     void new GitHubClient(token, activeRepository.owner, activeRepository.name).getRepository()
       .then(repository => {
         if (cancelled) return;
-        const manager = managerRef.current;
-        const current = manager?.getSnapshot().repositories.find(item => item.id === activeRepository.id);
-        if (manager && current) {
-          manager.registerRepository({ ...current, isPrivate: repository.private });
-          persistWorkspace(manager);
+        const current = workspace?.repositories.find(item => item.id === activeRepository.id);
+        if (current) {
+          workspaceSession.commands.registerRepository({ ...current, isPrivate: repository.private });
+          persistWorkspace();
         }
       })
       .catch(() => { /* Keep visibility unknown when GitHub metadata is unavailable. */ });
@@ -438,18 +436,17 @@ export function App() {
 
   const openNote = useCallback((note: DocumentRecord) => {
     remoteOpen.invalidate();
-    const manager = managerRef.current;
-    if (!manager) return;
-    const snapshot = manager.getSnapshot();
+    if (!workspace) return;
+    const snapshot = workspace;
     const repository = snapshot.repositories.find(item => item.id === note.repositoryId);
     const existing = snapshot.tabs.find(tab => workspaceTabDocumentType(tab) === 'note' && workspaceTabDocumentId(tab) === note.id);
     const branch = existing?.branch ?? repository?.selectedBranch ?? repository?.defaultBranch ?? 'main';
-    manager.openTab(tabForNote(note, branch));
-    persistWorkspace(manager);
+    workspaceSession.commands.openTab(tabForNote(note, branch));
+    persistWorkspace();
     const sequence = remoteOpen.beginOperation();
     startupRemoteTabRef.current = `note:${note.id}:${branch}`;
     void refreshRemoteDocumentRef.current?.(note.id, 'note', note.repositoryId, branch, sequence);
-  }, [persistWorkspace]);
+  }, [persistWorkspace, workspace, workspaceSession.commands]);
 
   const openBacklink = useCallback((noteId: string) => {
     const note = notes.find(item => item.id === noteId);
@@ -482,30 +479,27 @@ export function App() {
           nextNotes = [welcomeNote];
         }
 
-        const manager = new WorkspaceManager(workspaceToRestore ?? undefined);
-        if (!manager.getSnapshot().repositories.some(repository => repository.id === LOCAL_REPOSITORY_ID)) {
-          manager.registerRepository(LOCAL_REPOSITORY);
+        workspaceSession.commands.replaceWorkspace(workspaceToRestore ?? null);
+        if (!workspaceSession.commands.getSnapshot().repositories.some(repository => repository.id === LOCAL_REPOSITORY_ID)) {
+          workspaceSession.commands.registerRepository(LOCAL_REPOSITORY);
         }
-
         const validNoteIds = new Set(nextNotes.map(note => note.id));
         const validBinaryIds = new Set(binaryMetas.map(document => document.id));
-        for (const tab of manager.getSnapshot().tabs) {
+        for (const tab of [...workspaceSession.commands.getSnapshot().tabs]) {
           if (tab.repositoryId !== LOCAL_REPOSITORY_ID) continue;
           const documentId = workspaceTabDocumentId(tab);
           const valid = workspaceTabDocumentType(tab) === 'note' ? validNoteIds.has(documentId) : validBinaryIds.has(documentId);
-          if (!valid) manager.closeTab(tab.id);
+          if (!valid) workspaceSession.commands.closeTab(tab.id);
         }
-        const current = manager.getSnapshot();
+        const current = workspaceSession.commands.getSnapshot();
         const activeExists = current.tabs.some(tab => tab.id === current.activeTabId);
-        if (!activeExists && !savedWorkspace && nextNotes[0]) manager.openTab(tabForNote(nextNotes[0]));
+        if (!activeExists && !savedWorkspace && nextNotes[0]) workspaceSession.commands.openTab(tabForNote(nextNotes[0]));
         const openedBinary = await Promise.all(current.tabs.filter(tab => workspaceTabDocumentType(tab) === 'binary')
           .map(tab => binaryDocumentSource.read(workspaceTabDocumentId(tab))));
-        workspaceSession.setManager(manager);
         setNotes(nextNotes);
-        setFileNodes(await listWorkspaceTree(manager.getSnapshot().activeRepositoryId ?? LOCAL_REPOSITORY_ID));
+        setFileNodes(await listWorkspaceTree(current.activeRepositoryId ?? LOCAL_REPOSITORY_ID));
         setBinaryDocumentRecords(Object.fromEntries(openedBinary.map(document => [document.id, document])));
-        workspaceSession.setWorkspace(manager.getSnapshot());
-        await workspaceStore.save(manager.getSnapshot());
+        await workspaceStore.save(current);
         if (!cancelled) setSaveState('saved');
       } catch (error) {
         if (cancelled) return;
@@ -563,15 +557,11 @@ export function App() {
     setNotes(current => current.map(note => note.id === activeNote.id
       ? { ...note, ...updates, syncState: note.syncState === 'conflict' ? 'conflict' : note.path ? 'dirty' : 'local', updatedAt: Date.now() }
       : note));
-    if (updates.title !== undefined && managerRef.current) {
-      const manager = managerRef.current;
-      const tabId = `note:${activeNote.id}`;
-      if (manager.getSnapshot().tabs.some(tab => tab.id === tabId)) {
-        manager.updateTab(tabId, { title: updates.title || 'Без назви' });
-        persistWorkspace(manager);
-      }
+    if (updates.title !== undefined && workspace?.tabs.some(tab => tab.id === `note:${activeNote.id}`)) {
+      workspaceSession.commands.updateTab(`note:${activeNote.id}`, { title: updates.title || 'Без назви' });
+      persistWorkspace();
     }
-  }, [activeNote, markContentDirty, markTitleDirty, persistWorkspace]);
+  }, [activeNote, markContentDirty, markTitleDirty, persistWorkspace, workspace, workspaceSession.commands]);
 
   const createNote = useCallback(async () => {
     if (saveState === 'loading') return;
@@ -617,13 +607,13 @@ export function App() {
       await refreshFileNodes();
       setBinaryDocumentRecords(current => ({ ...current, [stored.id]: stored }));
       setBinaryUiState(current => ({ ...current, [stored.id]: { dirty: false, saveState: 'saved', printRequest: 0, downloadRequest: 0 } }));
-      const manager = managerRef.current;
-      if (manager) { manager.openTab(tabForBinary(stored, activeRepository?.selectedBranch ?? activeRepository?.defaultBranch ?? 'main')); persistWorkspace(manager); }
+      workspaceSession.commands.openTab(tabForBinary(stored, activeRepository?.selectedBranch ?? activeRepository?.defaultBranch ?? 'main'));
+      persistWorkspace();
       setStorageError(null);
     } catch (error) {
       setStorageError(error instanceof Error ? error.message : 'Не вдалося створити Office-документ.');
     }
-  }, [activeRepository, activeRepositoryId, persistWorkspace, refreshFileNodes, saveState, selectedFolderPath]);
+  }, [activeRepository, activeRepositoryId, persistWorkspace, refreshFileNodes, saveState, selectedFolderPath, workspaceSession.commands]);
 
   const createFolder = useCallback(async () => {
     const name = await requestWorkspacePrompt({ title: 'Створити папку', label: 'Назва папки', initialValue: '', confirmLabel: 'Створити' });
@@ -661,7 +651,7 @@ export function App() {
     try {
       const repository = workspace?.repositories.find(item => item.id === repositoryId);
       if (!repository) throw new Error('Репозиторій для цієї вкладки більше не підключений.');
-      if (managerRef.current?.getSnapshot().activeRepositoryId !== repositoryId) return;
+      if (workspace?.activeRepositoryId !== repositoryId) return;
       const token = readGitHubAccessToken();
       if (!token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
       const client = new GitHubClient(token, repository.owner, repository.name);
@@ -711,11 +701,10 @@ export function App() {
         ? remoteFile.path !== baseline?.path || remoteFile.sha !== baseSha || remoteFile.mode !== baseMode
         : Boolean(baseline || baseSha);
       const updateKnownHead = () => {
-        const currentManager = managerRef.current;
-        const currentRepository = currentManager?.getSnapshot().repositories.find(item => item.id === repositoryId);
-        if (currentManager && currentRepository && currentRepository.lastKnownHead !== snapshot.headSha) {
-          currentManager.registerRepository({ ...currentRepository, lastKnownHead: snapshot.headSha });
-          persistWorkspace(currentManager);
+        const currentRepository = workspace?.repositories.find(item => item.id === repositoryId);
+        if (currentRepository && currentRepository.lastKnownHead !== snapshot.headSha) {
+          workspaceSession.commands.registerRepository({ ...currentRepository, lastKnownHead: snapshot.headSha });
+          persistWorkspace();
         }
       };
       if (!remoteChanged && !localDirtyAtOpen && !localDirty && preferredChoice !== 'remote') { updateKnownHead(); return; }
@@ -788,13 +777,10 @@ export function App() {
         scrollPositionsRef.current.delete(id);
         dirtyNoteIds.current.delete(id);
         dirtyTitleNoteIds.current.delete(id);
-        managerRef.current?.closeTab(`note:${id}`);
-        managerRef.current?.closeTab(`binary:${id}`);
+        workspaceSession.commands.closeTab(`note:${id}`);
+        workspaceSession.commands.closeTab(`binary:${id}`);
       }
-      if (removedIds.size > 0) {
-        const currentManager = managerRef.current;
-        if (currentManager) persistWorkspace(currentManager);
-      }
+      if (removedIds.size > 0) persistWorkspace();
       const [noteMetas, binaryMetas] = await Promise.all([documentSource.list(), binaryDocumentSource.list()]);
       const refreshedNotes = await Promise.all(changedIds
         .filter(id => noteMetas.some(meta => meta.id === id))
@@ -835,11 +821,11 @@ export function App() {
     } catch (error) {
       setStorageError(error instanceof Error ? error.message : 'Не вдалося перевірити версію файла на GitHub.');
     }
-  }, [binaryUiState, persistWorkspace, refreshFileNodes, requestWorkspaceVersionChoice, workspace]);
+  }, [binaryUiState, persistWorkspace, refreshFileNodes, requestWorkspaceVersionChoice, workspace, workspaceSession.commands]);
   refreshRemoteDocumentRef.current = refreshRemoteDocument;
 
   const discardActiveDocument = useCallback(async (documentId: string, documentType: 'note' | 'binary') => {
-    const snapshot = managerRef.current?.getSnapshot();
+    const snapshot = workspace;
     const tab = snapshot?.tabs.find(item => workspaceTabDocumentId(item) === documentId);
     const repository = snapshot?.repositories.find(item => item.id === tab?.repositoryId);
     const record = documentType === 'note'
@@ -860,7 +846,7 @@ export function App() {
     if (!confirmed) return;
     const sequence = remoteOpen.beginOperation();
     await refreshRemoteDocumentRef.current?.(documentId, documentType, repository.id, tab.branch, sequence, 'remote');
-  }, [binaryDocumentRecords, binaryUiState, requestWorkspaceConfirmation, saveState, workingTreeCommitting]);
+  }, [binaryDocumentRecords, binaryUiState, requestWorkspaceConfirmation, saveState, workingTreeCommitting, workspace]);
 
   useEffect(() => {
     if (!workspace || saveState === 'loading' || !activeTab || activeTab.repositoryId === LOCAL_REPOSITORY_ID) return;
@@ -879,11 +865,10 @@ export function App() {
 
   const saveActiveDocumentToGitHub = useCallback(async (documentId: string, documentType: 'note' | 'binary') => {
     if (workingTreeCommitting) return;
-    const manager = managerRef.current;
-    const snapshot = manager?.getSnapshot();
+    const snapshot = workspace;
     const tab = snapshot?.tabs.find(item => workspaceTabDocumentId(item) === documentId);
     const repository = snapshot?.repositories.find(item => item.id === tab?.repositoryId);
-    if (!manager || !tab || !repository || repository.id === LOCAL_REPOSITORY_ID || snapshot?.activeRepositoryId !== repository.id) return;
+    if (!snapshot || !tab || !repository || repository.id === LOCAL_REPOSITORY_ID || snapshot.activeRepositoryId !== repository.id) return;
     const token = readGitHubAccessToken();
     if (!token) {
       setStorageError('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
@@ -922,8 +907,8 @@ export function App() {
           [documentId]: { dirty: false, saveState: 'saved', printRequest: 0, downloadRequest: 0 },
         }));
       }
-      manager.registerRepository({ ...repository, lastKnownHead: result.commit.sha });
-      persistWorkspace(manager);
+      workspaceSession.commands.registerRepository({ ...repository, lastKnownHead: result.commit.sha });
+      persistWorkspace();
       setCommitHistoryRefreshKey(current => current + 1);
       setRemoteInspection(null);
       setRemoteCheckError(null);
@@ -933,7 +918,7 @@ export function App() {
     } catch (error) {
       setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти файл на GitHub.');
     }
-  }, [binaryDocumentRecords, flushPendingNoteSaves, persistWorkspace, refreshWorkingTree, workingTreeCommitting, workingTree.runCommit]);
+  }, [binaryDocumentRecords, flushPendingNoteSaves, persistWorkspace, refreshWorkingTree, workingTreeCommitting, workingTree.runCommit, workspace, workspaceSession.commands]);
 
   const requestBinarySave = useCallback((documentId: string, publishToGitHub: boolean) => {
     const document = binaryDocumentRecords[documentId];
@@ -954,11 +939,10 @@ export function App() {
       ...await documentSource.read(meta.id),
     })));
     setNotes(refreshedNotes);
-    const manager = managerRef.current;
     for (const document of Object.values(binaryDocumentRecords)) {
       const nextPath = document.path ? pathChanges.get(document.path) : undefined;
-      if (nextPath && manager?.getSnapshot().tabs.some(tab => tab.id === `binary:${document.id}`)) {
-        manager.updateTab(`binary:${document.id}`, { title: workspacePathName(nextPath) });
+      if (nextPath && workspace?.tabs.some(tab => tab.id === `binary:${document.id}`)) {
+        workspaceSession.commands.updateTab(`binary:${document.id}`, { title: workspacePathName(nextPath) });
       }
     }
     setBinaryDocumentRecords(current => Object.fromEntries(Object.entries(current).map(([id, document]) => {
@@ -969,8 +953,8 @@ export function App() {
     })));
     setSelectedFolderPath(current => pathChanges.get(current) ?? current);
     await refreshFileNodes();
-    if (manager) persistWorkspace(manager);
-  }, [binaryDocumentRecords, persistWorkspace, refreshFileNodes]);
+    persistWorkspace();
+  }, [binaryDocumentRecords, persistWorkspace, refreshFileNodes, workspace, workspaceSession.commands]);
 
   const renameTreeNode = useCallback(async (node: WorkspaceFileNode) => {
     const entered = await requestWorkspacePrompt({ title: 'Перейменувати елемент', label: 'Нова назва', initialValue: node.name, confirmLabel: 'Зберегти' });
@@ -1046,13 +1030,10 @@ export function App() {
         editorStatesRef.current.delete(note.id);
         scrollPositionsRef.current.delete(note.id);
       }
-      const manager = managerRef.current;
-      if (manager) {
-        for (const tab of [...manager.getSnapshot().tabs]) {
-          if (removedIds.has(workspaceTabDocumentId(tab))) manager.closeTab(tab.id);
-        }
-        persistWorkspace(manager);
+      for (const tab of [...(workspace?.tabs ?? [])]) {
+        if (removedIds.has(workspaceTabDocumentId(tab))) workspaceSession.commands.closeTab(tab.id);
       }
+      if (workspace) persistWorkspace();
       setNotes(current => current.filter(note => !removedIds.has(note.id)));
       setBinaryDocumentRecords(current => Object.fromEntries(Object.entries(current).filter(([id]) => !removedIds.has(id))));
       setBinaryUiState(current => Object.fromEntries(Object.entries(current).filter(([id]) => !removedIds.has(id))));
@@ -1063,24 +1044,23 @@ export function App() {
     } catch (error) {
       setStorageError(error instanceof Error ? error.message : 'Не вдалося видалити елемент.');
     }
-  }, [activeRepositoryId, attachmentsNoteId, binaryDocumentRecords, binaryUiState, fileNodes, notes, persistWorkspace, refreshFileNodes, requestWorkspaceConfirmation, saveState]);
+  }, [activeRepositoryId, attachmentsNoteId, binaryDocumentRecords, binaryUiState, fileNodes, notes, persistWorkspace, refreshFileNodes, requestWorkspaceConfirmation, saveState, workspace, workspaceSession.commands]);
 
   const openBinaryDocument = useCallback(async (id: string) => {
     remoteOpen.invalidate();
-    const manager = managerRef.current;
-    if (!manager) return;
+    if (!workspace) return;
     try {
       let document = binaryDocumentRecords[id];
       if (!document) {
         document = await binaryDocumentSource.read(id);
         setBinaryDocumentRecords(current => ({ ...current, [id]: document! }));
       }
-      const snapshot = manager.getSnapshot();
+      const snapshot = workspace;
       const repository = snapshot.repositories.find(item => item.id === document.repositoryId);
       const existing = snapshot.tabs.find(tab => workspaceTabDocumentType(tab) === 'binary' && workspaceTabDocumentId(tab) === id);
       const branch = existing?.branch ?? repository?.selectedBranch ?? repository?.defaultBranch ?? 'main';
-      manager.openTab(tabForBinary(document, branch));
-      persistWorkspace(manager);
+      workspaceSession.commands.openTab(tabForBinary(document, branch));
+      persistWorkspace();
       setBinaryUiState(current => ({ ...current, [id]: current[id] ?? { dirty: false, saveState: 'saved', printRequest: 0, downloadRequest: 0 } }));
       setStorageError(null);
       const sequence = remoteOpen.beginOperation();
@@ -1089,7 +1069,7 @@ export function App() {
     } catch (error) {
       setStorageError(error instanceof Error ? error.message : 'Не вдалося відкрити документ.');
     }
-  }, [binaryDocumentRecords, persistWorkspace, workspace]);
+  }, [binaryDocumentRecords, persistWorkspace, workspace, workspaceSession.commands]);
 
   const openFileNode = useCallback(async (node: WorkspaceFileNode) => {
     try {
@@ -1102,7 +1082,7 @@ export function App() {
           node,
           repository,
           confirmLargeFile: requestWorkspaceConfirmation,
-          getActiveRepositoryId: () => managerRef.current?.getSnapshot().activeRepositoryId ?? null,
+          getActiveRepositoryId: () => workspace?.activeRepositoryId ?? null,
           refreshFileNodes,
           onNoteMaterialized: note => setNotes(current => current.some(item => item.id === note.id)
             ? current.map(item => item.id === note.id ? note : item)
@@ -1204,7 +1184,7 @@ export function App() {
         onProgress: (stage, detail) => { diagnostic[stage] = detail; },
         requireActiveRepository: false,
         confirmLargeFile: requestWorkspaceConfirmation,
-        getActiveRepositoryId: () => managerRef.current?.getSnapshot().activeRepositoryId ?? null,
+        getActiveRepositoryId: () => workspace?.activeRepositoryId ?? null,
         refreshFileNodes,
         onNoteMaterialized: note => setNotes(current => current.some(item => item.id === note.id)
           ? current.map(item => item.id === note.id ? note : item)
@@ -1257,8 +1237,8 @@ export function App() {
       const stored = await binaryDocumentSource.read(document.id);
       await refreshFileNodes();
       setBinaryDocumentRecords(current => ({ ...current, [document.id]: stored }));
-      const manager = managerRef.current;
-      if (manager) { manager.openTab(tabForBinary(stored, activeRepository?.selectedBranch ?? activeRepository?.defaultBranch ?? 'main')); persistWorkspace(manager); }
+      workspaceSession.commands.openTab(tabForBinary(stored, activeRepository?.selectedBranch ?? activeRepository?.defaultBranch ?? 'main'));
+      persistWorkspace();
       setBinaryUiState(current => ({ ...current, [document.id]: { dirty: false, saveState: 'saved', printRequest: 0, downloadRequest: 0 } }));
       setStorageError(null);
     } catch (error) {
@@ -1288,31 +1268,30 @@ export function App() {
     try {
       if (activeBinaryDocument.path) await workspaceFileSystem.remove(activeBinaryDocument.repositoryId, activeBinaryDocument.path);
       else await binaryDocumentSource.remove(activeBinaryDocument.id);
-      const manager = managerRef.current;
-      manager?.closeTab(`binary:${activeBinaryDocument.id}`);
+      workspaceSession.commands.closeTab(`binary:${activeBinaryDocument.id}`);
       setBinaryDocumentRecords(current => { const next = { ...current }; delete next[activeBinaryDocument.id]; return next; });
       setBinaryUiState(current => { const next = { ...current }; delete next[activeBinaryDocument.id]; return next; });
-      if (manager) persistWorkspace(manager);
+      persistWorkspace();
       await refreshFileNodes();
       setStorageError(null);
     } catch (error) {
       setStorageError(error instanceof Error ? error.message : 'Не вдалося видалити документ.');
     }
-  }, [activeBinaryDocument, persistWorkspace, refreshFileNodes, requestWorkspaceConfirmation]);
+  }, [activeBinaryDocument, persistWorkspace, refreshFileNodes, requestWorkspaceConfirmation, workspace, workspaceSession.commands]);
 
   const closeTab = useCallback(async (tabId: string) => {
-    const manager = managerRef.current;
-    if (!manager) return;
-    const tab = manager.getSnapshot().tabs.find(item => item.id === tabId);
+    const snapshot = workspace;
+    if (!snapshot) return;
+    const tab = snapshot.tabs.find(item => item.id === tabId);
     if (tab && workspaceTabDocumentType(tab) === 'binary') {
       const documentId = workspaceTabDocumentId(tab);
       if (binaryUiState[documentId]?.dirty && !await requestWorkspaceConfirmation({ title: 'Відкинути незбережені зміни?', message: 'Документ має незбережені зміни. Якщо закрити вкладку, ці зміни буде втрачено.', confirmLabel: 'Закрити без збереження', danger: true })) return;
       setBinaryDocumentRecords(current => { const next = { ...current }; delete next[documentId]; return next; });
       setBinaryUiState(current => { const next = { ...current }; delete next[documentId]; return next; });
     }
-    manager.closeTab(tabId);
-    persistWorkspace(manager);
-  }, [binaryUiState, persistWorkspace, requestWorkspaceConfirmation]);
+    workspaceSession.commands.closeTab(tabId);
+    persistWorkspace();
+  }, [binaryUiState, persistWorkspace, requestWorkspaceConfirmation, workspace, workspaceSession.commands]);
 
   const deleteActiveNote = useCallback(async () => {
     if (!activeNote) return;
@@ -1325,25 +1304,24 @@ export function App() {
       scrollPositionsRef.current.delete(activeNote.id);
       dirtyNoteIds.current.delete(activeNote.id);
       dirtyTitleNoteIds.current.delete(activeNote.id);
-      const manager = managerRef.current;
-      manager?.closeTab(`note:${activeNote.id}`);
+      workspaceSession.commands.closeTab(`note:${activeNote.id}`);
       const remaining = notes.filter(note => note.id !== activeNote.id);
       if (remaining.length === 0) {
         const replacement = makeNote('Без назви', '', 'Notes', LOCAL_REPOSITORY_ID);
         await workspaceFileSystem.createDocument(replacement, replacement.path!);
         setNotes([replacement]);
-        manager?.openTab(tabForNote(replacement));
+        workspaceSession.commands.openTab(tabForNote(replacement));
       } else {
         setNotes(remaining);
-        if (manager && !manager.getSnapshot().activeTabId) manager.openTab(tabForNote(remaining[0]));
+        if (!workspaceSession.commands.getSnapshot().activeTabId) workspaceSession.commands.openTab(tabForNote(remaining[0]));
       }
-      if (manager) persistWorkspace(manager);
+      persistWorkspace();
       await refreshFileNodes();
       setStorageError(null);
     } catch (error) {
       setStorageError(error instanceof Error ? error.message : 'Не вдалося видалити нотатку.');
     }
-  }, [activeNote, notes, persistWorkspace, refreshFileNodes, requestWorkspaceConfirmation]);
+  }, [activeNote, notes, persistWorkspace, refreshFileNodes, requestWorkspaceConfirmation, workspaceSession.commands]);
 
   const addImageToNote = useCallback(async (noteId: string, file: File): Promise<string> => {
     try {
@@ -1388,7 +1366,7 @@ export function App() {
     const manifestFile = manifest.files.find(file => file.path === remoteImage.path);
     if (!manifestFile) return null;
     await cacheRemoteWorkspaceFile(repositoryId, remoteImage, manifestFile);
-    if (managerRef.current?.getSnapshot().activeRepositoryId === repositoryId) {
+    if (workspace?.activeRepositoryId === repositoryId) {
       await refreshFileNodes(repositoryId);
     }
     return remoteImage.content;
@@ -1410,32 +1388,30 @@ export function App() {
 
   const selectLocalWorkspace = async () => {
     await flushPendingNoteSaves();
-    const manager = managerRef.current;
-    if (!manager) throw new Error('Робочий простір ще не готовий.');
-    manager.activateRepository(LOCAL_REPOSITORY_ID);
+    if (!workspace) throw new Error('Робочий простір ще не готовий.');
+    workspaceSession.commands.activateRepository(LOCAL_REPOSITORY_ID);
     setSidebarView('files');
     setSelectedFolderPath('');
     await refreshFileNodes(LOCAL_REPOSITORY_ID);
-    persistWorkspace(manager);
+    persistWorkspace();
     setStorageError(null);
     setGithubConnectionOpen(false);
   };
 
   const connectGitHubRepository = async (selection: GitHubRepositorySelection) => {
-    const manager = managerRef.current;
     const token = readGitHubAccessToken();
-    if (!manager || !token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
+    if (!workspace || !token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
     await flushPendingNoteSaves();
+    const previousSnapshot = workspaceSession.commands.getSnapshot();
     const repository = selection.repository;
     const repositoryId = githubBranchWorkspaceId(repository.owner.login, repository.name, selection.branch);
-    const existing = manager.getSnapshot().repositories.find(item => item.id === repositoryId);
-    const previousActiveRepositoryId = manager.getSnapshot().activeRepositoryId ?? LOCAL_REPOSITORY_ID;
+    const existing = previousSnapshot.repositories.find(item => item.id === repositoryId);
     let headSha = existing?.lastKnownHead;
-    if (!existing) manager.registerRepository({
+    if (!existing) workspaceSession.commands.registerRepository({
       id: repositoryId, owner: repository.owner.login, name: repository.name,
       defaultBranch: repository.default_branch, selectedBranch: selection.branch, isPrivate: repository.private,
     });
-    manager.activateRepository(repositoryId);
+    workspaceSession.commands.activateRepository(repositoryId);
     try {
       const client = new GitHubClient(token, repository.owner.login, repository.name);
       const currentManifest = await readGitHubRepositoryManifest(client, repositoryId, selection.branch);
@@ -1459,19 +1435,17 @@ export function App() {
       const metas = await documentSource.list();
       setNotes(await Promise.all(metas.map(async meta => ({ ...meta, ...await documentSource.read(meta.id) }))));
     } catch (error) {
-      if (existing) manager.registerRepository(existing);
-      else manager.removeRepository(repositoryId);
-      manager.activateRepository(previousActiveRepositoryId);
+      workspaceSession.commands.replaceWorkspace(previousSnapshot);
       throw error;
     }
-    manager.registerRepository({
+    workspaceSession.commands.registerRepository({
       id: repositoryId, owner: repository.owner.login, name: repository.name,
       defaultBranch: repository.default_branch, selectedBranch: selection.branch, isPrivate: repository.private, lastKnownHead: headSha,
     });
-    manager.activateRepository(repositoryId);
+    workspaceSession.commands.activateRepository(repositoryId);
     setSelectedFolderPath('');
     await refreshFileNodes(repositoryId);
-    persistWorkspace(manager);
+    persistWorkspace();
     setRemoteInspection(null);
     setRemoteCheckError(null);
     setGithubConnectionOpen(false);
@@ -1523,12 +1497,9 @@ export function App() {
           if (!committed || committed.kind !== 'binary') return [id, document];
           return [id, { ...document, baseSha: committed.baseSha, baseMode: committed.mode, syncState: binaryUiState[id]?.dirty ? 'dirty' : 'clean' }];
         })));
-        const manager = managerRef.current;
-        if (manager) {
-          manager.registerRepository({ ...activeRepository, lastKnownHead: result.commit.sha });
-          persistWorkspace(manager);
-          setCommitHistoryRefreshKey(current => current + 1);
-        }
+        workspaceSession.commands.registerRepository({ ...activeRepository, lastKnownHead: result.commit.sha });
+        persistWorkspace();
+        setCommitHistoryRefreshKey(current => current + 1);
         setRemoteInspection(null);
         setRemoteCheckError(null);
         setStorageError(null);
@@ -1621,18 +1592,17 @@ export function App() {
         scrollPositionsRef.current.delete(id);
         dirtyNoteIds.current.delete(id);
         dirtyTitleNoteIds.current.delete(id);
-        managerRef.current?.closeTab(`note:${id}`);
-        managerRef.current?.closeTab(`binary:${id}`);
+        workspaceSession.commands.closeTab(`note:${id}`);
+        workspaceSession.commands.closeTab(`binary:${id}`);
       }
       setNotes(refreshedNotes);
       const binaryMetadata = await binaryDocumentSource.list();
       const refreshedBinaries = await Promise.all(binaryMetadata.map(item => binaryDocumentSource.read(item.id)));
       setBinaryDocumentRecords(Object.fromEntries(refreshedBinaries.map(item => [item.id, item])));
-      const manager = managerRef.current;
       const inspectedHead = applied.conflicts === 0 ? snapshot.headSha : expectedHead;
-      if (manager && applied.conflicts === 0) {
-        manager.registerRepository({ ...activeRepository, lastKnownHead: snapshot.headSha });
-        persistWorkspace(manager);
+      if (workspace && applied.conflicts === 0) {
+        workspaceSession.commands.registerRepository({ ...activeRepository, lastKnownHead: snapshot.headSha });
+        persistWorkspace();
       }
       await refreshFileNodes(activeRepositoryId);
       const latestChanges = await readWorkingTree(activeRepositoryId, refreshedNotes);
@@ -1707,8 +1677,8 @@ export function App() {
         scrollPositionsRef.current.delete(id);
         dirtyNoteIds.current.delete(id);
         dirtyTitleNoteIds.current.delete(id);
-        managerRef.current?.closeTab(`note:${id}`);
-        managerRef.current?.closeTab(`binary:${id}`);
+        workspaceSession.commands.closeTab(`note:${id}`);
+        workspaceSession.commands.closeTab(`binary:${id}`);
       }
       setNotes(refreshedNotes);
 
@@ -1726,16 +1696,15 @@ export function App() {
         return next;
       });
 
-      const manager = managerRef.current;
-      if (manager) {
+      if (workspace) {
         for (const note of refreshedNotes) {
-          if (applied.updatedDocumentIds.includes(note.id) && manager.getSnapshot().tabs.some(tab => tab.id === `note:${note.id}`)) {
-            manager.updateTab(`note:${note.id}`, { title: note.title || 'Без назви' });
+          if (applied.updatedDocumentIds.includes(note.id) && workspaceSession.commands.getSnapshot().tabs.some(tab => tab.id === `note:${note.id}`)) {
+            workspaceSession.commands.updateTab(`note:${note.id}`, { title: note.title || 'Без назви' });
           }
         }
         for (const document of refreshedBinaries) {
-          if (applied.updatedDocumentIds.includes(document.id) && manager.getSnapshot().tabs.some(tab => tab.id === `binary:${document.id}`)) {
-            manager.updateTab(`binary:${document.id}`, { title: document.title });
+          if (applied.updatedDocumentIds.includes(document.id) && workspaceSession.commands.getSnapshot().tabs.some(tab => tab.id === `binary:${document.id}`)) {
+            workspaceSession.commands.updateTab(`binary:${document.id}`, { title: document.title });
           }
         }
       }
@@ -1744,13 +1713,13 @@ export function App() {
       const latestChanges = await readWorkingTree(activeRepositoryId, refreshedNotes);
       let nextInspection = await inspectRemoteRepository(client, activeRepositoryId, branch, expectedHead, latestChanges);
       if (nextInspection.changes.length === 0) {
-        if (manager) {
-          manager.registerRepository({ ...activeRepository, lastKnownHead: snapshot.headSha });
-          persistWorkspace(manager);
+        if (workspace) {
+          workspaceSession.commands.registerRepository({ ...activeRepository, lastKnownHead: snapshot.headSha });
+          persistWorkspace();
         }
         nextInspection = await inspectRemoteRepository(client, activeRepositoryId, branch, snapshot.headSha, latestChanges);
       } else if (manager) {
-        persistWorkspace(manager);
+        persistWorkspace();
       }
       setRemoteInspection(nextInspection);
       setWorkingTreeNotice(resolution === 'keep-local'
@@ -1905,9 +1874,8 @@ export function App() {
                 : Boolean(binary && binary.repositoryId !== LOCAL_REPOSITORY_ID && (binary.syncState !== 'clean' || binaryUiState[documentId]?.dirty));
               return <div ref={tab.id === workspace.activeTabId ? activeTabElementRef : undefined} className={`document-tab${tab.id === workspace.activeTabId ? ' active' : ''}${inactive ? ' inactive' : ''}`} key={tab.id}>
                 <button role="tab" aria-selected={tab.id === workspace.activeTabId} onClick={() => {
-                  const manager = managerRef.current;
-                  manager?.selectTab(tab.id);
-                  if (manager) persistWorkspace(manager);
+                  workspaceSession.commands.selectTab(tab.id);
+                  persistWorkspace();
                   if (isNote) { const selected = notes.find(item => item.id === documentId); if (selected) openNote(selected); }
                   else void openBinaryDocument(documentId);
                 }} title={tabContextTitle}>{inactive && <LockKeyhole size={12} />}<span>{title}</span>{hasUncommittedChanges && <span className="tab-dirty-indicator" aria-label="Є незбережені зміни" title="Є незбережені зміни">•</span>}</button>
