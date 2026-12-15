@@ -1,6 +1,6 @@
 # Stage 3 — GitHub account-scoped workspace and cache
 
-**Status:** product decision approved; implementation not started.  
+**Status:** product decision approved; Stage 3.0 source investigation complete; runtime implementation not started. See [Stage 3.0 investigation](./ACCOUNT-ISOLATION-STAGE-3-INVESTIGATION.md).  
 **Decision date:** 2026-12-15  
 **Repository:** `servitantgit/GitNote`, `main`
 
@@ -56,13 +56,15 @@ Before choosing the migration mechanism, inventory every direct database access 
 
 ### Stage 3.0 — Identity and storage-boundary design
 
-- [ ] Trace OAuth callback, token persistence, authenticated-user lookup, startup controller and logout flow end to end.
-- [ ] Identify the earliest point at which the numeric GitHub user ID is available.
-- [ ] Inventory every IndexedDB table, direct database access, repository/document ID creation, cache, and cross-tab message.
-- [ ] Decide whether to use a single database with mandatory account partition keys or one database per account. Evaluate migration cost, accidental unscoped queries, transaction boundaries, and testability. Do not select based on convenience alone.
-- [ ] Define anonymous/local workspace behavior separately from authenticated account workspaces.
-- [ ] Define legacy-data migration for the existing unscoped `gitnote-local` database. Never silently assign ambiguous old data to whichever account logs in first.
-- [ ] Record the selected design and migration/rollback strategy before changing runtime code.
+- [x] Trace OAuth callback, token persistence, authenticated-user lookup, startup controller and logout flow end to end.
+- [x] Identify the earliest point at which the numeric GitHub user ID is available and confirm that the current `GitHubUser` type omits it.
+- [x] Inventory IndexedDB tables, representative direct database access paths, repository/document identity, search index, cache and cross-tab messages.
+- [x] Compare shared account-partitioned tables with per-account Dexie databases; recommend one database per verified numeric GitHub user ID.
+- [x] Classify current preferences and inspect the app import/startup boundary for a pre-hydration identity gate.
+- [x] Define legacy-data quarantine: the existing unscoped `gitnote-local` database must never be auto-assigned to the first account.
+- [x] Record the design and migration requirements before runtime changes.
+
+**Evidence:** [ACCOUNT-ISOLATION-STAGE-3-INVESTIGATION.md](./ACCOUNT-ISOLATION-STAGE-3-INVESTIGATION.md).
 
 ### Stage 3.1 — Account identity gate
 
