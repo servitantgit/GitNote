@@ -14,6 +14,8 @@ import { SettingsDialog } from '../modules/settings/SettingsDialog';
 import { HelpDialog } from '../modules/help/HelpDialog';
 import { WorkspaceActionDialog, type WorkspaceActionDialogRequest, type WorkspaceActionDialogResult } from '../modules/workspace/WorkspaceActionDialog';
 import type { BinaryDocumentRecord, DocumentRecord } from '../core/domain/document-source';
+import type { WorkspaceSnapshot } from '../core/domain/workspace';
+import type { ApplicationStartupResult } from './controllers/application-startup';
 import { createRemoteRepositoryManifest } from '../core/domain/remote-manifest';
 import { binaryDocumentSource, documentSource } from '../infrastructure/storage/local-document-source';
 import { applyRemoteWorkspaceRefresh, workspaceFileSystem } from '../infrastructure/storage/local-workspace-file-system';
@@ -50,6 +52,7 @@ import { useRemoteOpen } from './hooks/useRemoteOpen';
 import { useWorkingTree } from './hooks/useWorkingTree';
 import { useWorkspaceSession } from './hooks/useWorkspaceSession';
 import { useDocumentSave } from './hooks/useDocumentSave';
+import { useApplicationController } from './hooks/useApplicationController';
 import './app.css';
 
 const SearchDialog = lazy(() => import('../modules/search/SearchDialog').then(module => ({ default: module.SearchDialog })));
@@ -451,68 +454,48 @@ export function App() {
     if (note) openNote(note);
   }, [notes, openNote]);
 
-  useEffect(() => {
-    let cancelled = false;
-    async function loadWorkspace() {
-      try {
-        await Promise.all(['Notes', 'Documents'].map(name => ensureWorkspaceFolder(LOCAL_REPOSITORY_ID, name)));
-        const [documentMetas, savedWorkspace, binaryMetas, loadedPreferences] = await Promise.all([
-          documentSource.list(), workspaceStore.get(), binaryDocumentSource.list(), settingsStore.get(),
-        ]);
-        setPreferences(loadedPreferences);
-        setMode(loadedPreferences.defaultMode);
-        setSidebarOpen(loadedPreferences.rememberSidebarState ? loadedPreferences.sidebarOpen : true);
-        const workspaceToRestore = loadedPreferences.restoreTabs ? savedWorkspace
-          : savedWorkspace ? { ...savedWorkspace, tabs: [], activeTabId: null } : undefined;
-        let storedNotes = await Promise.all(documentMetas.map(async meta => ({
-          ...meta,
-          ...await documentSource.read(meta.id),
-        })));
-        if (cancelled) return;
+  const startupDependencies = useMemo(() => ({
+    ensureWorkspaceFolders: async () => {
+      await Promise.all(['Notes', 'Documents'].map(name => ensureWorkspaceFolder(LOCAL_REPOSITORY_ID, name)));
+    },
+    loadNotes: async () => {
+      const documentMetas = await documentSource.list();
+      return Promise.all(documentMetas.map(async meta => ({
+        ...meta,
+        ...await documentSource.read(meta.id),
+      })));
+    },
+    loadWorkspace: () => workspaceStore.get(),
+    loadBinaryMetadata: () => binaryDocumentSource.list(),
+    loadPreferences: () => settingsStore.get(),
+    createWelcomeNote: () => makeNote('Моя перша нотатка', INITIAL_CONTENT),
+    createDocument: (note: DocumentRecord) => workspaceFileSystem.createDocument(note, note.path!),
+    listWorkspaceTree,
+    readBinaryDocument: (documentId: string) => binaryDocumentSource.read(documentId),
+    saveWorkspace: (snapshot: WorkspaceSnapshot) => workspaceStore.save(snapshot),
+  }), []);
 
-        let nextNotes = storedNotes;
-        if (nextNotes.length === 0) {
-          const welcomeNote = makeNote('Моя перша нотатка', INITIAL_CONTENT);
-          await workspaceFileSystem.createDocument(welcomeNote, welcomeNote.path!);
-          nextNotes = [welcomeNote];
-        }
-
-        workspaceSession.commands.replaceWorkspace(workspaceToRestore ?? {
-          repositories: [], tabs: [], activeRepositoryId: null, activeTabId: null,
-        });
-        if (!workspaceSession.commands.getSnapshot().repositories.some(repository => repository.id === LOCAL_REPOSITORY_ID)) {
-          workspaceSession.commands.registerRepository(LOCAL_REPOSITORY);
-        }
-        const validNoteIds = new Set(nextNotes.map(note => note.id));
-        const validBinaryIds = new Set(binaryMetas.map(document => document.id));
-        for (const tab of [...workspaceSession.commands.getSnapshot().tabs]) {
-          if (tab.repositoryId !== LOCAL_REPOSITORY_ID) continue;
-          const documentId = workspaceTabDocumentId(tab);
-          const valid = workspaceTabDocumentType(tab) === 'note' ? validNoteIds.has(documentId) : validBinaryIds.has(documentId);
-          if (!valid) workspaceSession.commands.closeTab(tab.id);
-        }
-        const restoredSnapshot = workspaceSession.commands.getSnapshot();
-        const activeExists = restoredSnapshot.tabs.some(tab => tab.id === restoredSnapshot.activeTabId);
-        if (!activeExists && !savedWorkspace && nextNotes[0]) {
-          workspaceSession.commands.openTab(tabForNote(nextNotes[0]));
-        }
-        const current = workspaceSession.commands.getSnapshot();
-        const openedBinary = await Promise.all(current.tabs.filter(tab => workspaceTabDocumentType(tab) === 'binary')
-          .map(tab => binaryDocumentSource.read(workspaceTabDocumentId(tab))));
-        setNotes(nextNotes);
-        setFileNodes(await listWorkspaceTree(current.activeRepositoryId ?? LOCAL_REPOSITORY_ID));
-        setBinaryDocumentRecords(Object.fromEntries(openedBinary.map(document => [document.id, document])));
-        await workspaceStore.save(current);
-        if (!cancelled) setSaveState('saved');
-      } catch (error) {
-        if (cancelled) return;
-        setStorageError(error instanceof Error ? error.message : 'Не вдалося відкрити локальне сховище.');
-        setSaveState('error');
-      }
-    }
-    void loadWorkspace();
-    return () => { cancelled = true; };
+  const handleStartupLoaded = useCallback((result: ApplicationStartupResult) => {
+    setPreferences(result.preferences);
+    setMode(result.preferences.defaultMode);
+    setSidebarOpen(result.preferences.rememberSidebarState ? result.preferences.sidebarOpen : true);
+    setNotes(result.notes);
+    setFileNodes(result.fileNodes);
+    setBinaryDocumentRecords(result.binaryDocumentRecords);
   }, []);
+  const handleStartupError = useCallback((error: unknown) => {
+    setStorageError(error instanceof Error ? error.message : 'Не вдалося відкрити локальне сховище.');
+    setSaveState('error');
+  }, [setSaveState]);
+  const handleStartupComplete = useCallback(() => setSaveState('saved'), [setSaveState]);
+
+  useApplicationController({
+    commands: workspaceSession.commands,
+    startup: startupDependencies,
+    onStartupLoaded: handleStartupLoaded,
+    onStartupError: handleStartupError,
+    onStartupComplete: handleStartupComplete,
+  });
 
   useEffect(() => {
     if (githubPickerAutoOpenHandledRef.current || saveState !== 'saved' || !workspace) return;
