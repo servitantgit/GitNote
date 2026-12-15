@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { AppShell } from './AppShell';
 import { AppHeader } from './AppHeader';
 import { AppSidebar } from './AppSidebar';
+import { AppOverlays } from './AppOverlays';
 import { Paperclip, Trash2, X, LockKeyhole, FilePlus2, Plus, Copy, RotateCcw, Save } from 'lucide-react';
 import type { EditorState } from '@codemirror/state';
 import type { DocumentScrollPosition } from '../modules/editor/navigation/scroll-position';
@@ -12,9 +13,7 @@ import type { EditorMode } from '../modules/editor/types';
 import type { SearchMatchRange } from '../modules/search/search-query';
 import { database, settingsStore, workspaceStore } from '../infrastructure/storage/database';
 import { DEFAULT_PREFERENCES, type AppPreferences } from '../modules/settings/preferences';
-import { SettingsDialog } from '../modules/settings/SettingsDialog';
-import { HelpDialog } from '../modules/help/HelpDialog';
-import { WorkspaceActionDialog, type WorkspaceActionDialogRequest, type WorkspaceActionDialogResult } from '../modules/workspace/WorkspaceActionDialog';
+import type { WorkspaceActionDialogRequest, WorkspaceActionDialogResult } from '../modules/workspace/WorkspaceActionDialog';
 import type { BinaryDocumentRecord, DocumentRecord } from '../core/domain/document-source';
 import type { WorkspaceSnapshot } from '../core/domain/workspace';
 import type { ApplicationStartupResult } from './controllers/application-startup';
@@ -29,13 +28,12 @@ import { readWorkingTree } from '../infrastructure/storage/local-working-tree';
 import type { RemoteRepositoryInspection } from '../core/domain/remote-repository';
 import { getImportableDocumentExtensions, canImportDocument, resolveDocumentOpenTarget } from '../core/domain/document-opening';
 import { DocumentActions } from '../modules/documents/DocumentActions';
-import { NoteAttachmentsDialog } from '../modules/attachments/NoteAttachmentsDialog';
 import { noteAttachmentStore } from '../infrastructure/storage/local-note-attachment-store';
 import { compressImage } from '../modules/attachments/image-compress';
 import { downloadDocument } from '../modules/documents/document-download';
 import { printMarkdownDocument } from '../modules/documents/markdown-print';
 import { workspaceTabDocumentId, workspaceTabDocumentType } from '../core/domain/workspace';
-import { GitHubConnectionDialog, type GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
+
 import { GitHubApiError, GitHubClient, type GitHubUser } from '../infrastructure/github/github-client';
 import { commitWorkspaceDocument } from '../infrastructure/github/commit-working-tree';
 import { executeWorkingTreeCommit } from './services/execute-working-tree-commit';
@@ -51,8 +49,6 @@ import { useWorkspaceSession } from './hooks/useWorkspaceSession';
 import { useDocumentSave } from './hooks/useDocumentSave';
 import { useApplicationController } from './hooks/useApplicationController';
 import './app.css';
-
-const SearchDialog = lazy(() => import('../modules/search/SearchDialog').then(module => ({ default: module.SearchDialog })));
 
 const LOCAL_REPOSITORY_ID = 'local-workspace';
 const INITIAL_CONTENT = '# Моя перша нотатка\n\nGitNotes — робочий простір для нотаток і документів із Git-контролем версій.\n\n- Source: редагування Markdown\n- Live: Source і Preview поруч із синхронізованою прокруткою\n- Preview: режим читання';
@@ -1374,30 +1370,44 @@ export function App() {
               </section>
     ),
     overlays: (
-      <>
-      {githubConnectionOpen && <GitHubConnectionDialog onConnect={connectGitHubRepository} onSelectLocal={selectLocalWorkspace} onClose={() => setGithubConnectionOpen(false)} />}
-            {workspaceDialog && <WorkspaceActionDialog key={workspaceDialog.id} request={workspaceDialog} onResolve={resolveWorkspaceDialog} />}
-            {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
-            {settingsOpen && <SettingsDialog preferences={preferences} onChange={updatePreferences} onClose={() => setSettingsOpen(false)} />}
-            {activeNote && attachmentsNoteId === activeNote.id && <NoteAttachmentsDialog key={activeNote.id} noteId={activeNote.id} noteTitle={activeNote.title} onClose={() => setAttachmentsNoteId(null)} />}
-            {searchOpen && <Suspense fallback={<div className="workspace-search-loading" role="status">Завантаження пошуку…</div>}><SearchDialog notes={notes} onClose={() => setSearchOpen(false)} onOpenResult={result => {
-              setSearchOpen(false);
-              if (result.documentType === 'note') {
-                const note = notes.find(item => item.id === result.documentId);
-                if (note) {
-                  openNote(note);
-                  setMode(current => current === 'preview' ? 'source' : current);
-                  setSearchNavigation({
-                    id: ++searchNavigationSequenceRef.current,
-                    documentId: note.id,
-                    ranges: result.matchRanges,
-                  });
-                }
-              } else {
-                void openBinaryDocument(result.documentId);
+      <AppOverlays
+        repository={{
+          open: githubConnectionOpen,
+          onConnect: connectGitHubRepository,
+          onSelectLocal: selectLocalWorkspace,
+          onClose: () => setGithubConnectionOpen(false),
+        }}
+        workspaceAction={{ request: workspaceDialog, onResolve: resolveWorkspaceDialog }}
+        help={{ open: helpOpen, onClose: () => setHelpOpen(false) }}
+        settings={{ open: settingsOpen, preferences, onChange: updatePreferences, onClose: () => setSettingsOpen(false) }}
+        attachments={{
+          note: activeNote,
+          open: Boolean(activeNote && attachmentsNoteId === activeNote.id),
+          onClose: () => setAttachmentsNoteId(null),
+        }}
+        search={{
+          open: searchOpen,
+          notes,
+          onClose: () => setSearchOpen(false),
+          onOpenResult: result => {
+            setSearchOpen(false);
+            if (result.documentType === 'note') {
+              const note = notes.find(item => item.id === result.documentId);
+              if (note) {
+                openNote(note);
+                setMode(current => current === 'preview' ? 'source' : current);
+                setSearchNavigation({
+                  id: ++searchNavigationSequenceRef.current,
+                  documentId: note.id,
+                  ranges: result.matchRanges,
+                });
               }
-            }} /></Suspense>}
-      </>
+            } else {
+              void openBinaryDocument(result.documentId);
+            }
+          },
+        }}
+      />
     ),
   };
 
