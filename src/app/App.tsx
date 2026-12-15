@@ -479,7 +479,9 @@ export function App() {
           nextNotes = [welcomeNote];
         }
 
-        workspaceSession.commands.replaceWorkspace(workspaceToRestore ?? null);
+        workspaceSession.commands.replaceWorkspace(workspaceToRestore ?? {
+          repositories: [], tabs: [], activeRepositoryId: null, activeTabId: null,
+        });
         if (!workspaceSession.commands.getSnapshot().repositories.some(repository => repository.id === LOCAL_REPOSITORY_ID)) {
           workspaceSession.commands.registerRepository(LOCAL_REPOSITORY);
         }
