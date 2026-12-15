@@ -3,7 +3,6 @@ import type { EditorState } from '@codemirror/state';
 import type { DocumentScrollPosition } from '../modules/editor/navigation/scroll-position';
 import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, PanelLeftOpen, Trash2, X, LockKeyhole, LockKeyholeOpen, FilePlus2, Plus, Copy, RotateCcw, Save, Files, History, LogOut, UserRound } from 'lucide-react';
 import { WorkspaceCreateMenu } from '../modules/workspace/WorkspaceCreateMenu';
-import { createOfficeDocumentBlob, type OfficeDocumentKind } from '../modules/documents/create-office-document';
 import { EditorWorkspace } from '../modules/editor/EditorWorkspace';
 import { findBacklinks } from '../modules/editor/backlinks';
 import type { EditorMode } from '../modules/editor/types';
@@ -22,14 +21,14 @@ import { workspaceFileSystem } from '../infrastructure/storage/local-workspace-f
 import { resolveRemoteWorkspaceConflict } from '../infrastructure/storage/remote-workspace-conflicts';
 import { resolveLocalWorkspaceImage } from '../infrastructure/storage/local-workspace-image-resolver';
 import { downloadRemoteWorkspaceImage } from '../infrastructure/github/remote-workspace-image-resolver';
-import { isWorkspaceSystemFile, parentWorkspacePath, resolveWorkspaceLinkPath, validateWorkspaceName, workspacePathName, type WorkspaceFileNode } from '../core/domain/workspace-file-system';
+import { isWorkspaceSystemFile, parentWorkspacePath, resolveWorkspaceLinkPath, workspacePathName, type WorkspaceFileNode } from '../core/domain/workspace-file-system';
 import { WorkspaceFileTree } from '../modules/workspace/WorkspaceFileTree';
 import { WorkspaceBranchPicker } from '../modules/workspace/WorkspaceBranchPicker';
 import { WorkingTreePanel } from '../modules/workspace/WorkingTreePanel';
 import { CommitHistoryDialog } from '../modules/workspace/CommitHistoryDialog';
 import { readWorkingTree } from '../infrastructure/storage/local-working-tree';
 import type { RemoteRepositoryInspection } from '../core/domain/remote-repository';
-import { getImportableDocumentExtensions, canImportDocument, resolveDocumentOpenTarget } from '../core/domain/document-opening';
+import { getImportableDocumentExtensions, resolveDocumentOpenTarget } from '../core/domain/document-opening';
 import { DocumentActions } from '../modules/documents/DocumentActions';
 import { NoteAttachmentsDialog } from '../modules/attachments/NoteAttachmentsDialog';
 import { noteAttachmentStore } from '../infrastructure/storage/local-note-attachment-store';
@@ -483,44 +482,6 @@ export function App() {
     }
   }, [activeRepositoryId, openNote, refreshFileNodes, saveState, selectedFolderPath]);
 
-  const createOfficeDocument = useCallback(async (kind: OfficeDocumentKind) => {
-    if (saveState === 'loading') return;
-    const definitions: Record<OfficeDocumentKind, { mediaType: string }> = {
-      docx: { mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
-      xlsx: { mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
-      pptx: { mediaType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' },
-    };
-    try {
-      const repositoryId = activeRepositoryId;
-      const targetFolder = selectedFolderPath || (repositoryId === LOCAL_REPOSITORY_ID ? 'Documents' : '');
-      const definition = definitions[kind];
-      const existing = await workspaceFileSystem.list(repositoryId, targetFolder);
-      const occupied = new Set(existing.map(node => node.name.toLocaleLowerCase()));
-      const extension = '.' + kind;
-      const stem = 'Без назви';
-      let title = stem + extension;
-      for (let suffix = 2; occupied.has(title.toLocaleLowerCase()); suffix += 1) title = stem + ' (' + suffix + ')' + extension;
-      const content = await createOfficeDocumentBlob(kind);
-      const now = Date.now();
-      const document: BinaryDocumentRecord = {
-        id: crypto.randomUUID(), repositoryId, title,
-        path: targetFolder ? targetFolder + '/' + title : title,
-        content, mediaType: content.type || definition.mediaType, size: content.size,
-        syncState: 'local', createdAt: now, updatedAt: now,
-      };
-      await workspaceFileSystem.createBinaryDocument(document, document.path!);
-      const stored = await binaryDocumentSource.read(document.id);
-      await refreshFileNodes();
-      setBinaryDocumentRecords(current => ({ ...current, [stored.id]: stored }));
-      setBinaryUiState(current => ({ ...current, [stored.id]: { dirty: false, saveState: 'saved', printRequest: 0, downloadRequest: 0 } }));
-      workspaceSession.commands.openTab(tabForBinary(stored, activeRepository?.selectedBranch ?? activeRepository?.defaultBranch ?? 'main'));
-      persistWorkspace();
-      setStorageError(null);
-    } catch (error) {
-      setStorageError(error instanceof Error ? error.message : 'Не вдалося створити Office-документ.');
-    }
-  }, [activeRepository, activeRepositoryId, persistWorkspace, refreshFileNodes, saveState, selectedFolderPath, workspaceSession.commands]);
-
   const createFolder = useCallback(async () => {
     const name = await requestWorkspacePrompt({ title: 'Створити папку', label: 'Назва папки', initialValue: '', confirmLabel: 'Створити' });
     if (!name) return;
@@ -753,6 +714,42 @@ export function App() {
     documentSave.invalidatePendingSave, workspaceSession.commands, persistWorkspace, refreshFileNodes,
   ]);
 
+  const binaryDocumentOperationsDependencies = useMemo(() => ({
+    localRepositoryId: LOCAL_REPOSITORY_ID,
+    getContext: () => ({
+      saveState,
+      activeRepositoryId,
+      activeRepository,
+      selectedBranch: activeRepository.selectedBranch,
+      defaultBranch: activeRepository.defaultBranch,
+      selectedFolderPath,
+      binaryDocuments: binaryDocumentRecords,
+      activeDocument: activeBinaryDocument,
+      workingTreeCommitting,
+    }),
+    createOfficeDocumentBlob,
+    validateName: validateWorkspaceName,
+    canImport: canImportDocument,
+    listFolder: (repositoryId: string, path: string) => workspaceFileSystem.list(repositoryId, path),
+    createBinaryDocument: (document: BinaryDocumentRecord, path: string) => workspaceFileSystem.createBinaryDocument(document, path),
+    readBinaryDocument: (id: string) => binaryDocumentSource.read(id),
+    writeBinaryDocument: (id: string, content: Blob) => binaryDocumentSource.write(id, content),
+    removeWorkspaceFile: (repositoryId: string, path: string) => workspaceFileSystem.remove(repositoryId, path),
+    removeBinaryDocument: (id: string) => binaryDocumentSource.remove(id),
+    refreshFileNodes,
+    requestConfirmation: requestWorkspaceConfirmation,
+    openTab: workspaceSession.commands.openTab,
+    closeTab: workspaceSession.commands.closeTab,
+    persistWorkspace: () => { void persistWorkspace(); },
+    setBinaryDocuments: setBinaryDocumentRecords,
+    setBinaryUiState,
+    setStorageError,
+  }), [
+    saveState, activeRepositoryId, activeRepository, selectedFolderPath, binaryDocumentRecords,
+    activeBinaryDocument, workingTreeCommitting, refreshFileNodes, requestWorkspaceConfirmation,
+    workspaceSession.commands, persistWorkspace,
+  ]);
+
   const applicationController = useApplicationController({
     commands: workspaceSession.commands,
     startup: startupDependencies,
@@ -761,6 +758,7 @@ export function App() {
     remoteDocumentRefresh: remoteDocumentRefreshDependencies,
     remoteWorkspaceSync: remoteWorkspaceSyncDependencies,
     treeOperations: treeOperationsDependencies,
+    binaryDocumentOperations: binaryDocumentOperationsDependencies,
     onStartupPreferencesLoaded: handleStartupPreferencesLoaded,
     onStartupLoaded: handleStartupLoaded,
     onStartupError: handleStartupError,
@@ -879,7 +877,7 @@ export function App() {
     setBinarySaveRequests(current => ({ ...current, [documentId]: (current[documentId] ?? 0) + 1 }));
   }, [binaryDocumentRecords, binaryUiState, saveActiveDocumentToGitHub, workingTreeCommitting]);
 
-  const { renameTreeNode, moveTreeNode, deleteTreeNode } = applicationController;
+  const { renameTreeNode, moveTreeNode, deleteTreeNode, createOfficeDocument, importBinaryDocument, saveBinaryDocument, deleteActiveBinaryDocument } = applicationController;
 
   const openBinaryDocument = useCallback(async (id: string) => {
     remoteOpen.invalidate();
@@ -1053,66 +1051,6 @@ export function App() {
     });
     return true;
   }, [activeNote, activeTab, fileNodes, openFileNode, openNote, openBinaryDocument, workspace, remoteOpen.openRemoteFile, refreshFileNodes, requestWorkspaceConfirmation]);
-
-  const importBinaryDocument = useCallback(async (file: File) => {
-    try {
-      const name = validateWorkspaceName(file.name);
-      if (!canImportDocument(name, file.type)) {
-        throw new Error('Підтримуються формати DOCX, XLSX, PPTX, MD, HTML, SVG, PDF та поширені формати зображень.');
-      }
-      const now = Date.now();
-      const targetFolder = selectedFolderPath || (activeRepositoryId === LOCAL_REPOSITORY_ID ? 'Documents' : '');
-      const path = targetFolder ? `${targetFolder}/${name}` : name;
-      const document: BinaryDocumentRecord = {
-        id: crypto.randomUUID(), repositoryId: activeRepositoryId, title: name, path,
-        content: file, mediaType: file.type || 'application/octet-stream', size: file.size,
-        syncState: 'local', createdAt: now, updatedAt: now,
-      };
-      await workspaceFileSystem.createBinaryDocument(document, path);
-      const stored = await binaryDocumentSource.read(document.id);
-      await refreshFileNodes();
-      setBinaryDocumentRecords(current => ({ ...current, [document.id]: stored }));
-      workspaceSession.commands.openTab(tabForBinary(stored, activeRepository?.selectedBranch ?? activeRepository?.defaultBranch ?? 'main'));
-      persistWorkspace();
-      setBinaryUiState(current => ({ ...current, [document.id]: { dirty: false, saveState: 'saved', printRequest: 0, downloadRequest: 0 } }));
-      setStorageError(null);
-    } catch (error) {
-      setStorageError(error instanceof Error ? error.message : 'Не вдалося імпортувати документ.');
-    }
-  }, [activeRepository, activeRepositoryId, persistWorkspace, refreshFileNodes, selectedFolderPath]);
-
-  const saveBinaryDocument = useCallback(async (documentId: string, content: Blob) => {
-    setBinaryUiState(current => ({ ...current, [documentId]: { ...(current[documentId] ?? { dirty: false, saveState: 'saved', printRequest: 0, downloadRequest: 0 }), saveState: 'saving' } }));
-    try {
-      await binaryDocumentSource.write(documentId, content);
-      const refreshed = await binaryDocumentSource.read(documentId);
-      setBinaryDocumentRecords(current => ({ ...current, [documentId]: refreshed }));
-      setBinaryUiState(current => ({ ...current, [documentId]: { ...(current[documentId] ?? { dirty: false, saveState: 'saved', printRequest: 0, downloadRequest: 0 }), dirty: false, saveState: 'saved' } }));
-      setStorageError(null);
-    } catch (error) {
-      setBinaryUiState(current => ({ ...current, [documentId]: { ...(current[documentId] ?? { dirty: true, saveState: 'saved', printRequest: 0, downloadRequest: 0 }), saveState: 'error' } }));
-      setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти документ.');
-      throw error;
-    }
-  }, []);
-
-  const deleteActiveBinaryDocument = useCallback(async () => {
-    if (!activeBinaryDocument) return;
-    const confirmed = await requestWorkspaceConfirmation({ title: 'Видалити документ?', message: `«${activeBinaryDocument.title}» буде видалено з локального сховища.`, confirmLabel: 'Видалити', danger: true });
-    if (!confirmed) return;
-    try {
-      if (activeBinaryDocument.path) await workspaceFileSystem.remove(activeBinaryDocument.repositoryId, activeBinaryDocument.path);
-      else await binaryDocumentSource.remove(activeBinaryDocument.id);
-      workspaceSession.commands.closeTab(`binary:${activeBinaryDocument.id}`);
-      setBinaryDocumentRecords(current => { const next = { ...current }; delete next[activeBinaryDocument.id]; return next; });
-      setBinaryUiState(current => { const next = { ...current }; delete next[activeBinaryDocument.id]; return next; });
-      persistWorkspace();
-      await refreshFileNodes();
-      setStorageError(null);
-    } catch (error) {
-      setStorageError(error instanceof Error ? error.message : 'Не вдалося видалити документ.');
-    }
-  }, [activeBinaryDocument, persistWorkspace, refreshFileNodes, requestWorkspaceConfirmation, workspace, workspaceSession.commands]);
 
   const closeTab = useCallback(async (tabId: string) => {
     const snapshot = workspace;
