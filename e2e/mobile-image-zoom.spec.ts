@@ -1,4 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { authenticateTestUser } from './authenticated-workspace';
+test.beforeEach(async ({ page }) => {
+  await authenticateTestUser(page);
+});
+
 
 async function createNoteFromMenu(page: import('@playwright/test').Page) {
   const tabs = page.locator('.document-tabs [role="tab"]');
