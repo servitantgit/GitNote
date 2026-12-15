@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   GitHubClient,
   GitHubConflictError,
@@ -9,9 +9,33 @@ import {
   utf8ToBase64,
 } from './github-client';
 
+function createTestLockManager() {
+  const tails = new Map<string, Promise<void>>();
+  return {
+    request: async <T>(name: string, _options: unknown, callback: () => Promise<T>): Promise<T> => {
+      const previous = tails.get(name) ?? Promise.resolve();
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      const tail = previous.then(() => gate);
+      tails.set(name, tail);
+      await previous;
+      try {
+        return await callback();
+      } finally {
+        release();
+        if (tails.get(name) === tail) tails.delete(name);
+      }
+    },
+  };
+}
+
 function response(payload: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 }
+
+beforeEach(() => {
+  vi.stubGlobal('navigator', { locks: createTestLockManager() });
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -393,6 +417,48 @@ describe('GitHubClient', () => {
     if (results[1].status === 'rejected') expect(results[1].reason).toBeInstanceOf(GitHubConflictError);
     expect(calls.filter(call => call.method === 'PATCH' && call.path.endsWith('/git/refs/heads/main'))).toHaveLength(1);
     expect(calls.filter(call => call.method === 'POST' && call.path.endsWith('/git/commits'))).toHaveLength(1);
+  });
+
+  it('uses separate repository-branch locks and one origin-wide mutation pacing lock', async () => {
+    vi.useFakeTimers();
+    const lockNames: string[] = [];
+    const lockManager = createTestLockManager();
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: async <T>(name: string, options: unknown, callback: () => Promise<T>) => {
+          lockNames.push(name);
+          return lockManager.request(name, options, callback);
+        },
+      },
+    });
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = new URL(String(input));
+      const method = init.method ?? 'GET';
+      if (url.pathname.endsWith('/git/ref/heads/main')) return response({ object: { sha: 'head-main' } });
+      if (url.pathname.endsWith('/git/ref/heads/feature')) return response({ object: { sha: 'head-feature' } });
+      if (url.pathname.endsWith('/git/commits/head-main')) return response({ tree: { sha: 'base-main' } });
+      if (url.pathname.endsWith('/git/commits/head-feature')) return response({ tree: { sha: 'base-feature' } });
+      if (url.pathname.endsWith('/git/blobs') && method === 'POST') return response({ sha: 'blob' });
+      if (url.pathname.endsWith('/git/trees') && method === 'POST') return response({ sha: 'tree' });
+      if (url.pathname.endsWith('/git/commits') && method === 'POST') return response({ sha: 'commit' });
+      if (url.pathname.endsWith('/git/refs/heads/main') && method === 'PATCH') return response({});
+      if (url.pathname.endsWith('/git/refs/heads/feature') && method === 'PATCH') return response({});
+      throw new Error(`Unexpected GitHub request: ${method} ${url.pathname}`);
+    });
+    const client = new GitHubClient('token', 'owner', 'notes', fetcher);
+    const mainCommit = client.commitChanges('main', 'Main update', [
+      { path: 'main.md', action: 'write', contentBase64: 'TQ==' },
+    ], 'head-main');
+    const featureCommit = client.commitChanges('feature', 'Feature update', [
+      { path: 'feature.md', action: 'write', contentBase64: 'Rg==' },
+    ], 'head-feature');
+
+    await vi.runAllTimersAsync();
+    await Promise.all([mainCommit, featureCommit]);
+
+    expect(lockNames).toContain('gitnotes:github-commit:/repos/owner/notes:main');
+    expect(lockNames).toContain('gitnotes:github-commit:/repos/owner/notes:feature');
+    expect(lockNames.filter(name => name === 'gitnotes:github-rate-limit-pacing')).toHaveLength(8);
   });
 
   it('converts a non-fast-forward branch update into a conflict instead of overwriting remote changes', async () => {

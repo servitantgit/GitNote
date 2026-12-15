@@ -4,6 +4,14 @@ import { GitNotesDatabase, DATABASE_NAME } from './database';
 describe('single active workspace database', () => {
   it('uses one shared workspace database namespace', () => {
     expect(DATABASE_NAME).toBe('gitnote-local');
+    const database = new GitNotesDatabase(DATABASE_NAME);
+    expect(database.tables.map(table => table.name)).toContain('mutationLocks');
+    expect(() => database.assertSessionOpen()).not.toThrow();
+    database.lockWrites();
+    expect(() => database.assertSessionOpen()).toThrow('GitNotes session is closing.');
+    database.unlockWrites();
+    expect(() => database.assertSessionOpen()).not.toThrow();
+    database.close();
   });
 });
 

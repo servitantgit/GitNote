@@ -78,8 +78,8 @@ export class GitHubRateLimitError extends GitHubApiError {
   }
 }
 
-const fallbackMutationQueues = new Map<string, Promise<unknown>>();
-const GITHUB_MUTATION_LOCK = 'gitnotes:github-mutation';
+const GITHUB_MUTATION_LOCK = 'gitnotes:github-commit';
+const GITHUB_RATE_LIMIT_LOCK = 'gitnotes:github-rate-limit-pacing';
 const MUTATION_LAST_AT_KEY = 'gitnotes:github-mutation-last-at';
 const RATE_LIMIT_UNTIL_KEY = 'gitnotes:github-rate-limit-until';
 const MIN_MUTATION_INTERVAL_MS = 1000;
@@ -97,7 +97,7 @@ function writeSharedTimestamp(key: string, value: number): void {
   try {
     globalThis.localStorage?.setItem(key, String(value));
   } catch {
-    // The in-memory queue and Web Lock still serialize this tab's mutations.
+    // The Web Lock or IndexedDB lease still serializes cross-tab mutations.
   }
 }
 
@@ -115,21 +115,6 @@ function recordRateLimitCooldown(retryAfterMs: number): void {
 
 function activeRateLimitCooldown(): number {
   return Math.max(0, readSharedTimestamp(RATE_LIMIT_UNTIL_KEY) - Date.now());
-}
-
-async function withRepositoryMutationLock<T>(name: string, operation: () => Promise<T>): Promise<T> {
-  if (typeof navigator !== 'undefined' && navigator.locks?.request) {
-    return navigator.locks.request(name, { mode: 'exclusive' }, operation);
-  }
-
-  const previous = fallbackMutationQueues.get(name) ?? Promise.resolve();
-  const current = previous.catch(() => undefined).then(operation);
-  fallbackMutationQueues.set(name, current);
-  try {
-    return await current;
-  } finally {
-    if (fallbackMutationQueues.get(name) === current) fallbackMutationQueues.delete(name);
-  }
 }
 
 function rateLimitDelay(response: Response, message: string): number | null {
@@ -183,44 +168,49 @@ export class GitHubClient {
   }
 
   private async request(path: string, init: RequestInit = {}): Promise<Response> {
-    const cooldownMs = activeRateLimitCooldown();
-    if (cooldownMs > 0) {
-      throw new GitHubRateLimitError('GitHub rate limit is still active.', 429, path, cooldownMs);
-    }
     const method = (init.method ?? 'GET').toUpperCase();
-    if (method === 'POST' || method === 'PATCH' || method === 'PUT' || method === 'DELETE') {
-      await waitForMutationSlot();
-    }
+    const isMutation = method === 'POST' || method === 'PATCH' || method === 'PUT' || method === 'DELETE';
+    const executeRequest = async (): Promise<Response> => {
+      const cooldownMs = activeRateLimitCooldown();
+      if (cooldownMs > 0) {
+        throw new GitHubRateLimitError('GitHub rate limit is still active.', 429, path, cooldownMs);
+      }
+      if (isMutation) await waitForMutationSlot();
 
-    const response = await this.fetcher(`${API_BASE}${path}`, {
-      ...init,
-      // GitHub may cache authenticated GET responses briefly. Branch refs and
-      // commit history must always reflect the latest successful commit.
-      cache: 'no-store',
-      headers: {
-        Accept: 'application/vnd.github+json',
-        ...(typeof init.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
-        Authorization: `Bearer ${this.token}`,
-        'X-GitHub-Api-Version': API_VERSION,
-        ...(init.headers ?? {}),
-      },
-    });
-    if (!response.ok) {
-      let message = `GitHub API request failed (HTTP ${response.status}).`;
-      try {
-        const payload = await response.json() as { message?: string };
-        if (typeof payload.message === 'string' && payload.message) message = payload.message;
-      } catch {
-        // Keep the status-based message for non-JSON responses.
+      const response = await this.fetcher(`${API_BASE}${path}`, {
+        ...init,
+        // GitHub may cache authenticated GET responses briefly. Branch refs and
+        // commit history must always reflect the latest successful commit.
+        cache: 'no-store',
+        headers: {
+          Accept: 'application/vnd.github+json',
+          ...(typeof init.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
+          Authorization: `Bearer ${this.token}`,
+          'X-GitHub-Api-Version': API_VERSION,
+          ...(init.headers ?? {}),
+        },
+      });
+      if (!response.ok) {
+        let message = `GitHub API request failed (HTTP ${response.status}).`;
+        try {
+          const payload = await response.json() as { message?: string };
+          if (typeof payload.message === 'string' && payload.message) message = payload.message;
+        } catch {
+          // Keep the status-based message for non-JSON responses.
+        }
+        const retryAfterMs = rateLimitDelay(response, message);
+        if (retryAfterMs !== null) {
+          recordRateLimitCooldown(retryAfterMs);
+          throw new GitHubRateLimitError(message, response.status, path, retryAfterMs);
+        }
+        throw new GitHubApiError(message, response.status, path);
       }
-      const retryAfterMs = rateLimitDelay(response, message);
-      if (retryAfterMs !== null) {
-        recordRateLimitCooldown(retryAfterMs);
-        throw new GitHubRateLimitError(message, response.status, path, retryAfterMs);
-      }
-      throw new GitHubApiError(message, response.status, path);
-    }
-    return response;
+      return response;
+    };
+
+    return isMutation
+      ? withCrossTabLock(GITHUB_RATE_LIMIT_LOCK, executeRequest)
+      : executeRequest();
   }
 
   async getAuthenticatedUser(): Promise<GitHubUser> {
@@ -445,7 +435,8 @@ export class GitHubClient {
     expectedHead?: string,
   ): Promise<GitHubCommitResult> {
     validateCommitBatch(branch, message, changes);
-    return withRepositoryMutationLock(GITHUB_MUTATION_LOCK, () => this.commitChangesUnlocked(branch, message, changes, expectedHead));
+    const lockName = `${GITHUB_MUTATION_LOCK}:${this.repositoryPath().toLowerCase()}:${encodeURIComponent(branch)}`;
+    return withCrossTabLock(lockName, () => this.commitChangesUnlocked(branch, message, changes, expectedHead));
   }
 
   private async commitChangesUnlocked(

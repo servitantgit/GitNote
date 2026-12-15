@@ -230,3 +230,15 @@ Status: `pending`
 - Confirmed the mutation lock name is global rather than repository/branch scoped. This over-serializes independent branch commits when Web Locks are available.
 - Added the full findings, priorities, acceptance criteria and ordered remediation stages to `docs/INDEPENDENT-TECHNICAL-AUDIT-2026-12-15.md`.
 - No application source or runtime behavior was changed as part of this audit.
+
+
+## Cross-tab mutation coordination follow-up
+
+The former fallback was not a mutex: its promise Map was scoped to one JavaScript realm, while the localStorage timestamp was a non-atomic throttle. The replacement uses `withCrossTabLock`:
+- Web Locks remains the preferred cross-tab exclusive lock.
+- Without Web Locks, a read/write IndexedDB transaction atomically acquires a lease in `mutationLocks`; the owner renews it while active and releases it only if the stored owner still matches.
+- Lease expiry recovers from a tab/process crash. If the IndexedDB lock store cannot be used, mutation fails closed rather than proceeding without coordination.
+- Commit-pipeline locks are scoped to normalized repository + branch. A separate origin-wide lock serializes each mutative HTTP request around the one-second pacing timestamp and rate-limit cooldown update.
+- Logout clears the lock table together with workspace data and its write lock prevents a closing session from acquiring or renewing a mutation lease.
+
+Regression coverage includes concurrent fallback callers, expired-lease recovery, the native Web Locks path, and a Chromium two-tab test with `navigator.locks` deliberately disabled.

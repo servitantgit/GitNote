@@ -26,6 +26,8 @@ interface StoredPreferences { id: string; value: AppPreferences; updatedAt: numb
 
 export interface StoredRemoteRepositoryManifest extends RemoteRepositoryManifest { id: string; }
 
+export interface GitHubMutationLockRecord { id: string; owner: string; expiresAt: number; }
+
 export interface LocalSearchDocument {
   id: string;
   documentType: 'note' | 'binary';
@@ -54,6 +56,7 @@ export class GitNotesDatabase extends Dexie {
   noteAttachments!: EntityTable<DocumentAttachmentRecord, 'id'>;
   remoteFiles!: EntityTable<RemoteFileBaseline, 'id'>;
   remoteManifests!: EntityTable<StoredRemoteRepositoryManifest, 'id'>;
+  mutationLocks!: EntityTable<GitHubMutationLockRecord, 'id'>;
 
   constructor(databaseName: string) {
     super(databaseName);
@@ -194,6 +197,13 @@ export class GitNotesDatabase extends Dexie {
       settings: 'id', noteAttachments: 'id, noteId, createdAt', remoteFiles: 'id, repositoryId, path, documentId',
       remoteManifests: 'id, repositoryId, branch, headSha, capturedAt',
     });
+    this.version(13).stores({
+      drafts: 'id, repositoryId, path, updatedAt', notes: 'id, repositoryId, title, createdAt, updatedAt, path, syncState',
+      workspaces: 'id, updatedAt', fileNodes: 'id, repositoryId, [repositoryId+path], [repositoryId+parentPath], [repositoryId+kind], documentId',
+      binaryDocuments: 'id, repositoryId, title, createdAt, updatedAt, path, syncState', searchDocuments: 'id, documentType, sourceUpdatedAt, *grams',
+      settings: 'id', noteAttachments: 'id, noteId, createdAt', remoteFiles: 'id, repositoryId, path, documentId',
+      remoteManifests: 'id, repositoryId, branch, headSha, capturedAt', mutationLocks: 'id, expiresAt',
+    });
 
     // A logout lock blocks every Dexie mutation, including writes that resume
     // after an awaited network/compression operation. The cleanup transaction
@@ -211,6 +221,10 @@ export class GitNotesDatabase extends Dexie {
 
   unlockWrites(): void {
     this.writesLocked = false;
+  }
+
+  assertSessionOpen(): void {
+    if (this.writesLocked) throw new Error('GitNotes session is closing. This operation was rejected.');
   }
 
   async clearWorkspaceData(): Promise<void> {
