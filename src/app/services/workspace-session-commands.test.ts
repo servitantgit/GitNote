@@ -8,12 +8,25 @@ const initial: WorkspaceSnapshot = { repositories: [repository], tabs: [], activ
 
 function setup(snapshot: WorkspaceSnapshot | null = initial) {
   let current = snapshot;
-  const publish = vi.fn((next: WorkspaceSnapshot) => { current = next; });
+  const publish = vi.fn((next: WorkspaceSnapshot | null) => { current = next; });
   const commands = new WorkspaceSessionCommands(() => current, publish);
   return { commands, publish, read: () => current };
 }
 
 describe('WorkspaceSessionCommands', () => {
+  it('replaces, normalizes and clears the workspace snapshot', () => {
+    const invalid = { ...initial, tabs: [{ ...tab, repositoryId: 'missing' }], activeTabId: tab.id };
+    const { commands, publish, read } = setup();
+
+    commands.replaceWorkspace(invalid);
+    expect(read()?.tabs).toEqual([]);
+    expect(read()?.activeTabId).toBeNull();
+
+    commands.replaceWorkspace(null);
+    expect(read()).toBeNull();
+    expect(publish).toHaveBeenNthCalledWith(2, null);
+  });
+
   it('applies each command to the latest snapshot and publishes immutable snapshots', () => {
     const { commands, publish, read } = setup();
 
