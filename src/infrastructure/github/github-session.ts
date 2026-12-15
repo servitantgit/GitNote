@@ -1,5 +1,6 @@
 export const GITHUB_TOKEN_STORAGE_KEY = 'gitnotes.github.access-token';
 export const GITHUB_REPOSITORY_PICKER_PENDING_KEY = 'gitnotes.github.repository-picker-pending';
+export const GITHUB_ACCOUNT_ID_STORAGE_KEY = 'gitnotes.github.account-id';
 
 const LOGOUT_CHANNEL_NAME = 'gitnotes-session-lifecycle';
 const LOGOUT_STORAGE_SIGNAL_KEY = 'gitnotes:session-logout';
@@ -34,6 +35,7 @@ export function clearGitHubAccessToken(): void {
   try {
     window.sessionStorage.removeItem(GITHUB_TOKEN_STORAGE_KEY);
     window.sessionStorage.removeItem(GITHUB_REPOSITORY_PICKER_PENDING_KEY);
+    window.sessionStorage.removeItem(GITHUB_ACCOUNT_ID_STORAGE_KEY);
   } catch {
     // The browser may deny storage access; logout still clears the persisted workspace.
   }
