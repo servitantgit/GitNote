@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppShell } from './AppShell';
 import type { EditorState } from '@codemirror/state';
 import type { DocumentScrollPosition } from '../modules/editor/navigation/scroll-position';
 import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, PanelLeftOpen, Trash2, X, LockKeyhole, LockKeyholeOpen, FilePlus2, Plus, Copy, RotateCcw, Save, Files, History, LogOut, UserRound } from 'lucide-react';
@@ -1157,246 +1158,264 @@ export function App() {
     : null;
   const activeBinaryHandler = activeBinaryOpenTarget?.handler;
 
-  return (
-    <main className={"app-shell" + (preferences.density === "compact" ? " density-compact" : "")}>
-      <header className="topbar">
-        <button className="icon-button mobile-toggle" aria-label="Перемкнути навігацію" title={sidebarOpen ? 'Згорнути бічну панель' : 'Розгорнути бічну панель'} onClick={toggleSidebar}>{sidebarOpen ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}</button>
-        <div className="brand-mark">G</div><strong className="brand-name">GitNotes</strong>
-        <button
-          type="button"
-          className="repo-indicator repo-picker-trigger"
-          data-testid="active-repository-label"
-          aria-label="Активний репозиторій"
-          title="Обрати репозиторій"
-          onClick={() => setGithubConnectionOpen(true)}
-          disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteOpen.loadingPaths.size > 0 || githubConnectionOpen}
-        >
-          <GitBranch size={15} />
-          <span>{activeRepository.name}</span>
-          {isRemoteRepository && activeRepository.isPrivate === true && <span className="repository-visibility-private" role="img" aria-label="Приватний репозиторій" title="Приватний репозиторій. Нотатки доступні лише користувачам із доступом."><LockKeyhole size={15} /></span>}
-          {isRemoteRepository && activeRepository.isPrivate === false && <span className="repository-visibility-public" role="img" aria-label="Публічний репозиторій" title="Репозиторій відкритий. Нотатки з цього репозиторію видні всім."><LockKeyholeOpen size={15} /></span>}
-        </button>
-        <div className="top-actions">
-          <button className="icon-button" aria-label="Пошук у робочому просторі" title="Пошук по всіх локальних нотатках і документах" onClick={() => setSearchOpen(true)} disabled={saveState === 'loading'}><Search size={18} /></button>
-          <div className="account-menu" ref={accountMenuRef}>
-            <button type="button" className="account-menu-trigger" aria-label="Обліковий запис" title="Обліковий запис" aria-haspopup="menu" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen(open => !open)}>
-              {githubUser?.avatar_url ? <img src={githubUser.avatar_url} alt="" /> : <UserRound size={19} />}
-            </button>
-            {accountMenuOpen && <div className="account-menu-popover" role="menu" aria-label="Меню облікового запису">
-              <div className="account-menu-identity">
-                {githubUser?.avatar_url ? <img src={githubUser.avatar_url} alt="" /> : <UserRound size={20} />}
-                <div><strong>{githubUser?.login ?? (readGitHubAccessToken() ? 'GitHub' : 'Локальний режим')}</strong><span>{readGitHubAccessToken() ? 'GitHub account' : 'Без підключеного акаунта'}</span></div>
-              </div>
-              <div className="account-menu-divider" />
-              <button type="button" role="menuitem" onClick={() => { setHelpOpen(true); }}><CircleHelp size={16} />Довідка</button>
-              <button type="button" role="menuitem" onClick={() => { setSettingsOpen(true); }}><Settings size={16} />Налаштування</button>
-              {readGitHubAccessToken() && <>
-                <div className="account-menu-divider" />
-                <button type="button" role="menuitem" className="account-menu-logout" aria-label={logoutInProgress ? 'Вихід…' : 'Вийти з акаунта'} disabled={logoutInProgress || saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteOpen.loadingPaths.size > 0 || githubConnectionOpen || Object.values(binaryUiState).some(state => state.saveState === 'saving')} onClick={() => { setAccountMenuOpen(false); void logout(); }}><LogOut size={16} />Вийти з акаунта</button>
-              </>}
-            </div>}
-          </div>
-        </div>
-      </header>
-      {storageError && <div className="storage-error" role="alert"><pre>{storageError}</pre><button type="button" className="storage-error-copy" aria-label="Копіювати діагностику" onClick={() => { if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(storageError); }}><Copy size={14} />Копіювати</button></div>}
-      <div className="workspace">
-        {sidebarOpen && <button type="button" className="sidebar-backdrop" aria-label="Закрити навігацію" onClick={toggleSidebar} />}
-        {sidebarOpen && <aside className="sidebar" style={{ width: sidebarWidth }}>
-          <button type="button" className="sidebar-resize-handle" role="separator" aria-orientation="vertical" aria-label="Змінити ширину бічної панелі" aria-valuemin={220} aria-valuemax={420} aria-valuenow={sidebarWidth} tabIndex={0}
-            onPointerDown={event => {
-              sidebarResizeStartRef.current = { pointerX: event.clientX, width: sidebarWidth };
-              event.currentTarget.setPointerCapture(event.pointerId);
-            }}
-            onPointerMove={event => {
-              const start = sidebarResizeStartRef.current;
-              if (!start || event.buttons !== 1) return;
-              setSidebarWidth(Math.max(220, Math.min(420, start.width + event.clientX - start.pointerX)));
-            }}
-            onPointerUp={() => { sidebarResizeStartRef.current = null; }}
-            onPointerCancel={() => { sidebarResizeStartRef.current = null; }}
-            onKeyDown={event => {
-              if (event.key === 'ArrowLeft') setSidebarWidth(width => Math.max(220, width - 16));
-              if (event.key === 'ArrowRight') setSidebarWidth(width => Math.min(420, width + 16));
-            }}
-          />
-          <nav className={`sidebar-context-tabs${isRemoteRepository ? "" : " single-context"}`} role="tablist" aria-label="Робочі контексти">
-            <button type="button" role="tab" aria-selected={sidebarView === 'files'} className={sidebarView === 'files' ? 'active' : ''} onClick={() => setSidebarView('files')}>
-              <Files size={15} /><span>Файли</span>
-            </button>
-            {isRemoteRepository && <>
-              <button type="button" role="tab" aria-selected={sidebarView === 'git'} className={sidebarView === 'git' ? 'active' : ''} onClick={() => setSidebarView('git')}>
-                <GitBranch size={15} /><span>Git</span>{workingTreeChanges.length > 0 && <span className="sidebar-context-count">{workingTreeChanges.length}</span>}
-              </button>
-              <button type="button" role="tab" aria-selected={sidebarView === 'history'} className={sidebarView === 'history' ? 'active' : ''} onClick={() => setSidebarView('history')}>
-                <History size={15} /><span>Історія</span>
-              </button>
-            </>}
-          </nav>
-          {sidebarView === 'files' && <>
-            <div className="sidebar-heading workspace-tree-heading">
-              <div className="workspace-tree-heading-main">
-                {isRemoteRepository && <WorkspaceBranchPicker owner={activeRepository.owner} repository={activeRepository.name} currentBranch={activeRepository.selectedBranch ?? activeRepository.defaultBranch} onSelectBranch={async branch => {
-                  const token = readGitHubAccessToken();
-                  if (!token) throw new Error('Авторизація GitHub відсутня.');
-                  const repository = await new GitHubClient(token, activeRepository.owner, activeRepository.name).getRepository();
-                  await connectGitHubRepository({ repository, branch }, false);
-                }} disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteOpen.loadingPaths.size > 0} />}
-              </div>
-              <div className="sidebar-tree-actions">
-                <WorkspaceCreateMenu onCreateNote={() => void createNote()} onCreateOffice={kind => void createOfficeDocument(kind)} disabled={saveState === 'loading'} />
-                <button className="icon-button" aria-label="Створити папку" title="Створити вкладену папку" onClick={() => void createFolder()} disabled={saveState === 'loading'}><FolderPlus size={16} /></button>
-                <button className="icon-button" aria-label="Імпортувати документ" title="Імпортувати файл в обрану папку" onClick={() => fileInputRef.current?.click()} disabled={saveState === 'loading'}><Upload size={16} /></button>
-              </div>
-            </div>
-            <input ref={fileInputRef} className="workspace-file-input" type="file" accept={IMPORT_ACCEPT} aria-label="Файл для імпорту"
-              onChange={event => {
-                const file = event.target.files?.[0];
-                event.target.value = '';
-                if (file) void importBinaryDocument(file);
-              }}
-            />
-            <WorkspaceFileTree
-              nodes={fileNodes}
-              selectedPath={selectedFolderPath}
-              activeDocumentId={activeTab ? workspaceTabDocumentId(activeTab) : null}
-              onSelectFolder={setSelectedFolderPath}
-              onOpenFile={openFileNode}
-              onRename={node => void renameTreeNode(node)}
-              onMove={(node, target) => void moveTreeNode(node, target)}
-              onDelete={node => void deleteTreeNode(node)}
-              disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting}
-              loadingPaths={remoteOpen.loadingPaths}
-              changeStatusByPath={fileChangeStatusByPath}
-            />
-          </>}
-          {sidebarView === 'git' && isRemoteRepository && <div className="sidebar-context-panel">
-            <WorkingTreePanel changes={workingTreeChanges} loading={workingTreeLoading} error={workingTreeError} notice={workingTreeNotice} committing={workingTreeCommitting} onCommit={() => void createWorkingTreeCommit()} remoteChanges={remoteInspection?.changes} remoteHeadChanged={remoteInspection?.hasNewCommits} remoteChecked={Boolean(remoteInspection)} remoteChecking={remoteChecking} remoteError={remoteCheckError} onCheckRemote={() => void inspectRemoteRepository()} onRefreshRemote={() => void refreshRemoteRepository()} onResolveRemoteChange={(change, resolution) => void resolveRemoteConflict(change, resolution)} resolvingRemoteChangeId={resolvingRemoteChangeId} />
-          </div>}
-          {sidebarView === 'history' && isRemoteRepository && <CommitHistoryDialog inline owner={activeRepository.owner} repository={activeRepository.name} branch={activeRepository.selectedBranch ?? activeRepository.defaultBranch} token={readGitHubAccessToken() ?? ''} refreshKey={commitHistoryRefreshKey} onClose={() => setSidebarView('files')} />}
-        </aside>}
-        <section className="document-area">
-          <div className="document-tabs" role="tablist" aria-label="Відкриті документи">
-            {workspace?.tabs.map(tab => {
-              const documentId = workspaceTabDocumentId(tab); const isNote = workspaceTabDocumentType(tab) === 'note';
-              const note = isNote ? notes.find(item => item.id === documentId) : null;
-              const binary = !isNote ? binaryDocumentRecords[documentId] : null;
-              const title = note?.title || binary?.title || tab.title || 'Без назви'; const inactive = tab.repositoryId !== activeRepositoryId;
-              const tabRepository = workspace?.repositories.find(repository => repository.id === tab.repositoryId);
-              const tabContextTitle = tabRepository
-                ? `Репозиторій: ${tabRepository.owner}/${tabRepository.name}${inactive ? '. Неактивний репозиторій: синхронізація цієї вкладки недоступна, доки не перемкнетеся на нього.' : '.'}`
-                : (inactive ? 'Репозиторій не активний. Синхронізація цієї вкладки недоступна.' : title);
-              const hasUncommittedChanges = isNote
-                ? Boolean(note && note.repositoryId !== LOCAL_REPOSITORY_ID && note.syncState !== 'clean')
-                : Boolean(binary && binary.repositoryId !== LOCAL_REPOSITORY_ID && (binary.syncState !== 'clean' || binaryUiState[documentId]?.dirty));
-              return <div ref={tab.id === workspace.activeTabId ? activeTabElementRef : undefined} className={`document-tab${tab.id === workspace.activeTabId ? ' active' : ''}${inactive ? ' inactive' : ''}`} key={tab.id}>
-                <button role="tab" aria-selected={tab.id === workspace.activeTabId} onClick={() => {
-                  workspaceSession.commands.selectTab(tab.id);
-                  persistWorkspace();
-                  if (isNote) { const selected = notes.find(item => item.id === documentId); if (selected) openNote(selected); }
-                  else void openBinaryDocument(documentId);
-                }} title={tabContextTitle}>{inactive && <LockKeyhole size={12} />}<span>{title}</span>{hasUncommittedChanges && <span className="tab-dirty-indicator" aria-label="Є незбережені зміни" title="Є незбережені зміни">•</span>}</button>
-                <button className="tab-close" aria-label="Закрити вкладку" title={`Закрити ${title}`} onClick={() => closeTab(tab.id)}><X size={13} /></button>
-              </div>;
-            })}
-          </div>
-          {activeBinaryDocument && activeBinaryUi && <div className="document-header binary-document-header" aria-label="Дії з документом"><div className="document-actions">
-            {activeBinaryHandler?.capabilities.edit && <button type="button" className="document-save-button" aria-label="Save" title={activeBinaryDocument.repositoryId === LOCAL_REPOSITORY_ID ? 'Зберегти документ локально' : 'Зберегти цей файл на GitHub'} disabled={(activeBinaryDocument.repositoryId !== LOCAL_REPOSITORY_ID && !activeBinaryUi.dirty && activeBinaryDocument.syncState === 'clean') || activeBinaryUi.saveState === 'saving' || workingTreeCommitting || (activeBinaryDocument.repositoryId !== LOCAL_REPOSITORY_ID && activeTab?.repositoryId !== activeRepositoryId)} onClick={() => requestBinarySave(activeBinaryDocument.id, activeBinaryDocument.repositoryId !== LOCAL_REPOSITORY_ID)}><Save size={15} />Save</button>}
-            {activeBinaryDocument.repositoryId !== LOCAL_REPOSITORY_ID && <button type="button" className="document-save-button document-discard-button" aria-label="Discard локальні зміни" title="Відкинути локальні зміни й завантажити версію з GitHub" disabled={(activeBinaryDocument.syncState === 'clean' && !activeBinaryUi.dirty) || !activeBinaryDocument.baseSha || activeBinaryUi.saveState === 'saving' || workingTreeCommitting || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void discardActiveDocument(activeBinaryDocument.id, 'binary')}><RotateCcw size={15} />Discard</button>}
-            <DocumentActions
-              onDownload={activeBinaryHandler?.capabilities.export ? () => {
-                if (activeBinaryHandler.viewer === 'office' || activeBinaryHandler.viewer === 'html') {
-                  setBinaryUiState(current => {
-                    const state = current[activeBinaryDocument.id] ?? activeBinaryUi;
-                    return { ...current, [activeBinaryDocument.id]: { ...state, downloadRequest: state.downloadRequest + 1 } };
-                  });
-                } else {
-                  downloadDocument(activeBinaryDocument.content, activeBinaryDocument.title);
-                }
-              } : undefined}
-              onPrint={activeBinaryHandler?.capabilities.print ? () => setBinaryUiState(current => {
-                const state = current[activeBinaryDocument.id] ?? activeBinaryUi;
-                return { ...current, [activeBinaryDocument.id]: { ...state, printRequest: state.printRequest + 1 } };
-              }) : undefined}
-            />
-            <button className="icon-button delete-note-button" aria-label="Видалити документ" title="Видалити документ" onClick={() => void deleteActiveBinaryDocument()}><Trash2 size={16} /></button>
-          </div></div>}
-          {activeNote && <div className="document-header"><div className="document-title-wrap"><div className="breadcrumb" aria-label="Шлях до нотатки">{(activeNote.path?.split('/').filter(Boolean).slice(0, -1) ?? []).map((segment, index) => <span className="breadcrumb-folder" key={index}><span className="breadcrumb-separator">/</span><span className="breadcrumb-folder-name" title={segment}>{segment}</span></span>)}<span className="breadcrumb-separator">/</span><input className="document-title-input" aria-label="Назва нотатки" value={activeNote.title} onChange={event => updateActiveNote({ title: event.target.value })} placeholder="Без назви" /></div></div><div className="document-actions">
-            {activeNote.repositoryId === LOCAL_REPOSITORY_ID
-              ? <button type="button" className="document-save-button" aria-label="Save" title="Зберегти нотатку локально" disabled={workingTreeCommitting || saveState === 'saving'} onClick={() => void flushPendingNoteSaves()}><Save size={15} />Save</button>
-              : <><button type="button" className="document-save-button" aria-label="Save" title="Зберегти цей файл на GitHub" disabled={activeNote.syncState === 'clean' || workingTreeCommitting || saveState === 'saving' || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void saveActiveDocumentToGitHub(activeNote.id, 'note')}><Save size={15} />Save</button>
-                <button type="button" className="document-save-button document-discard-button" aria-label="Discard локальні зміни" title="Відкинути локальні зміни й завантажити версію з GitHub" disabled={(activeNote.syncState === 'clean' && !dirtyNoteIds.current.has(activeNote.id) && !dirtyTitleNoteIds.current.has(activeNote.id)) || !activeNote.baseSha || workingTreeCommitting || saveState === 'saving' || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void discardActiveDocument(activeNote.id, 'note')}><RotateCcw size={15} />Discard</button></>}
-            <DocumentActions onDownload={() => downloadDocument(new Blob([activeNote.content], { type: 'text/markdown;charset=utf-8' }), `${activeNote.title || 'Без назви'}.md`)} onPrint={() => { void printMarkdownDocument(activeNote.content, activeNote.title || 'Без назви').catch(error => setStorageError(error instanceof Error ? error.message : 'Не вдалося надрукувати нотатку.')); }} />
-<button className="icon-button delete-note-button" aria-label="Видалити нотатку" title="Видалити нотатку" onClick={() => void deleteActiveNote()}><Trash2 size={16} /></button><button className="attachment-button" type="button" aria-label="Вкладені файли" title="Керувати вкладеними файлами нотатки" onClick={() => setAttachmentsNoteId(activeNote.id)}><Paperclip size={16} />Вкладені файли</button>
-          </div></div>}
-          <div className="workspace-document-stack">
-            {workspace?.tabs.filter(tab => workspaceTabDocumentType(tab) === 'binary').map(tab => {
-              const documentId = workspaceTabDocumentId(tab); const document = binaryDocumentRecords[documentId]; if (!document) return null;
-              const target = resolveDocumentOpenTarget(document.title, document.mediaType);
-              const { viewer, capabilities } = target.handler;
-              const ui = binaryUiState[documentId] ?? { dirty: false, saveState: 'saved' as SaveState, printRequest: 0, downloadRequest: 0 };
-              const active = tab.id === workspace.activeTabId; const save = async (content: Blob) => {
-                try {
-                  await saveBinaryDocument(documentId, content);
-                } catch (error) {
-                  pendingBinaryGitHubSaveRef.current.delete(documentId);
-                  throw error;
-                }
-                if (pendingBinaryGitHubSaveRef.current.delete(documentId)) await saveActiveDocumentToGitHub(documentId, 'binary');
-              };
-              const dirty = (value: boolean) => setBinaryUiState(current => ({ ...current, [documentId]: { ...(current[documentId] ?? ui), dirty: value } }));
-              const error = (value: Error) => setStorageError(value.message);
-              return <div key={`${tab.id}:${document.updatedAt}`} className="workspace-document-panel" style={{ display: active ? 'flex' : 'none' }} aria-hidden={!active}>
-                {viewer === 'image' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження переглядача зображень…</div>}><ImageDocumentViewer document={document} /></Suspense>
-                  : viewer === 'pdf' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження переглядача PDF…</div>}><PdfDocumentViewer document={document} printRequest={ui.printRequest} /></Suspense>
-                    : viewer === 'html' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження редактора HTML…</div>}><HtmlDocumentViewer document={document} editable={capabilities.edit} theme={preferences.theme === 'system' ? 'auto' : preferences.theme === 'black' ? 'dark' : preferences.theme} onSave={save} onDirtyChange={dirty} onError={error} printRequest={ui.printRequest} downloadRequest={ui.downloadRequest} saveRequest={binarySaveRequests[documentId] ?? 0} onSaveRequestHandled={() => setBinarySaveRequests(current => ({ ...current, [documentId]: 0 }))} /></Suspense>
-                      : viewer === 'office' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження редактора документа…</div>}><OfficeDocumentViewer document={document} editable={capabilities.edit} onSave={save} onDirtyChange={dirty} onError={error} printRequest={ui.printRequest} downloadRequest={ui.downloadRequest} saveRequest={binarySaveRequests[documentId] ?? 0} onSaveRequestHandled={() => setBinarySaveRequests(current => ({ ...current, [documentId]: 0 }))} /></Suspense>
-                        : <div className="unsupported-document-viewer" role="status">
-                          <strong>{document.title}</strong>
-                          <p>Перегляд цього формату поки не підтримується. Оригінальний файл можна завантажити.</p>
-                        </div>}
-              </div>;
-            })}
-            {activeNote && <div className="workspace-document-panel"><EditorWorkspace documentId={activeNote.id} editorStates={editorStatesRef.current} backlinks={activeBacklinks} onOpenBacklink={openBacklink} onOpenWorkspaceLink={openWorkspaceLink} linkSuggestions={workspaceLinkSuggestions} scrollPosition={scrollPositionsRef.current.get(activeNote.id)} onScrollPositionChange={handleScrollPositionChange} mode={mode} onModeChange={setMode}
-                lineWrapping={preferences.lineWrapping} lineNumbersEnabled={preferences.lineNumbers}
-                fontSize={preferences.editorFontSize} outlineOpenByDefault={preferences.outlineOpenByDefault}
-                minimapOpenByDefault={preferences.minimapOpenByDefault}
-                content={activeNote.content} onContentChange={handleEditorContentChange} onAddImage={addImageToNote} resolveAttachment={resolveNoteAttachment} notePath={activeNote.path ?? ''} resolveWorkspaceImage={resolveWorkspaceImage} searchNavigation={searchNavigation?.documentId === activeNote.id ? searchNavigation : undefined} /></div>}
-            {!activeNote && !activeBinaryDocument && <div className="empty-workspace" role="region" aria-labelledby="empty-workspace-title">
-              <div className="empty-workspace-content">
-                <div className="empty-workspace-icon" aria-hidden="true"><FilePlus2 size={22} /></div>
-                <h2 id="empty-workspace-title">Немає відкритого документа</h2>
-                <p>Оберіть файл у списку або створіть нову нотатку.</p>
-                <button type="button" className="empty-workspace-create" onClick={() => void createNote()} disabled={saveState === 'loading'}>
-                  <Plus size={16} />Створити нотатку
-                </button>
-              </div>
-            </div>}
-          </div>
-        </section>
-      </div>
 
+  const shellRegions = {
+    header: (
+      <header className="topbar">
+              <button className="icon-button mobile-toggle" aria-label="Перемкнути навігацію" title={sidebarOpen ? 'Згорнути бічну панель' : 'Розгорнути бічну панель'} onClick={toggleSidebar}>{sidebarOpen ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}</button>
+              <div className="brand-mark">G</div><strong className="brand-name">GitNotes</strong>
+              <button
+                type="button"
+                className="repo-indicator repo-picker-trigger"
+                data-testid="active-repository-label"
+                aria-label="Активний репозиторій"
+                title="Обрати репозиторій"
+                onClick={() => setGithubConnectionOpen(true)}
+                disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteOpen.loadingPaths.size > 0 || githubConnectionOpen}
+              >
+                <GitBranch size={15} />
+                <span>{activeRepository.name}</span>
+                {isRemoteRepository && activeRepository.isPrivate === true && <span className="repository-visibility-private" role="img" aria-label="Приватний репозиторій" title="Приватний репозиторій. Нотатки доступні лише користувачам із доступом."><LockKeyhole size={15} /></span>}
+                {isRemoteRepository && activeRepository.isPrivate === false && <span className="repository-visibility-public" role="img" aria-label="Публічний репозиторій" title="Репозиторій відкритий. Нотатки з цього репозиторію видні всім."><LockKeyholeOpen size={15} /></span>}
+              </button>
+              <div className="top-actions">
+                <button className="icon-button" aria-label="Пошук у робочому просторі" title="Пошук по всіх локальних нотатках і документах" onClick={() => setSearchOpen(true)} disabled={saveState === 'loading'}><Search size={18} /></button>
+                <div className="account-menu" ref={accountMenuRef}>
+                  <button type="button" className="account-menu-trigger" aria-label="Обліковий запис" title="Обліковий запис" aria-haspopup="menu" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen(open => !open)}>
+                    {githubUser?.avatar_url ? <img src={githubUser.avatar_url} alt="" /> : <UserRound size={19} />}
+                  </button>
+                  {accountMenuOpen && <div className="account-menu-popover" role="menu" aria-label="Меню облікового запису">
+                    <div className="account-menu-identity">
+                      {githubUser?.avatar_url ? <img src={githubUser.avatar_url} alt="" /> : <UserRound size={20} />}
+                      <div><strong>{githubUser?.login ?? (readGitHubAccessToken() ? 'GitHub' : 'Локальний режим')}</strong><span>{readGitHubAccessToken() ? 'GitHub account' : 'Без підключеного акаунта'}</span></div>
+                    </div>
+                    <div className="account-menu-divider" />
+                    <button type="button" role="menuitem" onClick={() => { setHelpOpen(true); }}><CircleHelp size={16} />Довідка</button>
+                    <button type="button" role="menuitem" onClick={() => { setSettingsOpen(true); }}><Settings size={16} />Налаштування</button>
+                    {readGitHubAccessToken() && <>
+                      <div className="account-menu-divider" />
+                      <button type="button" role="menuitem" className="account-menu-logout" aria-label={logoutInProgress ? 'Вихід…' : 'Вийти з акаунта'} disabled={logoutInProgress || saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteOpen.loadingPaths.size > 0 || githubConnectionOpen || Object.values(binaryUiState).some(state => state.saveState === 'saving')} onClick={() => { setAccountMenuOpen(false); void logout(); }}><LogOut size={16} />Вийти з акаунта</button>
+                    </>}
+                  </div>}
+                </div>
+              </div>
+            </header>
+    ),
+    notice: (
+      {storageError && <div className="storage-error" role="alert"><pre>{storageError}</pre><button type="button" className="storage-error-copy" aria-label="Копіювати діагностику" onClick={() => { if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(storageError); }}><Copy size={14} />Копіювати</button></div>}
+    ),
+    sidebar: (
+      <>
+      {sidebarOpen && <button type="button" className="sidebar-backdrop" aria-label="Закрити навігацію" onClick={toggleSidebar} />}
+              {sidebarOpen && <aside className="sidebar" style={{ width: sidebarWidth }}>
+                <button type="button" className="sidebar-resize-handle" role="separator" aria-orientation="vertical" aria-label="Змінити ширину бічної панелі" aria-valuemin={220} aria-valuemax={420} aria-valuenow={sidebarWidth} tabIndex={0}
+                  onPointerDown={event => {
+                    sidebarResizeStartRef.current = { pointerX: event.clientX, width: sidebarWidth };
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                  }}
+                  onPointerMove={event => {
+                    const start = sidebarResizeStartRef.current;
+                    if (!start || event.buttons !== 1) return;
+                    setSidebarWidth(Math.max(220, Math.min(420, start.width + event.clientX - start.pointerX)));
+                  }}
+                  onPointerUp={() => { sidebarResizeStartRef.current = null; }}
+                  onPointerCancel={() => { sidebarResizeStartRef.current = null; }}
+                  onKeyDown={event => {
+                    if (event.key === 'ArrowLeft') setSidebarWidth(width => Math.max(220, width - 16));
+                    if (event.key === 'ArrowRight') setSidebarWidth(width => Math.min(420, width + 16));
+                  }}
+                />
+                <nav className={`sidebar-context-tabs${isRemoteRepository ? "" : " single-context"}`} role="tablist" aria-label="Робочі контексти">
+                  <button type="button" role="tab" aria-selected={sidebarView === 'files'} className={sidebarView === 'files' ? 'active' : ''} onClick={() => setSidebarView('files')}>
+                    <Files size={15} /><span>Файли</span>
+                  </button>
+                  {isRemoteRepository && <>
+                    <button type="button" role="tab" aria-selected={sidebarView === 'git'} className={sidebarView === 'git' ? 'active' : ''} onClick={() => setSidebarView('git')}>
+                      <GitBranch size={15} /><span>Git</span>{workingTreeChanges.length > 0 && <span className="sidebar-context-count">{workingTreeChanges.length}</span>}
+                    </button>
+                    <button type="button" role="tab" aria-selected={sidebarView === 'history'} className={sidebarView === 'history' ? 'active' : ''} onClick={() => setSidebarView('history')}>
+                      <History size={15} /><span>Історія</span>
+                    </button>
+                  </>}
+                </nav>
+                {sidebarView === 'files' && <>
+                  <div className="sidebar-heading workspace-tree-heading">
+                    <div className="workspace-tree-heading-main">
+                      {isRemoteRepository && <WorkspaceBranchPicker owner={activeRepository.owner} repository={activeRepository.name} currentBranch={activeRepository.selectedBranch ?? activeRepository.defaultBranch} onSelectBranch={async branch => {
+                        const token = readGitHubAccessToken();
+                        if (!token) throw new Error('Авторизація GitHub відсутня.');
+                        const repository = await new GitHubClient(token, activeRepository.owner, activeRepository.name).getRepository();
+                        await connectGitHubRepository({ repository, branch }, false);
+                      }} disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteOpen.loadingPaths.size > 0} />}
+                    </div>
+                    <div className="sidebar-tree-actions">
+                      <WorkspaceCreateMenu onCreateNote={() => void createNote()} onCreateOffice={kind => void createOfficeDocument(kind)} disabled={saveState === 'loading'} />
+                      <button className="icon-button" aria-label="Створити папку" title="Створити вкладену папку" onClick={() => void createFolder()} disabled={saveState === 'loading'}><FolderPlus size={16} /></button>
+                      <button className="icon-button" aria-label="Імпортувати документ" title="Імпортувати файл в обрану папку" onClick={() => fileInputRef.current?.click()} disabled={saveState === 'loading'}><Upload size={16} /></button>
+                    </div>
+                  </div>
+                  <input ref={fileInputRef} className="workspace-file-input" type="file" accept={IMPORT_ACCEPT} aria-label="Файл для імпорту"
+                    onChange={event => {
+                      const file = event.target.files?.[0];
+                      event.target.value = '';
+                      if (file) void importBinaryDocument(file);
+                    }}
+                  />
+                  <WorkspaceFileTree
+                    nodes={fileNodes}
+                    selectedPath={selectedFolderPath}
+                    activeDocumentId={activeTab ? workspaceTabDocumentId(activeTab) : null}
+                    onSelectFolder={setSelectedFolderPath}
+                    onOpenFile={openFileNode}
+                    onRename={node => void renameTreeNode(node)}
+                    onMove={(node, target) => void moveTreeNode(node, target)}
+                    onDelete={node => void deleteTreeNode(node)}
+                    disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting}
+                    loadingPaths={remoteOpen.loadingPaths}
+                    changeStatusByPath={fileChangeStatusByPath}
+                  />
+                </>}
+                {sidebarView === 'git' && isRemoteRepository && <div className="sidebar-context-panel">
+                  <WorkingTreePanel changes={workingTreeChanges} loading={workingTreeLoading} error={workingTreeError} notice={workingTreeNotice} committing={workingTreeCommitting} onCommit={() => void createWorkingTreeCommit()} remoteChanges={remoteInspection?.changes} remoteHeadChanged={remoteInspection?.hasNewCommits} remoteChecked={Boolean(remoteInspection)} remoteChecking={remoteChecking} remoteError={remoteCheckError} onCheckRemote={() => void inspectRemoteRepository()} onRefreshRemote={() => void refreshRemoteRepository()} onResolveRemoteChange={(change, resolution) => void resolveRemoteConflict(change, resolution)} resolvingRemoteChangeId={resolvingRemoteChangeId} />
+                </div>}
+                {sidebarView === 'history' && isRemoteRepository && <CommitHistoryDialog inline owner={activeRepository.owner} repository={activeRepository.name} branch={activeRepository.selectedBranch ?? activeRepository.defaultBranch} token={readGitHubAccessToken() ?? ''} refreshKey={commitHistoryRefreshKey} onClose={() => setSidebarView('files')} />}
+              </aside>}
+      </>
+    ),
+    workspace: (
+      <section className="document-area">
+                <div className="document-tabs" role="tablist" aria-label="Відкриті документи">
+                  {workspace?.tabs.map(tab => {
+                    const documentId = workspaceTabDocumentId(tab); const isNote = workspaceTabDocumentType(tab) === 'note';
+                    const note = isNote ? notes.find(item => item.id === documentId) : null;
+                    const binary = !isNote ? binaryDocumentRecords[documentId] : null;
+                    const title = note?.title || binary?.title || tab.title || 'Без назви'; const inactive = tab.repositoryId !== activeRepositoryId;
+                    const tabRepository = workspace?.repositories.find(repository => repository.id === tab.repositoryId);
+                    const tabContextTitle = tabRepository
+                      ? `Репозиторій: ${tabRepository.owner}/${tabRepository.name}${inactive ? '. Неактивний репозиторій: синхронізація цієї вкладки недоступна, доки не перемкнетеся на нього.' : '.'}`
+                      : (inactive ? 'Репозиторій не активний. Синхронізація цієї вкладки недоступна.' : title);
+                    const hasUncommittedChanges = isNote
+                      ? Boolean(note && note.repositoryId !== LOCAL_REPOSITORY_ID && note.syncState !== 'clean')
+                      : Boolean(binary && binary.repositoryId !== LOCAL_REPOSITORY_ID && (binary.syncState !== 'clean' || binaryUiState[documentId]?.dirty));
+                    return <div ref={tab.id === workspace.activeTabId ? activeTabElementRef : undefined} className={`document-tab${tab.id === workspace.activeTabId ? ' active' : ''}${inactive ? ' inactive' : ''}`} key={tab.id}>
+                      <button role="tab" aria-selected={tab.id === workspace.activeTabId} onClick={() => {
+                        workspaceSession.commands.selectTab(tab.id);
+                        persistWorkspace();
+                        if (isNote) { const selected = notes.find(item => item.id === documentId); if (selected) openNote(selected); }
+                        else void openBinaryDocument(documentId);
+                      }} title={tabContextTitle}>{inactive && <LockKeyhole size={12} />}<span>{title}</span>{hasUncommittedChanges && <span className="tab-dirty-indicator" aria-label="Є незбережені зміни" title="Є незбережені зміни">•</span>}</button>
+                      <button className="tab-close" aria-label="Закрити вкладку" title={`Закрити ${title}`} onClick={() => closeTab(tab.id)}><X size={13} /></button>
+                    </div>;
+                  })}
+                </div>
+                {activeBinaryDocument && activeBinaryUi && <div className="document-header binary-document-header" aria-label="Дії з документом"><div className="document-actions">
+                  {activeBinaryHandler?.capabilities.edit && <button type="button" className="document-save-button" aria-label="Save" title={activeBinaryDocument.repositoryId === LOCAL_REPOSITORY_ID ? 'Зберегти документ локально' : 'Зберегти цей файл на GitHub'} disabled={(activeBinaryDocument.repositoryId !== LOCAL_REPOSITORY_ID && !activeBinaryUi.dirty && activeBinaryDocument.syncState === 'clean') || activeBinaryUi.saveState === 'saving' || workingTreeCommitting || (activeBinaryDocument.repositoryId !== LOCAL_REPOSITORY_ID && activeTab?.repositoryId !== activeRepositoryId)} onClick={() => requestBinarySave(activeBinaryDocument.id, activeBinaryDocument.repositoryId !== LOCAL_REPOSITORY_ID)}><Save size={15} />Save</button>}
+                  {activeBinaryDocument.repositoryId !== LOCAL_REPOSITORY_ID && <button type="button" className="document-save-button document-discard-button" aria-label="Discard локальні зміни" title="Відкинути локальні зміни й завантажити версію з GitHub" disabled={(activeBinaryDocument.syncState === 'clean' && !activeBinaryUi.dirty) || !activeBinaryDocument.baseSha || activeBinaryUi.saveState === 'saving' || workingTreeCommitting || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void discardActiveDocument(activeBinaryDocument.id, 'binary')}><RotateCcw size={15} />Discard</button>}
+                  <DocumentActions
+                    onDownload={activeBinaryHandler?.capabilities.export ? () => {
+                      if (activeBinaryHandler.viewer === 'office' || activeBinaryHandler.viewer === 'html') {
+                        setBinaryUiState(current => {
+                          const state = current[activeBinaryDocument.id] ?? activeBinaryUi;
+                          return { ...current, [activeBinaryDocument.id]: { ...state, downloadRequest: state.downloadRequest + 1 } };
+                        });
+                      } else {
+                        downloadDocument(activeBinaryDocument.content, activeBinaryDocument.title);
+                      }
+                    } : undefined}
+                    onPrint={activeBinaryHandler?.capabilities.print ? () => setBinaryUiState(current => {
+                      const state = current[activeBinaryDocument.id] ?? activeBinaryUi;
+                      return { ...current, [activeBinaryDocument.id]: { ...state, printRequest: state.printRequest + 1 } };
+                    }) : undefined}
+                  />
+                  <button className="icon-button delete-note-button" aria-label="Видалити документ" title="Видалити документ" onClick={() => void deleteActiveBinaryDocument()}><Trash2 size={16} /></button>
+                </div></div>}
+                {activeNote && <div className="document-header"><div className="document-title-wrap"><div className="breadcrumb" aria-label="Шлях до нотатки">{(activeNote.path?.split('/').filter(Boolean).slice(0, -1) ?? []).map((segment, index) => <span className="breadcrumb-folder" key={index}><span className="breadcrumb-separator">/</span><span className="breadcrumb-folder-name" title={segment}>{segment}</span></span>)}<span className="breadcrumb-separator">/</span><input className="document-title-input" aria-label="Назва нотатки" value={activeNote.title} onChange={event => updateActiveNote({ title: event.target.value })} placeholder="Без назви" /></div></div><div className="document-actions">
+                  {activeNote.repositoryId === LOCAL_REPOSITORY_ID
+                    ? <button type="button" className="document-save-button" aria-label="Save" title="Зберегти нотатку локально" disabled={workingTreeCommitting || saveState === 'saving'} onClick={() => void flushPendingNoteSaves()}><Save size={15} />Save</button>
+                    : <><button type="button" className="document-save-button" aria-label="Save" title="Зберегти цей файл на GitHub" disabled={activeNote.syncState === 'clean' || workingTreeCommitting || saveState === 'saving' || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void saveActiveDocumentToGitHub(activeNote.id, 'note')}><Save size={15} />Save</button>
+                      <button type="button" className="document-save-button document-discard-button" aria-label="Discard локальні зміни" title="Відкинути локальні зміни й завантажити версію з GitHub" disabled={(activeNote.syncState === 'clean' && !dirtyNoteIds.current.has(activeNote.id) && !dirtyTitleNoteIds.current.has(activeNote.id)) || !activeNote.baseSha || workingTreeCommitting || saveState === 'saving' || activeTab?.repositoryId !== activeRepositoryId} onClick={() => void discardActiveDocument(activeNote.id, 'note')}><RotateCcw size={15} />Discard</button></>}
+                  <DocumentActions onDownload={() => downloadDocument(new Blob([activeNote.content], { type: 'text/markdown;charset=utf-8' }), `${activeNote.title || 'Без назви'}.md`)} onPrint={() => { void printMarkdownDocument(activeNote.content, activeNote.title || 'Без назви').catch(error => setStorageError(error instanceof Error ? error.message : 'Не вдалося надрукувати нотатку.')); }} />
+      <button className="icon-button delete-note-button" aria-label="Видалити нотатку" title="Видалити нотатку" onClick={() => void deleteActiveNote()}><Trash2 size={16} /></button><button className="attachment-button" type="button" aria-label="Вкладені файли" title="Керувати вкладеними файлами нотатки" onClick={() => setAttachmentsNoteId(activeNote.id)}><Paperclip size={16} />Вкладені файли</button>
+                </div></div>}
+                <div className="workspace-document-stack">
+                  {workspace?.tabs.filter(tab => workspaceTabDocumentType(tab) === 'binary').map(tab => {
+                    const documentId = workspaceTabDocumentId(tab); const document = binaryDocumentRecords[documentId]; if (!document) return null;
+                    const target = resolveDocumentOpenTarget(document.title, document.mediaType);
+                    const { viewer, capabilities } = target.handler;
+                    const ui = binaryUiState[documentId] ?? { dirty: false, saveState: 'saved' as SaveState, printRequest: 0, downloadRequest: 0 };
+                    const active = tab.id === workspace.activeTabId; const save = async (content: Blob) => {
+                      try {
+                        await saveBinaryDocument(documentId, content);
+                      } catch (error) {
+                        pendingBinaryGitHubSaveRef.current.delete(documentId);
+                        throw error;
+                      }
+                      if (pendingBinaryGitHubSaveRef.current.delete(documentId)) await saveActiveDocumentToGitHub(documentId, 'binary');
+                    };
+                    const dirty = (value: boolean) => setBinaryUiState(current => ({ ...current, [documentId]: { ...(current[documentId] ?? ui), dirty: value } }));
+                    const error = (value: Error) => setStorageError(value.message);
+                    return <div key={`${tab.id}:${document.updatedAt}`} className="workspace-document-panel" style={{ display: active ? 'flex' : 'none' }} aria-hidden={!active}>
+                      {viewer === 'image' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження переглядача зображень…</div>}><ImageDocumentViewer document={document} /></Suspense>
+                        : viewer === 'pdf' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження переглядача PDF…</div>}><PdfDocumentViewer document={document} printRequest={ui.printRequest} /></Suspense>
+                          : viewer === 'html' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження редактора HTML…</div>}><HtmlDocumentViewer document={document} editable={capabilities.edit} theme={preferences.theme === 'system' ? 'auto' : preferences.theme === 'black' ? 'dark' : preferences.theme} onSave={save} onDirtyChange={dirty} onError={error} printRequest={ui.printRequest} downloadRequest={ui.downloadRequest} saveRequest={binarySaveRequests[documentId] ?? 0} onSaveRequestHandled={() => setBinarySaveRequests(current => ({ ...current, [documentId]: 0 }))} /></Suspense>
+                            : viewer === 'office' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження редактора документа…</div>}><OfficeDocumentViewer document={document} editable={capabilities.edit} onSave={save} onDirtyChange={dirty} onError={error} printRequest={ui.printRequest} downloadRequest={ui.downloadRequest} saveRequest={binarySaveRequests[documentId] ?? 0} onSaveRequestHandled={() => setBinarySaveRequests(current => ({ ...current, [documentId]: 0 }))} /></Suspense>
+                              : <div className="unsupported-document-viewer" role="status">
+                                <strong>{document.title}</strong>
+                                <p>Перегляд цього формату поки не підтримується. Оригінальний файл можна завантажити.</p>
+                              </div>}
+                    </div>;
+                  })}
+                  {activeNote && <div className="workspace-document-panel"><EditorWorkspace documentId={activeNote.id} editorStates={editorStatesRef.current} backlinks={activeBacklinks} onOpenBacklink={openBacklink} onOpenWorkspaceLink={openWorkspaceLink} linkSuggestions={workspaceLinkSuggestions} scrollPosition={scrollPositionsRef.current.get(activeNote.id)} onScrollPositionChange={handleScrollPositionChange} mode={mode} onModeChange={setMode}
+                      lineWrapping={preferences.lineWrapping} lineNumbersEnabled={preferences.lineNumbers}
+                      fontSize={preferences.editorFontSize} outlineOpenByDefault={preferences.outlineOpenByDefault}
+                      minimapOpenByDefault={preferences.minimapOpenByDefault}
+                      content={activeNote.content} onContentChange={handleEditorContentChange} onAddImage={addImageToNote} resolveAttachment={resolveNoteAttachment} notePath={activeNote.path ?? ''} resolveWorkspaceImage={resolveWorkspaceImage} searchNavigation={searchNavigation?.documentId === activeNote.id ? searchNavigation : undefined} /></div>}
+                  {!activeNote && !activeBinaryDocument && <div className="empty-workspace" role="region" aria-labelledby="empty-workspace-title">
+                    <div className="empty-workspace-content">
+                      <div className="empty-workspace-icon" aria-hidden="true"><FilePlus2 size={22} /></div>
+                      <h2 id="empty-workspace-title">Немає відкритого документа</h2>
+                      <p>Оберіть файл у списку або створіть нову нотатку.</p>
+                      <button type="button" className="empty-workspace-create" onClick={() => void createNote()} disabled={saveState === 'loading'}>
+                        <Plus size={16} />Створити нотатку
+                      </button>
+                    </div>
+                  </div>}
+                </div>
+              </section>
+    ),
+    overlays: (
+      <>
       {githubConnectionOpen && <GitHubConnectionDialog onConnect={connectGitHubRepository} onSelectLocal={selectLocalWorkspace} onClose={() => setGithubConnectionOpen(false)} />}
-      {workspaceDialog && <WorkspaceActionDialog key={workspaceDialog.id} request={workspaceDialog} onResolve={resolveWorkspaceDialog} />}
-      {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
-      {settingsOpen && <SettingsDialog preferences={preferences} onChange={updatePreferences} onClose={() => setSettingsOpen(false)} />}
-      {activeNote && attachmentsNoteId === activeNote.id && <NoteAttachmentsDialog key={activeNote.id} noteId={activeNote.id} noteTitle={activeNote.title} onClose={() => setAttachmentsNoteId(null)} />}
-      {searchOpen && <Suspense fallback={<div className="workspace-search-loading" role="status">Завантаження пошуку…</div>}><SearchDialog notes={notes} onClose={() => setSearchOpen(false)} onOpenResult={result => {
-        setSearchOpen(false);
-        if (result.documentType === 'note') {
-          const note = notes.find(item => item.id === result.documentId);
-          if (note) {
-            openNote(note);
-            setMode(current => current === 'preview' ? 'source' : current);
-            setSearchNavigation({
-              id: ++searchNavigationSequenceRef.current,
-              documentId: note.id,
-              ranges: result.matchRanges,
-            });
-          }
-        } else {
-          void openBinaryDocument(result.documentId);
-        }
-      }} /></Suspense>}
-    </main>
+            {workspaceDialog && <WorkspaceActionDialog key={workspaceDialog.id} request={workspaceDialog} onResolve={resolveWorkspaceDialog} />}
+            {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
+            {settingsOpen && <SettingsDialog preferences={preferences} onChange={updatePreferences} onClose={() => setSettingsOpen(false)} />}
+            {activeNote && attachmentsNoteId === activeNote.id && <NoteAttachmentsDialog key={activeNote.id} noteId={activeNote.id} noteTitle={activeNote.title} onClose={() => setAttachmentsNoteId(null)} />}
+            {searchOpen && <Suspense fallback={<div className="workspace-search-loading" role="status">Завантаження пошуку…</div>}><SearchDialog notes={notes} onClose={() => setSearchOpen(false)} onOpenResult={result => {
+              setSearchOpen(false);
+              if (result.documentType === 'note') {
+                const note = notes.find(item => item.id === result.documentId);
+                if (note) {
+                  openNote(note);
+                  setMode(current => current === 'preview' ? 'source' : current);
+                  setSearchNavigation({
+                    id: ++searchNavigationSequenceRef.current,
+                    documentId: note.id,
+                    ranges: result.matchRanges,
+                  });
+                }
+              } else {
+                void openBinaryDocument(result.documentId);
+              }
+            }} /></Suspense>}
+      </>
+    ),
+  };
+
+  return (
+    <AppShell
+      appearance={{ density: preferences.density }}
+      regions={shellRegions}
+    />
   );
+
 }
