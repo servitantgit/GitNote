@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createAccountDatabase, createAccountDatabaseSession, LEGACY_DATABASE_NAME, type GitNotesDatabase } from './database';
+import { createAccountDatabase, createAccountDatabaseSession, GitNotesDatabase, LEGACY_DATABASE_NAME, type GitNotesDatabase } from './database';
 import { createLocalDocumentSources } from './local-document-source';
 
 describe('account database factory', () => {
@@ -118,5 +118,48 @@ describe('account-bound document adapters', () => {
 
     expect((await first.binaryDocumentSource.read(binaryMeta.id)).content.size).toBe(3);
     expect((await second.binaryDocumentSource.read(binaryMeta.id)).content.size).toBe(6);
+  });
+});
+
+
+describe('logout workspace cleanup', () => {
+  it('clears workspace records and resets only workspace-scoped persisted preferences', async () => {
+    const database = new GitNotesDatabase('gitnote-test-logout-cleanup');
+    await database.open();
+
+    try {
+      const preferences = {
+        theme: 'dark' as const,
+        density: 'compact' as const,
+        defaultMode: 'source' as const,
+        editorFontSize: 17,
+        lineWrapping: false,
+        lineNumbers: false,
+        outlineOpenByDefault: true,
+        minimapOpenByDefault: true,
+        restoreTabs: true,
+        rememberSidebarState: true,
+        sidebarOpen: false,
+      };
+      await database.settings.put({ id: 'default', value: preferences, updatedAt: 1 });
+      await database.drafts.put({
+        id: 'draft-1', repositoryId: 'owner/repo:main', path: 'note.md', content: 'unsaved', updatedAt: 1,
+      });
+
+      database.lockWrites();
+      await database.clearWorkspaceData();
+
+      expect(await database.drafts.count()).toBe(0);
+      expect(await database.settings.get('default')).toMatchObject({
+        id: 'default',
+        value: { ...preferences, restoreTabs: false },
+      });
+      await expect(database.drafts.put({
+        id: 'late-write', repositoryId: 'owner/repo:main', path: 'late.md', content: 'late', updatedAt: 2,
+      })).rejects.toThrow('GitNotes session is closing. This write was rejected.');
+    } finally {
+      database.unlockWrites();
+      await database.delete();
+    }
   });
 });
