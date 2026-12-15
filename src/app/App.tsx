@@ -19,6 +19,7 @@ import type { ApplicationStartupResult } from './controllers/application-startup
 import { createRemoteRepositoryManifest } from '../core/domain/remote-manifest';
 import { binaryDocumentSource, documentSource } from '../infrastructure/storage/local-document-source';
 import { workspaceFileSystem } from '../infrastructure/storage/local-workspace-file-system';
+import { resolveRemoteWorkspaceConflict } from '../infrastructure/storage/remote-workspace-conflicts';
 import { resolveLocalWorkspaceImage } from '../infrastructure/storage/local-workspace-image-resolver';
 import { downloadRemoteWorkspaceImage } from '../infrastructure/github/remote-workspace-image-resolver';
 import { isWorkspaceSystemFile, parentWorkspacePath, resolveWorkspaceLinkPath, validateWorkspaceName, workspacePathName, type WorkspaceFileNode } from '../core/domain/workspace-file-system';
@@ -38,7 +39,7 @@ import { printMarkdownDocument } from '../modules/documents/markdown-print';
 import { workspaceTabDocumentId, workspaceTabDocumentType } from '../core/domain/workspace';
 import { GitHubConnectionDialog, type GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
 import { GitHubApiError, GitHubClient, GitHubConflictError, GitHubRateLimitError, type GitHubUser } from '../infrastructure/github/github-client';
-import { downloadGitHubRepositoryFile, readGitHubRepositoryManifest } from '../infrastructure/github/github-repository-loader';
+import { createGitHubRepositoryManifest, downloadGitHubRepositoryFile, readGitHubRepositoryManifest } from '../infrastructure/github/github-repository-loader';
 import { cacheRemoteWorkspaceFile } from '../infrastructure/storage/local-workspace-file-system';
 import { persistRemoteManifestWorkspace, remoteManifestStore } from '../infrastructure/storage/remote-manifest-store';
 import { commitWorkspaceDocument } from '../infrastructure/github/commit-working-tree';
