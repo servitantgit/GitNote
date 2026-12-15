@@ -50,7 +50,7 @@ function createHarness(overrides: Partial<GitHubCommitWorkflowDependencies> = {}
     path: note.path!, baseSha: 'base-1',
   }];
   const committed = {
-    commit: { sha: 'commit-1234567', files: [] },
+    commit: { sha: 'commit-1234567', url: 'https://github.com/owner/repo/commit/commit-1234567', files: [] },
     changeCount: 1,
     documents: [{ id: note.id, kind: 'note' as const, path: note.path!, mode: '100644' as const, updatedAt: note.updatedAt, contentSnapshot: note.content, baseSha: 'blob-1' }],
   };
@@ -109,7 +109,7 @@ describe('GitHub commit workflow controller', () => {
   });
 
   it('does not commit when the active repository is local or the tab belongs to another repository', async () => {
-    const localContext = { ...createHarness().context, activeRepositoryId: 'local-workspace' };
+    const localContext = { ...createHarness().context, activeRepositoryId: 'local-workspace', workspace: { ...workspace, activeRepositoryId: 'local-workspace' } };
     const harness = createHarness({ getContext: vi.fn(() => localContext) });
     await harness.controller.saveActiveDocumentToGitHub(note.id, 'note');
     expect(harness.dependencies.commitDocument).not.toHaveBeenCalled();
