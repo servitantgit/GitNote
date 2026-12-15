@@ -10,13 +10,17 @@ import { WorkspaceManager, type WorkspaceRepository, type WorkspaceSnapshot, typ
 export class WorkspaceSessionCommands {
   constructor(
     private readonly readSnapshot: () => WorkspaceSnapshot | null,
-    private readonly publishSnapshot: (snapshot: WorkspaceSnapshot) => void,
+    private readonly publishSnapshot: (snapshot: WorkspaceSnapshot | null) => void,
   ) {}
 
   getSnapshot(): WorkspaceSnapshot {
     const snapshot = this.readSnapshot();
     if (!snapshot) throw new Error('Workspace session has not been initialized.');
     return snapshot;
+  }
+
+  replaceWorkspace(snapshot: WorkspaceSnapshot | null): void {
+    this.publishSnapshot(snapshot ? new WorkspaceManager(snapshot).getSnapshot() : null);
   }
 
   registerRepository(repository: WorkspaceRepository): void {
