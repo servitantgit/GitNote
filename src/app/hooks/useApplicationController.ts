@@ -3,6 +3,7 @@ import { createRemoteDocumentRefreshController, type RemoteDocumentRefreshDepend
 import { createRemoteWorkspaceSyncController, type RemoteWorkspaceSyncDependencies } from '../controllers/remote-workspace-sync-controller';
 import { createWorkspaceTreeOperationsController, type WorkspaceTreeOperationsDependencies } from '../controllers/workspace-tree-operations-controller';
 import { createBinaryDocumentOperationsController, type BinaryDocumentOperationsDependencies } from '../controllers/binary-document-operations-controller';
+import { createGitHubCommitWorkflowController, type GitHubCommitWorkflowDependencies } from '../controllers/github-commit-workflow-controller';
 import {
   createApplicationLogoutController,
   type ApplicationLogoutControllerDependencies,
@@ -28,6 +29,7 @@ export interface ApplicationControllerOptions {
   remoteWorkspaceSync: RemoteWorkspaceSyncDependencies;
   treeOperations: WorkspaceTreeOperationsDependencies;
   binaryDocumentOperations: BinaryDocumentOperationsDependencies;
+  githubCommitWorkflows: GitHubCommitWorkflowDependencies;
   onStartupPreferencesLoaded(preferences: ApplicationStartupResult['preferences']): void;
   onStartupLoaded(result: ApplicationStartupResult): void;
   onStartupError(error: unknown): void;
@@ -44,6 +46,7 @@ export function useApplicationController({
   remoteWorkspaceSync,
   treeOperations,
   binaryDocumentOperations,
+  githubCommitWorkflows,
   onStartupPreferencesLoaded,
   onStartupLoaded,
   onStartupError,
@@ -54,7 +57,7 @@ export function useApplicationController({
   inspectRemoteRepository: ReturnType<typeof createRemoteWorkspaceSyncController>['inspectRemoteRepository'];
   refreshRemoteRepository: ReturnType<typeof createRemoteWorkspaceSyncController>['refreshRemoteRepository'];
   resolveRemoteConflict: ReturnType<typeof createRemoteWorkspaceSyncController>['resolveRemoteConflict'];
-} & ReturnType<typeof createWorkspaceTreeOperationsController> & ReturnType<typeof createBinaryDocumentOperationsController> {
+} & ReturnType<typeof createWorkspaceTreeOperationsController> & ReturnType<typeof createBinaryDocumentOperationsController> & ReturnType<typeof createGitHubCommitWorkflowController> {
   useEffect(() => {
     let cancelled = false;
     void initializeApplicationWorkspace(commands, startup, {
@@ -95,6 +98,10 @@ export function useApplicationController({
     () => createBinaryDocumentOperationsController(binaryDocumentOperations),
     [binaryDocumentOperations],
   );
+  const githubCommitWorkflowController = useMemo(
+    () => createGitHubCommitWorkflowController(githubCommitWorkflows),
+    [githubCommitWorkflows],
+  );
   const logoutController = useMemo(
     () => createApplicationLogoutController(logout),
     [logout],
@@ -108,7 +115,8 @@ export function useApplicationController({
       ...remoteWorkspaceSyncController,
       ...treeOperationsController,
       ...binaryDocumentOperationsController,
+      ...githubCommitWorkflowController,
     }),
-    [repositoryController, logoutController, remoteDocumentRefreshController, remoteWorkspaceSyncController, treeOperationsController, binaryDocumentOperationsController],
+    [repositoryController, logoutController, remoteDocumentRefreshController, remoteWorkspaceSyncController, treeOperationsController, binaryDocumentOperationsController, githubCommitWorkflowController],
   );
 }
