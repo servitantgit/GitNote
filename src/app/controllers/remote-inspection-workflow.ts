@@ -8,7 +8,7 @@ import { readWorkingTree } from '../../infrastructure/storage/local-working-tree
 
 export interface RemoteInspectionWorkflowInput {
   repository: WorkspaceRepository;
-  workspace: WorkspaceSnapshot;
+  workspace: WorkspaceSnapshot | null;
   notes: DocumentRecord[];
   binaryDocuments: BinaryDocumentRecord[];
   binaryDirtyById: Record<string, boolean>;
@@ -45,7 +45,7 @@ export async function inspectRemoteWorkspace(
   if (!accessToken) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
 
   const branch = repository.selectedBranch ?? repository.defaultBranch;
-  const expectedHead = workspace.repositories.find(item => item.id === repository.id)?.lastKnownHead ?? '';
+  const expectedHead = workspace?.repositories.find(item => item.id === repository.id)?.lastKnownHead ?? '';
   const client = dependencies.createClient(accessToken, repository.owner, repository.name);
   const localChanges = await dependencies.readWorkingTree(repository.id, notes);
   const unsavedBinaryChanges: WorkingTreeChange[] = binaryDocuments
