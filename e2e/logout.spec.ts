@@ -149,6 +149,7 @@ test('logout warns about local-only data, clears account data and preserves devi
 
 test('logout in one tab ends the session and closes the workspace in other tabs', async ({ page, context }) => {
   await page.goto('/');
+  await page.route('https://api.github.com/user', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 1, login: 'test-user', name: 'Test User', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' }) }));
   await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'first-tab-token'));
   await page.goto('/app');
   const firstTabLogoutButton = await openAccountMenu(page);
@@ -156,6 +157,7 @@ test('logout in one tab ends the session and closes the workspace in other tabs'
 
   const second = await context.newPage();
   await second.goto('/');
+  await second.route('https://api.github.com/user', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 1, login: 'test-user', name: 'Test User', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' }) }));
   await second.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'second-tab-token'));
   await second.goto('/app');
   const secondTabLogoutButton = await openAccountMenu(second);
