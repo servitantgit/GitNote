@@ -3,7 +3,8 @@ import ReactDOM from 'react-dom/client';
 import { App } from './app/App';
 import { LandingPage } from './modules/landing/LandingPage';
 import './shared/styles/global.css';
-import { clearGitHubAccessToken, GITHUB_REPOSITORY_PICKER_PENDING_KEY, GITHUB_TOKEN_STORAGE_KEY, subscribeToGitNotesLogout } from './infrastructure/github/github-session';
+import { clearGitHubAccessToken, GITHUB_REPOSITORY_PICKER_PENDING_KEY, GITHUB_TOKEN_STORAGE_KEY, readGitHubAccessToken, subscribeToGitNotesLogout } from './infrastructure/github/github-session';
+import { resolveGitHubAccountIdentity } from './infrastructure/github/github-account-identity';
 import { database } from './infrastructure/storage/database';
 
 function consumeGitHubOAuthCallback(): boolean {
@@ -31,8 +32,14 @@ if (githubAuthorized && window.location.pathname === '/') {
   window.history.replaceState(null, '', '/app');
 }
 
+type AccountIdentityState =
+  | { token: string; status: 'loading' }
+  | { token: string; status: 'verified'; accountId: number }
+  | { token: string; status: 'error'; message: string };
+
 function AppEntry() {
   const [pathname, setPathname] = useState(window.location.pathname);
+  const [identity, setIdentity] = useState<AccountIdentityState | null>(null);
 
   useEffect(() => {
     let handled = false;
@@ -51,7 +58,61 @@ function AppEntry() {
     return () => window.removeEventListener('popstate', updatePath);
   }, []);
 
-  return (pathname === '/app' || pathname === '/app/')
+  const isWorkspaceRoute = pathname === '/app' || pathname === '/app/';
+  const token = isWorkspaceRoute ? readGitHubAccessToken() : null;
+
+  useEffect(() => {
+    if (!isWorkspaceRoute || !token) {
+      setIdentity(null);
+      return;
+    }
+
+    let cancelled = false;
+    setIdentity({ token, status: 'loading' });
+    void resolveGitHubAccountIdentity(token)
+      .then(account => {
+        if (!cancelled) setIdentity({ token, status: 'verified', accountId: account.id });
+      })
+      .catch(error => {
+        if (!cancelled) setIdentity({
+          token,
+          status: 'error',
+          message: error instanceof Error ? error.message : 'Не вдалося перевірити GitHub-акаунт.',
+        });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isWorkspaceRoute, token]);
+
+  if (isWorkspaceRoute && token) {
+    // A token is only a credential. Never mount App (and therefore never start
+    // workspace hydration) until GitHub has verified its stable numeric user ID.
+    if (!identity || identity.token !== token || identity.status === 'loading') {
+      return <main className="account-identity-gate" role="status">Перевірка GitHub-акаунта…</main>;
+    }
+    if (identity.status === 'error') {
+      return (
+        <main className="account-identity-gate" role="alert">
+          <h1>Не вдалося перевірити GitHub-акаунт</h1>
+          <p>{identity.message}</p>
+          <button type="button" onClick={() => window.location.reload()}>Повторити</button>
+          <button type="button" onClick={() => { clearGitHubAccessToken(); window.location.replace('/'); }}>Повернутися до входу</button>
+        </main>
+      );
+    }
+    // Keep the verified account ID in this tab's session. Stage 3.2 will use it
+    // to select the account-specific persistence partition.
+    try {
+      window.sessionStorage.setItem('gitnotes.github.account-id', String(identity.accountId));
+    } catch {
+      // The verified in-memory identity still gates this mount; persistence setup
+      // will fail closed if the session cannot retain its account scope.
+    }
+  }
+
+  return isWorkspaceRoute
     ? <App />
     : <LandingPage githubAuthorized={githubAuthorized} />;
 }
