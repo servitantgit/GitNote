@@ -34,11 +34,11 @@ const useWorkspaceSessionStore = create<WorkspaceSessionStore>((set) => ({
 
 /** Shared workspace session source of truth for repositories, tabs and active selection. */
 export function useWorkspaceSession() {
-  const persistCurrentWorkspace = useCallback((options?: { skip?: boolean; onError?: (error: unknown) => void }) => {
-    if (options?.skip) return;
+  const persistCurrentWorkspace = useCallback((options?: { skip?: boolean; onError?: (error: unknown) => void }): Promise<void> => {
+    if (options?.skip) return Promise.resolve();
     const snapshot = useWorkspaceSessionStore.getState().workspace;
-    if (!snapshot) return;
-    void workspaceStore.save(snapshot).catch(error => options?.onError?.(error));
+    if (!snapshot) return Promise.resolve();
+    return workspaceStore.save(snapshot).catch(error => { options?.onError?.(error); });
   }, []);
 
   const workspace = useWorkspaceSessionStore(state => state.workspace);
