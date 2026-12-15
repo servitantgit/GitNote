@@ -4,10 +4,11 @@ import type { BinaryDocumentRecord } from '../../core/domain/document-source';
 interface Props {
   document: BinaryDocumentRecord;
   printRequest: number;
+  onError?: (error: Error) => void;
 }
 
 /** Read-only PDF surface backed by the browser's native PDF viewer. */
-export function PdfDocumentViewer({ document, printRequest }: Props) {
+export function PdfDocumentViewer({ document, printRequest, onError }: Props) {
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const loadedRef = useRef(false);
   const pendingPrintRef = useRef(false);
@@ -42,6 +43,7 @@ export function PdfDocumentViewer({ document, printRequest }: Props) {
           className="pdf-document-frame"
           src={url}
           title={document.title}
+          onError={() => onError?.(new Error('Не вдалося завантажити PDF-переглядач.'))}
           onLoad={() => {
             loadedRef.current = true;
             if (pendingPrintRef.current) {

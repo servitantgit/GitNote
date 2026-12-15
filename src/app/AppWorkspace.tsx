@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ComponentProps, type RefObject } from 'react';
+import type { ComponentProps, RefObject } from 'react';
 import type { EditorState } from '@codemirror/state';
 import { LockKeyhole, Paperclip, Plus, RotateCcw, Save, Trash2, X, FilePlus2 } from 'lucide-react';
 import type { WorkspaceSnapshot, WorkspaceTab } from '../core/domain/workspace';
@@ -11,12 +11,13 @@ import type { BacklinkItem } from '../modules/editor/backlinks';
 import type { DocumentScrollPosition } from '../modules/editor/navigation/scroll-position';
 import type { WorkspaceLinkTarget } from '../modules/editor/wiki-links';
 import { DocumentActions } from '../modules/documents/DocumentActions';
+import { RetryableDocumentViewer } from './DocumentViewerBoundary';
 import type { DocumentHandlerDescriptor } from '../core/domain/document-opening';
 
-const OfficeDocumentViewer = lazy(() => import('../modules/documents/OfficeDocumentViewer').then(module => ({ default: module.OfficeDocumentViewer })));
-const HtmlDocumentViewer = lazy(() => import('../modules/documents/html/HtmlDocumentViewer').then(module => ({ default: module.HtmlDocumentViewer })));
-const PdfDocumentViewer = lazy(() => import('../modules/documents/PdfDocumentViewer').then(module => ({ default: module.PdfDocumentViewer })));
-const ImageDocumentViewer = lazy(() => import('../modules/documents/ImageDocumentViewer').then(module => ({ default: module.ImageDocumentViewer })));
+const loadOfficeDocumentViewer = () => import('../modules/documents/OfficeDocumentViewer').then(module => ({ default: module.OfficeDocumentViewer }));
+const loadHtmlDocumentViewer = () => import('../modules/documents/html/HtmlDocumentViewer').then(module => ({ default: module.HtmlDocumentViewer }));
+const loadPdfDocumentViewer = () => import('../modules/documents/PdfDocumentViewer').then(module => ({ default: module.PdfDocumentViewer }));
+const loadImageDocumentViewer = () => import('../modules/documents/ImageDocumentViewer').then(module => ({ default: module.ImageDocumentViewer }));
 
 type SaveState = 'loading' | 'saved' | 'pending' | 'saving' | 'error';
 type BinaryUiState = { dirty: boolean; saveState: SaveState; printRequest: number; downloadRequest: number };
@@ -193,15 +194,52 @@ export function AppWorkspace(props: AppWorkspaceProps) {
           const error = (value: Error) => actions.onBinaryError(value);
           return (
             <div key={`${tab.id}:${document.updatedAt}`} className="workspace-document-panel" style={{ display: active ? 'flex' : 'none' }} aria-hidden={!active}>
-              {viewer === 'image' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження переглядача зображень…</div>}><ImageDocumentViewer document={document} /></Suspense>
-                : viewer === 'pdf' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження переглядача PDF…</div>}><PdfDocumentViewer document={document} printRequest={ui.printRequest} /></Suspense>
-                  : viewer === 'html' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження редактора HTML…</div>}>
-                    <HtmlDocumentViewer document={document} editable={capabilities.edit} theme={appearance.documentTheme} onSave={save} onDirtyChange={dirty} onError={error} printRequest={ui.printRequest} downloadRequest={ui.downloadRequest} saveRequest={binarySaveRequests[documentId] ?? 0} onSaveRequestHandled={() => actions.onBinarySaveRequestHandled(documentId)} />
-                  </Suspense>
-                    : viewer === 'office' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження редактора документа…</div>}>
-                      <OfficeDocumentViewer document={document} editable={capabilities.edit} onSave={save} onDirtyChange={dirty} onError={error} printRequest={ui.printRequest} downloadRequest={ui.downloadRequest} saveRequest={binarySaveRequests[documentId] ?? 0} onSaveRequestHandled={() => actions.onBinarySaveRequestHandled(documentId)} />
-                    </Suspense>
-                      : <div className="unsupported-document-viewer" role="status"><strong>{document.title}</strong><p>Перегляд цього формату поки не підтримується. Оригінальний файл можна завантажити.</p></div>}
+              {viewer === 'image' ? (
+                <RetryableDocumentViewer
+                  loader={loadImageDocumentViewer}
+                  viewerProps={{ document, onError: error }}
+                  title={document.title}
+                  onClose={() => actions.onCloseTab(tab.id)}
+                  fallback={<div className="office-viewer-loading">Завантаження переглядача зображень…</div>}
+                />
+              ) : viewer === 'pdf' ? (
+                <RetryableDocumentViewer
+                  loader={loadPdfDocumentViewer}
+                  viewerProps={{ document, printRequest: ui.printRequest, onError: error }}
+                  title={document.title}
+                  onClose={() => actions.onCloseTab(tab.id)}
+                  fallback={<div className="office-viewer-loading">Завантаження переглядача PDF…</div>}
+                />
+              ) : viewer === 'html' ? (
+                <RetryableDocumentViewer
+                  loader={loadHtmlDocumentViewer}
+                  viewerProps={{
+                    document, editable: capabilities.edit, theme: appearance.documentTheme,
+                    onSave: save, onDirtyChange: dirty, onError: error,
+                    printRequest: ui.printRequest, downloadRequest: ui.downloadRequest,
+                    saveRequest: binarySaveRequests[documentId] ?? 0,
+                    onSaveRequestHandled: () => actions.onBinarySaveRequestHandled(documentId),
+                  }}
+                  title={document.title}
+                  onClose={() => actions.onCloseTab(tab.id)}
+                  fallback={<div className="office-viewer-loading">Завантаження редактора HTML…</div>}
+                />
+              ) : viewer === 'office' ? (
+                <RetryableDocumentViewer
+                  loader={loadOfficeDocumentViewer}
+                  viewerProps={{
+                    document, editable: capabilities.edit, onSave: save, onDirtyChange: dirty, onError: error,
+                    printRequest: ui.printRequest, downloadRequest: ui.downloadRequest,
+                    saveRequest: binarySaveRequests[documentId] ?? 0,
+                    onSaveRequestHandled: () => actions.onBinarySaveRequestHandled(documentId),
+                  }}
+                  title={document.title}
+                  onClose={() => actions.onCloseTab(tab.id)}
+                  fallback={<div className="office-viewer-loading">Завантаження редактора документа…</div>}
+                />
+              ) : (
+                <div className="unsupported-document-viewer" role="status"><strong>{document.title}</strong><p>Перегляд цього формату поки не підтримується. Оригінальний файл можна завантажити.</p></div>
+              )}
             </div>
           );
         })}
