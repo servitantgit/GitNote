@@ -105,11 +105,11 @@ describe('account-bound document adapters', () => {
       await first.binaryDocumentSource.create({ ...binaryMeta, content: new Blob(['one']) });
       await second.binaryDocumentSource.create({ ...binaryMeta, content: new Blob(['two']) });
 
-      expect(await (await first.binaryDocumentSource.read(binaryMeta.id)).content.text()).resolves.toBe('one');
-      expect(await (await second.binaryDocumentSource.read(binaryMeta.id)).content.text()).resolves.toBe('two');
+      expect(await (await first.binaryDocumentSource.read(binaryMeta.id)).content.text()).toBe('one');
+      expect(await (await second.binaryDocumentSource.read(binaryMeta.id)).content.text()).toBe('two');
 
       await first.documentSource.remove(meta.id);
-      expect(await first.documentSource.read(meta.id)).rejects.toThrow('Document not found');
+      await expect(first.documentSource.read(meta.id)).rejects.toThrow('Document not found');
       expect((await second.documentSource.read(meta.id)).content).toBe('account 202');
     } finally {
       firstDatabase.close();
