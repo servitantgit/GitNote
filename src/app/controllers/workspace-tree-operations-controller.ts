@@ -48,6 +48,7 @@ export interface WorkspaceTreeOperationsDependencies {
   }): Promise<boolean>;
   flushPendingNoteSaves(): Promise<void>;
   invalidatePendingSave(): void;
+  createFolder(repositoryId: string, parentPath: string, name: string): Promise<void>;
   rename(repositoryId: string, path: string, name: string): Promise<void>;
   move(repositoryId: string, path: string, targetParentPath: string): Promise<void>;
   remove(repositoryId: string, path: string): Promise<void>;
@@ -96,6 +97,24 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
     dependencies.setSelectedFolderPath(current => pathChanges.get(current) ?? current);
     await dependencies.refreshFileNodes();
     dependencies.persistWorkspace();
+  };
+
+  const createFolder = async (): Promise<void> => {
+    const context = dependencies.getContext();
+    const name = await dependencies.requestPrompt({
+      title: 'Створити папку',
+      label: 'Назва папки',
+      initialValue: '',
+      confirmLabel: 'Створити',
+    });
+    if (!name) return;
+    try {
+      await dependencies.createFolder(context.activeRepositoryId, context.selectedFolderPath, name);
+      await dependencies.refreshFileNodes();
+      dependencies.setStorageError(null);
+    } catch (error) {
+      dependencies.setStorageError(error instanceof Error ? error.message : 'Не вдалося створити папку.');
+    }
   };
 
   const renameTreeNode = async (node: WorkspaceFileNode): Promise<void> => {
@@ -196,5 +215,5 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
     }
   };
 
-  return { renameTreeNode, moveTreeNode, deleteTreeNode };
+  return { createFolder, renameTreeNode, moveTreeNode, deleteTreeNode };
 }
