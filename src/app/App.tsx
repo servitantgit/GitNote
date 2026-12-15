@@ -1401,7 +1401,7 @@ export function App() {
     setGithubConnectionOpen(false);
   };
 
-  const connectGitHubRepository = async (selection: GitHubRepositorySelection) => {
+  const connectGitHubRepository = async (selection: GitHubRepositorySelection, closePicker = true) => {
     const token = readGitHubAccessToken();
     if (!workspace || !token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
     await flushPendingNoteSaves();
@@ -1451,7 +1451,7 @@ export function App() {
     await persistWorkspace();
     setRemoteInspection(null);
     setRemoteCheckError(null);
-    setGithubConnectionOpen(false);
+    if (closePicker) setGithubConnectionOpen(false);
   };
 
   const createWorkingTreeCommit = async () => {
@@ -1826,7 +1826,7 @@ export function App() {
                   const token = readGitHubAccessToken();
                   if (!token) throw new Error('Авторизація GitHub відсутня.');
                   const repository = await new GitHubClient(token, activeRepository.owner, activeRepository.name).getRepository();
-                  await connectGitHubRepository({ repository, branch });
+                  await connectGitHubRepository({ repository, branch }, false);
                 }} disabled={saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteOpen.loadingPaths.size > 0} />}
               </div>
               <div className="sidebar-tree-actions">
