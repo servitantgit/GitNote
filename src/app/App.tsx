@@ -493,9 +493,12 @@ export function App() {
           const valid = workspaceTabDocumentType(tab) === 'note' ? validNoteIds.has(documentId) : validBinaryIds.has(documentId);
           if (!valid) workspaceSession.commands.closeTab(tab.id);
         }
+        const restoredSnapshot = workspaceSession.commands.getSnapshot();
+        const activeExists = restoredSnapshot.tabs.some(tab => tab.id === restoredSnapshot.activeTabId);
+        if (!activeExists && !savedWorkspace && nextNotes[0]) {
+          workspaceSession.commands.openTab(tabForNote(nextNotes[0]));
+        }
         const current = workspaceSession.commands.getSnapshot();
-        const activeExists = current.tabs.some(tab => tab.id === current.activeTabId);
-        if (!activeExists && !savedWorkspace && nextNotes[0]) workspaceSession.commands.openTab(tabForNote(nextNotes[0]));
         const openedBinary = await Promise.all(current.tabs.filter(tab => workspaceTabDocumentType(tab) === 'binary')
           .map(tab => binaryDocumentSource.read(workspaceTabDocumentId(tab))));
         setNotes(nextNotes);
