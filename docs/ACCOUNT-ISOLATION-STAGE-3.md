@@ -34,7 +34,7 @@ Required invariants:
 3. Two tabs authenticated as different users can coexist without seeing or mutating each other's workspace.
 4. A logout/switch signal is account-specific. Logging out account A must not clear account B's session or cache.
 5. In-flight asynchronous work started under account A cannot publish into account B's in-memory store after a switch.
-6. Logout clears the current session token and in-memory state, but retains that account's cache for a later login unless the user explicitly chooses account-data deletion. This preserves the approved multi-account model.
+6. Confirmed logout clears the current account's cached data and in-memory state after the existing unsaved-work confirmation. It must not clear another account's data or session. A later login rebuilds that account's workspace from GitHub using the existing remote-first/lazy-fetch behavior.
 7. Unsaved changes must be explicitly resolved before leaving the current account session. They must not be silently moved into another account's workspace.
 8. Repository identity must be account-scoped in local persistence even when two accounts access the same public repository. Remote GitHub owner/repository identity remains unchanged for API calls.
 
@@ -104,7 +104,7 @@ Before choosing the migration mechanism, inventory every direct database access 
 | A and B open the same public repository | Distinct local workspace/cache partitions |
 | A renames GitHub login | Same numeric account ID and same A workspace |
 | A logs out while B remains signed in | Only A session ends; B remains usable |
-| A logs in again | A's own tabs and cache are restored |
+| A logs in again | A's workspace is rebuilt from GitHub; no B data is visible |
 | A has unsaved edits and switches to B | Explicit save/discard/cancel decision; no silent cross-account transfer |
 | Startup identity lookup fails | No account-scoped cache is hydrated |
 | Old unscoped records exist | Kept isolated as legacy/unassigned until a deliberate migration path |
@@ -113,7 +113,7 @@ Before choosing the migration mechanism, inventory every direct database access 
 ## 6. Non-goals
 
 - Do not change the visual design or repository picker UX unless required by the identity gate.
-- Do not clear all account caches on ordinary logout.
+- Do not clear any other account's cache on logout; clear only the current account's data after the existing explicit unsaved-work confirmation.
 - Do not use GitHub login name as a permanent account identifier.
 - Do not change remote GitHub repository contents or clone/download full repositories.
 - Do not combine account isolation with the HTML preview, Error Boundary, mutation-lock, or remote-only Working Tree stages.
