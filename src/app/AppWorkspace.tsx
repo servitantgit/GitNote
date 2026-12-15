@@ -22,19 +22,23 @@ type SaveState = 'loading' | 'saved' | 'pending' | 'saving' | 'error';
 type BinaryUiState = { dirty: boolean; saveState: SaveState; printRequest: number; downloadRequest: number };
 
 export interface AppWorkspaceProps {
-  workspace: WorkspaceSnapshot | null;
-  activeRepositoryId: string;
-  notes: DocumentRecord[];
-  binaryDocuments: Record<string, BinaryDocumentRecord>;
-  binaryUiState: Record<string, BinaryUiState>;
-  binarySaveRequests: Record<string, number>;
-  activeNote: DocumentRecord | null;
-  activeBinaryDocument: BinaryDocumentRecord | null;
-  activeBinaryUi: BinaryUiState | null;
-  activeBinaryHandler: DocumentHandlerDescriptor | null;
-  binaryHandlers: Record<string, DocumentHandlerDescriptor>;
-  activeTab: WorkspaceTab | null;
-  activeTabElementRef: RefObject<HTMLDivElement | null>;
+  workspace: {
+    snapshot: WorkspaceSnapshot | null;
+    activeRepositoryId: string;
+    activeTab: WorkspaceTab | null;
+    activeTabElementRef: RefObject<HTMLDivElement | null>;
+  };
+  documents: {
+    notes: DocumentRecord[];
+    binaryDocuments: Record<string, BinaryDocumentRecord>;
+    binaryUiState: Record<string, BinaryUiState>;
+    binarySaveRequests: Record<string, number>;
+    activeNote: DocumentRecord | null;
+    activeBinaryDocument: BinaryDocumentRecord | null;
+    activeBinaryUi: BinaryUiState | null;
+    activeBinaryHandler: DocumentHandlerDescriptor | null;
+    binaryHandlers: Record<string, DocumentHandlerDescriptor>;
+  };
   editor: {
     editorStates: Map<string, EditorState>;
     scrollPosition?: DocumentScrollPosition;
@@ -83,23 +87,25 @@ export interface AppWorkspaceProps {
     activeRepositoryId: string;
     noteCanDiscard: boolean;
   };
-  documentTheme: 'light' | 'dark' | 'auto';
+  appearance: { documentTheme: 'light' | 'dark' | 'auto' };
 }
 
 export function AppWorkspace(props: AppWorkspaceProps) {
-  const { workspace, activeRepositoryId, notes, binaryDocuments, binaryUiState, binarySaveRequests, activeNote, activeBinaryDocument, activeBinaryUi, activeBinaryHandler, binaryHandlers, activeTab, activeTabElementRef, editor, actions, status } = props;
+  const { snapshot: workspaceSnapshot, activeRepositoryId, activeTab, activeTabElementRef } = props.workspace;
+  const { notes, binaryDocuments, binaryUiState, binarySaveRequests, activeNote, activeBinaryDocument, activeBinaryUi, activeBinaryHandler, binaryHandlers } = props.documents;
+  const { editor, actions, status, appearance } = props;
 
   return (
     <section className="document-area">
       <div className="document-tabs" role="tablist" aria-label="Відкриті документи">
-        {workspace?.tabs.map(tab => {
+        {workspaceSnapshot?.tabs.map(tab => {
           const documentId = workspaceTabDocumentId(tab);
           const isNote = workspaceTabDocumentType(tab) === 'note';
           const note = isNote ? notes.find(item => item.id === documentId) : null;
           const binary = !isNote ? binaryDocuments[documentId] : null;
           const title = note?.title || binary?.title || tab.title || 'Без назви';
           const inactive = tab.repositoryId !== activeRepositoryId;
-          const tabRepository = workspace.repositories.find(repository => repository.id === tab.repositoryId);
+          const tabRepository = workspaceSnapshot.repositories.find(repository => repository.id === tab.repositoryId);
           const tabContextTitle = tabRepository
             ? `Репозиторій: ${tabRepository.owner}/${tabRepository.name}${inactive ? '. Неактивний репозиторій: синхронізація цієї вкладки недоступна, доки не перемкнетеся на нього.' : '.'}`
             : (inactive ? 'Репозиторій не активний. Синхронізація цієї вкладки недоступна.' : title);
@@ -107,8 +113,8 @@ export function AppWorkspace(props: AppWorkspaceProps) {
             ? Boolean(note && note.repositoryId !== 'local-workspace' && note.syncState !== 'clean')
             : Boolean(binary && binary.repositoryId !== 'local-workspace' && (binary.syncState !== 'clean' || binaryUiState[documentId]?.dirty));
           return (
-            <div ref={tab.id === workspace.activeTabId ? activeTabElementRef : undefined} className={`document-tab${tab.id === workspace.activeTabId ? ' active' : ''}${inactive ? ' inactive' : ''}`} key={tab.id}>
-              <button role="tab" aria-selected={tab.id === workspace.activeTabId} onClick={() => actions.onSelectTab(tab)} title={tabContextTitle}>
+            <div ref={tab.id === workspaceSnapshot.activeTabId ? activeTabElementRef : undefined} className={`document-tab${tab.id === workspaceSnapshot.activeTabId ? ' active' : ''}${inactive ? ' inactive' : ''}`} key={tab.id}>
+              <button role="tab" aria-selected={tab.id === workspaceSnapshot.activeTabId} onClick={() => actions.onSelectTab(tab)} title={tabContextTitle}>
                 {inactive && <LockKeyhole size={12} />}
                 <span>{title}</span>
                 {hasUncommittedChanges && <span className="tab-dirty-indicator" aria-label="Є незбережені зміни" title="Є незбережені зміни">•</span>}
@@ -173,7 +179,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
       )}
 
       <div className="workspace-document-stack">
-        {workspace?.tabs.filter(tab => workspaceTabDocumentType(tab) === 'binary').map(tab => {
+        {workspaceSnapshot?.tabs.filter(tab => workspaceTabDocumentType(tab) === 'binary').map(tab => {
           const documentId = workspaceTabDocumentId(tab);
           const document = binaryDocuments[documentId];
           if (!document) return null;
@@ -181,7 +187,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
           if (!handler) return null;
           const { viewer, capabilities } = handler;
           const ui = binaryUiState[documentId] ?? { dirty: false, saveState: 'saved' as SaveState, printRequest: 0, downloadRequest: 0 };
-          const active = tab.id === workspace.activeTabId;
+          const active = tab.id === workspaceSnapshot.activeTabId;
           const save = async (content: Blob) => actions.onSaveBinaryContent(documentId, content);
           const dirty = (value: boolean) => actions.onBinaryDirtyChange(documentId, value);
           const error = (value: Error) => actions.onBinaryError(value);
@@ -190,7 +196,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
               {viewer === 'image' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження переглядача зображень…</div>}><ImageDocumentViewer document={document} /></Suspense>
                 : viewer === 'pdf' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження переглядача PDF…</div>}><PdfDocumentViewer document={document} printRequest={ui.printRequest} /></Suspense>
                   : viewer === 'html' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження редактора HTML…</div>}>
-                    <HtmlDocumentViewer document={document} editable={capabilities.edit} theme={props.documentTheme} onSave={save} onDirtyChange={dirty} onError={error} printRequest={ui.printRequest} downloadRequest={ui.downloadRequest} saveRequest={binarySaveRequests[documentId] ?? 0} onSaveRequestHandled={() => actions.onBinarySaveRequestHandled(documentId)} />
+                    <HtmlDocumentViewer document={document} editable={capabilities.edit} theme={appearance.documentTheme} onSave={save} onDirtyChange={dirty} onError={error} printRequest={ui.printRequest} downloadRequest={ui.downloadRequest} saveRequest={binarySaveRequests[documentId] ?? 0} onSaveRequestHandled={() => actions.onBinarySaveRequestHandled(documentId)} />
                   </Suspense>
                     : viewer === 'office' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження редактора документа…</div>}>
                       <OfficeDocumentViewer document={document} editable={capabilities.edit} onSave={save} onDirtyChange={dirty} onError={error} printRequest={ui.printRequest} downloadRequest={ui.downloadRequest} saveRequest={binarySaveRequests[documentId] ?? 0} onSaveRequestHandled={() => actions.onBinarySaveRequestHandled(documentId)} />
