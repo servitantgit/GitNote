@@ -199,9 +199,9 @@ export class GitNotesDatabase extends Dexie {
     // after an awaited network/compression operation. The cleanup transaction
     // is the only transaction allowed to delete the cache while the lock is held.
     for (const table of this.tables) {
-      table.hook('creating').subscribe((_key, _value, transaction) => this.assertWriteAllowed(transaction));
-      table.hook('updating').subscribe((_changes, _key, _value, transaction) => this.assertWriteAllowed(transaction));
-      table.hook('deleting').subscribe((_key, _value, transaction) => this.assertWriteAllowed(transaction));
+      table.hook('creating', (_key, _value, transaction) => this.assertWriteAllowed(transaction));
+      table.hook('updating', (_changes, _key, _value, transaction) => this.assertWriteAllowed(transaction));
+      table.hook('deleting', (_key, _value, transaction) => this.assertWriteAllowed(transaction));
     }
   }
 
