@@ -1,6 +1,5 @@
 import { useCallback, useMemo } from 'react';
 import { create } from 'zustand';
-import type { SetStateAction } from 'react';
 import { WorkspaceManager, type WorkspaceRepository, type WorkspaceSnapshot, type WorkspaceTab } from '../../core/domain/workspace';
 import { workspaceStore } from '../../infrastructure/storage/database';
 
@@ -15,7 +14,6 @@ const LOCAL_REPOSITORY: WorkspaceRepository = {
 
 interface WorkspaceSessionStore {
   workspace: WorkspaceSnapshot | null;
-  setWorkspace: (next: SetStateAction<WorkspaceSnapshot | null>) => void;
   replaceWorkspace: (snapshot: WorkspaceSnapshot | null) => void;
   registerRepository: (repository: WorkspaceRepository) => void;
   removeRepository: (repositoryId: string) => void;
@@ -40,11 +38,6 @@ function applyWorkspaceCommand(
 
 const useWorkspaceSessionStore = create<WorkspaceSessionStore>((set, get) => ({
   workspace: null,
-  setWorkspace: next => set(state => ({
-    workspace: typeof next === 'function'
-      ? (next as (current: WorkspaceSnapshot | null) => WorkspaceSnapshot | null)(state.workspace)
-      : next,
-  })),
   replaceWorkspace: snapshot => set({
     workspace: snapshot ? new WorkspaceManager(snapshot).getSnapshot() : null,
   }),
