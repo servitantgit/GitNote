@@ -71,7 +71,18 @@ function AppEntry() {
     setIdentity({ token, status: 'loading' });
     void resolveGitHubAccountIdentity(token)
       .then(account => {
-        if (!cancelled) setIdentity({ token, status: 'verified', accountId: account.id });
+        if (cancelled) return;
+        try {
+          window.sessionStorage.setItem(GITHUB_ACCOUNT_ID_STORAGE_KEY, String(account.id));
+        } catch {
+          setIdentity({
+            token,
+            status: 'error',
+            message: 'Не вдалося зберегти перевірений ID GitHub-акаунта в сесії браузера.',
+          });
+          return;
+        }
+        setIdentity({ token, status: 'verified', accountId: account.id });
       })
       .catch(error => {
         if (!cancelled) setIdentity({
@@ -101,14 +112,6 @@ function AppEntry() {
           <button type="button" onClick={() => { clearGitHubAccessToken(); window.location.replace('/'); }}>Повернутися до входу</button>
         </main>
       );
-    }
-    // Keep the verified account ID in this tab's session. Stage 3.2 will use it
-    // to select the account-specific persistence partition.
-    try {
-      window.sessionStorage.setItem(GITHUB_ACCOUNT_ID_STORAGE_KEY, String(identity.accountId));
-    } catch {
-      // The verified in-memory identity still gates this mount; persistence setup
-      // will fail closed if the session cannot retain its account scope.
     }
   }
 
