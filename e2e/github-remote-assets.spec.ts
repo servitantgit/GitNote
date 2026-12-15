@@ -23,6 +23,7 @@ test('renders a remote-only repository image from Markdown and caches the origin
     });
     if (url.pathname === '/user') {
       await fulfillJson({ id: 12345, login: 'owner', name: 'Test Owner', avatar_url: 'https://avatars.githubusercontent.com/u/12345' });
+      return;
     } else if (url.pathname.includes('/git/blobs/')) blobRequests.push(url.pathname);
     if (url.pathname === '/user/repos') {
       await fulfillJson([{
