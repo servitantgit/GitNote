@@ -34,7 +34,9 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
     const url = new URL(route.request().url());
     if (method !== 'GET') remoteWrites.push(`${method} ${url.pathname}`);
     const json = (value: unknown, status = 200) => route.fulfill({ status, json: value, headers: { 'access-control-allow-origin': '*' } });
-    if (url.pathname === '/user/repos') {
+    if (url.pathname === '/user') {
+      await json({ id: 12345, login: 'owner', name: 'Test Owner', avatar_url: 'https://avatars.githubusercontent.com/u/12345' });
+    } else if (url.pathname === '/user/repos') {
       await json([{ id: 7, name: 'notes', full_name: 'owner/notes', private: true, description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' } }]);
     } else if (url.pathname === '/repos/owner/notes/branches') {
       await json([{ name: 'main', commit: { sha: 'head-1' } }]);
