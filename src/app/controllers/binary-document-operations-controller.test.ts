@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BinaryDocumentRecord } from '../../core/domain/document-source';
-import type { WorkspaceSnapshot } from '../../core/domain/workspace';
 import {
   createBinaryDocumentOperationsController,
   type BinaryDocumentOperationsContext,
