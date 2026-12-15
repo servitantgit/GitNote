@@ -16,6 +16,13 @@ test('shows the GitNotes landing page and clear entry points', async ({ page }) 
   expect(dimensions.page).toBeLessThanOrEqual(dimensions.viewport);
 });
 
+test('does not mount the workspace on /app without a GitHub session', async ({ page }) => {
+  await page.goto('/app');
+  await expect(page.locator('.landing-page')).toBeVisible();
+  await expect(page.locator('.workspace-file-tree')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Увійти через GitHub' })).toHaveAttribute('href', '/auth/login');
+});
+
 test('routes GitHub OAuth directly to repository and branch selection, then opens the imported workspace', async ({ page }) => {
   await page.route('https://api.github.com/**', async route => {
     if (route.request().method() === 'OPTIONS') {
