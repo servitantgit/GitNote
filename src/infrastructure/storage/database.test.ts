@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createAccountDatabase, createAccountDatabaseSession, LEGACY_DATABASE_NAME } from './database';
+import { createLocalDocumentSources } from './local-document-source';
 
 describe('account database factory', () => {
   it('creates a database namespace from a verified positive numeric account ID', () => {
@@ -69,5 +70,50 @@ describe('account database factory', () => {
     const accountDatabase = createAccountDatabase(101);
     expect(accountDatabase.name).not.toBe(LEGACY_DATABASE_NAME);
     accountDatabase.close();
+  });
+});
+
+
+describe('account-bound document adapters', () => {
+  it('keeps text and binary document operations inside the injected account database', async () => {
+    const firstDatabase = createAccountDatabase(101);
+    const secondDatabase = createAccountDatabase(202);
+    const first = createLocalDocumentSources(firstDatabase);
+    const second = createLocalDocumentSources(secondDatabase);
+    const meta = {
+      id: 'shared-document-id',
+      repositoryId: 'owner/repository:main',
+      title: 'Shared ID',
+      syncState: 'clean' as const,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+
+    try {
+      await first.documentSource.create(meta, 'account 101');
+      await second.documentSource.create(meta, 'account 202');
+
+      expect((await first.documentSource.read(meta.id)).content).toBe('account 101');
+      expect((await second.documentSource.read(meta.id)).content).toBe('account 202');
+
+      const binaryMeta = {
+        ...meta,
+        id: 'shared-binary-id',
+        mediaType: 'application/octet-stream',
+        size: 3,
+      };
+      await first.binaryDocumentSource.create({ ...binaryMeta, content: new Blob(['one']) });
+      await second.binaryDocumentSource.create({ ...binaryMeta, content: new Blob(['two']) });
+
+      expect(await (await first.binaryDocumentSource.read(binaryMeta.id)).content.text()).resolves.toBe('one');
+      expect(await (await second.binaryDocumentSource.read(binaryMeta.id)).content.text()).resolves.toBe('two');
+
+      await first.documentSource.remove(meta.id);
+      expect(await first.documentSource.read(meta.id)).rejects.toThrow('Document not found');
+      expect((await second.documentSource.read(meta.id)).content).toBe('account 202');
+    } finally {
+      firstDatabase.close();
+      secondDatabase.close();
+    }
   });
 });
