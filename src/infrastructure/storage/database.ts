@@ -39,6 +39,8 @@ export interface LocalSearchDocument {
   sourceUpdatedAt: number;
 }
 
+export const LEGACY_DATABASE_NAME = 'gitnote-local';
+
 class GitNotesDatabase extends Dexie {
   drafts!: EntityTable<LocalDraft, 'id'>;
   notes!: EntityTable<LocalNote, 'id'>;
@@ -51,9 +53,8 @@ class GitNotesDatabase extends Dexie {
   remoteFiles!: EntityTable<RemoteFileBaseline, 'id'>;
   remoteManifests!: EntityTable<StoredRemoteRepositoryManifest, 'id'>;
 
-  constructor() {
-    // Keep the existing database name so previously saved GitNote notes remain accessible.
-    super('gitnote-local');
+  constructor(databaseName: string) {
+    super(databaseName);
     this.version(1).stores({ drafts: 'id, repositoryId, path, updatedAt' });
     this.version(2).stores({
       drafts: 'id, repositoryId, path, updatedAt',
@@ -194,7 +195,21 @@ class GitNotesDatabase extends Dexie {
   }
 }
 
-export const database = new GitNotesDatabase();
+/**
+ * Create an isolated persistence namespace for one verified GitHub account.
+ * Call only after /user has validated the immutable numeric account ID.
+ * The returned handle is intentionally explicit; callers must not redirect it
+ * to another account while asynchronous operations are in flight.
+ */
+export function createAccountDatabase(accountId: number): GitNotesDatabase {
+  if (!Number.isSafeInteger(accountId) || accountId <= 0) {
+    throw new RangeError('A verified positive GitHub account ID is required.');
+  }
+  return new GitNotesDatabase(`gitnote-account-${accountId}`);
+}
+
+/** Legacy unassigned database. Keep for compatibility/quarantine only during migration. */
+export const database = new GitNotesDatabase(LEGACY_DATABASE_NAME);
 
 export const draftStore = {
   async save(draft: LocalDraft): Promise<void> { await database.drafts.put(draft); },
