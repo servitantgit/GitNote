@@ -5,7 +5,8 @@ test('shows the GitNotes landing page and clear entry points', async ({ page }) 
 
   await expect(page.getByRole('heading', { name: 'Нотатки й документи. Під вашим контролем.' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Увійти через GitHub' })).toHaveAttribute('href', '/auth/login');
-  await expect(page.getByRole('link', { name: 'Відкрити локальний простір' })).toHaveAttribute('href', '/app');
+  await expect(page.getByRole('link', { name: 'Як це працює' })).toHaveAttribute('href', '#workflow');
+  await expect(page.getByRole('link', { name: 'Відкрити локальний простір' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Різні формати' })).toBeVisible();
   await expect(page.getByText('GitNotes поєднує робочий кеш браузера з вашими GitHub-репозиторіями. Після входу оберіть репозиторій і гілку, а потім працюйте з файлами та керуйте версіями.')).toBeVisible();
 
@@ -59,7 +60,7 @@ test('routes GitHub OAuth directly to repository and branch selection, then open
 
   await page.goto('/#gh_token=example-access-token');
 
-  await expect(page).toHaveURL(/\/app$/);
+  await expect(page).toHaveURL(/\\/app$/);
   await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Доступні репозиторії' })).toContainText('notes');
   await expect.poll(() => page.evaluate(() => window.sessionStorage.getItem('gitnotes.github.access-token')))
