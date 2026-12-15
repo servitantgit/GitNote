@@ -559,6 +559,8 @@ export function App() {
       logoutInProgressRef.current = value;
       setLogoutInProgress(value);
     },
+    lockDatabaseWrites: () => database.lockWrites(),
+    unlockDatabaseWrites: () => database.unlockWrites(),
     invalidatePendingSave: () => documentSave.invalidatePendingSave(),
     invalidateRemoteOpen: () => remoteOpen.invalidate(),
     announceLogout: announceGitNotesLogout,
