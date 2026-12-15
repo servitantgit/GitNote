@@ -35,6 +35,7 @@ const cleanState: ApplicationLogoutState = {
   workingTreeCommitting: false,
   remoteChecking: false,
   remoteOpenLoadingCount: 0,
+  logoutInProgress: false,
   githubConnectionOpen: false,
   workspace,
   notes: [note],
