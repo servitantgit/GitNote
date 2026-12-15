@@ -1,5 +1,9 @@
 import { useEffect, useMemo } from 'react';
 import {
+  createApplicationLogoutController,
+  type ApplicationLogoutControllerDependencies,
+} from '../controllers/application-logout-controller';
+import {
   initializeApplicationWorkspace,
   type ApplicationStartupDependencies,
   type ApplicationStartupResult,
@@ -15,6 +19,8 @@ export interface ApplicationControllerOptions {
   commands: ApplicationRepositoryCommands;
   startup: ApplicationStartupDependencies;
   repository: Omit<ApplicationRepositoryControllerDependencies, 'commands'>;
+  logout: ApplicationLogoutControllerDependencies;
+  logout: ApplicationLogoutControllerDependencies;
   onStartupPreferencesLoaded(preferences: ApplicationStartupResult['preferences']): void;
   onStartupLoaded(result: ApplicationStartupResult): void;
   onStartupError(error: unknown): void;
@@ -26,11 +32,12 @@ export function useApplicationController({
   commands,
   startup,
   repository,
+  logout,
   onStartupPreferencesLoaded,
   onStartupLoaded,
   onStartupError,
   onStartupComplete,
-}: ApplicationControllerOptions): ApplicationRepositoryController {
+}: ApplicationControllerOptions): ApplicationRepositoryController & { logout(): Promise<void> } {
   useEffect(() => {
     let cancelled = false;
     void initializeApplicationWorkspace(commands, startup, {
@@ -51,8 +58,17 @@ export function useApplicationController({
     };
   }, [commands, startup, onStartupComplete, onStartupError, onStartupLoaded, onStartupPreferencesLoaded]);
 
-  return useMemo(
+  const repositoryController = useMemo(
     () => createApplicationRepositoryController({ commands, ...repository }),
     [commands, repository],
+  );
+  const logoutController = useMemo(
+    () => createApplicationLogoutController(logout),
+    [logout],
+  );
+
+  return useMemo(
+    () => ({ ...repositoryController, logout: logoutController.logout }),
+    [repositoryController, logoutController],
   );
 }
