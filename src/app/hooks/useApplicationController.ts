@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react';
+import { createRemoteDocumentRefreshController, type RemoteDocumentRefreshDependencies } from '../controllers/remote-document-refresh-controller';
 import {
   createApplicationLogoutController,
   type ApplicationLogoutControllerDependencies,
@@ -20,6 +21,7 @@ export interface ApplicationControllerOptions {
   startup: ApplicationStartupDependencies;
   repository: Omit<ApplicationRepositoryControllerDependencies, 'commands'>;
   logout: ApplicationLogoutControllerDependencies;
+  remoteDocumentRefresh: RemoteDocumentRefreshDependencies;
   onStartupPreferencesLoaded(preferences: ApplicationStartupResult['preferences']): void;
   onStartupLoaded(result: ApplicationStartupResult): void;
   onStartupError(error: unknown): void;
@@ -32,11 +34,12 @@ export function useApplicationController({
   startup,
   repository,
   logout,
+  remoteDocumentRefresh,
   onStartupPreferencesLoaded,
   onStartupLoaded,
   onStartupError,
   onStartupComplete,
-}: ApplicationControllerOptions): ApplicationRepositoryController & { logout(): Promise<void> } {
+}: ApplicationControllerOptions): ApplicationRepositoryController & { logout(): Promise<void>; refreshRemoteDocument: ReturnType<typeof createRemoteDocumentRefreshController> } {
   useEffect(() => {
     let cancelled = false;
     void initializeApplicationWorkspace(commands, startup, {
@@ -61,13 +64,17 @@ export function useApplicationController({
     () => createApplicationRepositoryController({ commands, ...repository }),
     [commands, repository],
   );
+  const remoteDocumentRefreshController = useMemo(
+    () => createRemoteDocumentRefreshController(remoteDocumentRefresh),
+    [remoteDocumentRefresh],
+  );
   const logoutController = useMemo(
     () => createApplicationLogoutController(logout),
     [logout],
   );
 
   return useMemo(
-    () => ({ ...repositoryController, logout: logoutController.logout }),
-    [repositoryController, logoutController],
+    () => ({ ...repositoryController, logout: logoutController.logout, refreshRemoteDocument: remoteDocumentRefreshController }),
+    [repositoryController, logoutController, remoteDocumentRefreshController],
   );
 }
