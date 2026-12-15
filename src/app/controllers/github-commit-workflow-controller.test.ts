@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import type { WorkspaceRepository, WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { WorkingTreeChange } from '../../core/domain/working-tree';
-import type { GitHubClient } from '../../infrastructure/github/github-client';
+import { GitHubConflictError, type GitHubClient } from '../../infrastructure/github/github-client';
 import {
   createGitHubCommitWorkflowController,
   type GitHubCommitWorkflowContext,
@@ -139,11 +139,11 @@ describe('GitHub commit workflow controller', () => {
   });
 
   it('inspects the remote repository after a branch-head conflict', async () => {
-    const conflict = Object.assign(new Error('conflict'), { name: 'GitHubConflictError' });
+    const conflict = new GitHubConflictError('main', 'expected', 'actual');
     const harness = createHarness({
       executeTreeCommit: vi.fn().mockRejectedValue(conflict),
     });
     await harness.controller.createWorkingTreeCommit();
-    expect(harness.dependencies.inspectRemoteRepository).not.toHaveBeenCalled();
+    expect(harness.dependencies.inspectRemoteRepository).toHaveBeenCalledOnce();
   });
 });
