@@ -48,7 +48,7 @@ export function LandingPage({ githubAuthorized }: LandingPageProps) {
               {githubAuthorized ? <ArrowRight size={18} /> : <Github size={18} />}
               {githubAuthorized ? 'Перейти до робочого простору' : 'Увійти через GitHub'}
             </a>
-            <a className="landing-secondary-action" href="/app">Відкрити локальний простір</a>
+            <a className="landing-secondary-action" href="#workflow">Як це працює</a>
           </div>
           <div className="landing-trust-line"><LockKeyhole size={14} /> Зміни зберігаються у вашому браузері. Автоматичних комітів немає.</div>
         </div>
