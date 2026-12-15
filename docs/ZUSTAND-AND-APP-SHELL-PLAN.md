@@ -1,6 +1,6 @@
 # Zustand and Application Shell: audit and implementation plan
 
-**Status:** Stage 0, Stage 1, Stage 2 and Stage 3 complete; Stage 4 not started.
+**Status:** Stage 0, Stage 1, Stage 2, Stage 3 and Stage 4 complete. Stage 4 verification evidence: [docs/ZUSTAND-AND-APP-SHELL-STAGE4.md](ZUSTAND-AND-APP-SHELL-STAGE4.md).
 **Baseline branch:** `main`
 **Baseline commit:** `e22b697eebb7fab850ba41c4de54f6c06ed25868`
 **Baseline CI:** GitHub Actions run #710 completed successfully for this commit.
@@ -125,7 +125,7 @@ The shell extraction must not change user-visible layout, responsive behavior, a
 
 **Exit gate:** shell renders from supplied props only; no GitHub/storage/domain service imports; existing desktop/mobile and interaction tests pass.
 
-**Completion evidence (2026-12-15):** The presentation regions are now separated into `AppHeader`, `AppSidebar`, `AppWorkspace` and `AppOverlays`, each receiving cohesive typed prop groups. `AppShell` composes the header, notice, sidebar, workspace and overlay slots and applies density from its appearance props; it has no GitHub, storage, WorkspaceManager or document-service imports and performs no application workflows. `App.tsx` remains the application composition/controller adapter: it owns state and passes view models and callbacks into the presentation components. Editor/runtime state and async workflows remain with their existing owners. No CSS or product behavior redesign was part of this extraction. Existing desktop/mobile layout, sidebar interaction, repository, document and logout browser coverage passed alongside unit tests and production build in GitHub Actions run #858 for commit `600c66983c44b49fde58c527a167ea0417f4054e`. The focused `AppShell.test.tsx` verifies region composition/order and density behavior. Stage 3 exit gate is satisfied; Stage 4 has not begun.
+**Completion evidence (2026-12-15):** The presentation regions are now separated into `AppHeader`, `AppSidebar`, `AppWorkspace` and `AppOverlays`, each receiving cohesive typed prop groups. `AppShell` composes the header, notice, sidebar, workspace and overlay slots and applies density from its appearance props; it has no GitHub, storage, WorkspaceManager or document-service imports and performs no application workflows. `App.tsx` remains the application composition/controller adapter: it owns state and passes view models and callbacks into the presentation components. Editor/runtime state and async workflows remain with their existing owners. No CSS or product behavior redesign was part of this extraction. Existing desktop/mobile layout, sidebar interaction, repository, document and logout browser coverage passed alongside unit tests and production build in GitHub Actions run #858 for commit `600c66983c44b49fde58c527a167ea0417f4054e`. The focused `AppShell.test.tsx` verifies region composition/order and density behavior. Stage 3 exit gate is satisfied.
 
 ### Stage 4 — Architecture verification and documentation
 
@@ -136,6 +136,8 @@ The shell extraction must not change user-visible layout, responsive behavior, a
 5. Run the complete required CI suite on the exact final commit.
 
 **Exit gate:** green required CI and documentation matches the code.
+
+**Completion evidence (2026-12-15):** The final architecture audit confirmed that Zustand is the single live owner of the serializable workspace snapshot, typed actions apply the existing `WorkspaceManager` invariants to the latest snapshot atomically, and no long-lived manager remains in the React application. All production workspace snapshot writes now pass through `useWorkspaceSession.persistCurrentWorkspace`; startup normalization no longer creates a second direct IndexedDB write path, and the unused generic `setWorkspace` bypass was removed. Startup hydration reads persisted data and replaces the snapshot through the session API. The presentation shell and its typed regions remain free of GitHub/storage/domain workflows. Detailed findings and exact file scope are recorded in [docs/ZUSTAND-AND-APP-SHELL-STAGE4.md](ZUSTAND-AND-APP-SHELL-STAGE4.md). CI run #865 for commit `680ef25467d39554e14f6d3ac18807c5a3219e2d` completed successfully: Production build, Unit tests and Chromium browser tests all passed. Stage 4 exit gate is satisfied; Stages 0–4 are complete. No release was triggered.
 
 ## 4. Regression risks and safeguards
 
