@@ -113,6 +113,11 @@ The shell extraction must not change user-visible layout, responsive behavior, a
 
 ### Stage 3 — Extract presentation-only AppShell
 
+**Baseline inspection (2026-12-15):** `main` was verified at `28dad3b7f90d12cf8b7b98412c409c93f2e1b87b` with all three required CI jobs successful (run #828). `src/app/App.tsx` contains the top-level header, notice, sidebar, document workspace and overlay composition; the existing `e2e/workspace-layout.spec.ts` covers desktop layout, sidebar collapse/resize/persistence, mobile navigation, compact density and empty workspace. Existing GitHub/logout E2E specs cover repository selection and logout gating. The extraction boundary is limited to typed presentation regions and density; event handlers, state, service calls and workflows remain in `App.tsx` and the existing controllers. CSS ownership and markup within each region are preserved.
+
+**Implementation log:** Introduce `src/app/AppShell.tsx` as a presentation-only layout composer with typed `appearance` and `regions` groups. `App.tsx` supplies header, notice, sidebar, workspace and overlay slots. Add focused component tests for slot composition/order and density. Stage 3 exit gate remains pending until full required CI passes on the exact implementation commit.
+
+
 1. Move top-level layout composition into `src/app/AppShell.tsx` (or an equally clear app-shell module).
 2. Pass cohesive typed view models/callback groups and slots; keep all service calls and business decisions in the controller.
 3. Keep shell-specific presentation state local where appropriate. Do not move ephemeral UI state into Zustand without a cross-component need.
