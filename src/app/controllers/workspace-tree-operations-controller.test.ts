@@ -59,6 +59,7 @@ function createHarness(overrides: Partial<WorkspaceTreeOperationsDependencies> =
     requestConfirmation: vi.fn().mockResolvedValue(true),
     flushPendingNoteSaves: vi.fn().mockResolvedValue(undefined),
     invalidatePendingSave: vi.fn(),
+    createFolder: vi.fn().mockResolvedValue(undefined),
     rename: vi.fn().mockResolvedValue(undefined),
     move: vi.fn().mockResolvedValue(undefined),
     remove: vi.fn().mockResolvedValue(undefined),
@@ -80,6 +81,19 @@ function createHarness(overrides: Partial<WorkspaceTreeOperationsDependencies> =
 }
 
 describe('workspace tree operations controller', () => {
+  it('creates a folder in the selected directory and refreshes the tree', async () => {
+    const harness = createHarness();
+    await harness.controller.createFolder();
+
+    expect(harness.dependencies.requestPrompt).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Створити папку',
+      label: 'Назва папки',
+    }));
+    expect(harness.dependencies.createFolder).toHaveBeenCalledWith('repo-1', 'Folder', 'Renamed');
+    expect(harness.dependencies.refreshFileNodes).toHaveBeenCalledOnce();
+    expect(harness.dependencies.setStorageError).toHaveBeenCalledWith(null);
+  });
+
   it('renames a Markdown note, preserving its extension and refreshing related document state', async () => {
     const harness = createHarness();
     await harness.controller.renameTreeNode(noteNode);
