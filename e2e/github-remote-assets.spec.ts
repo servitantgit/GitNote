@@ -21,7 +21,9 @@ test('renders a remote-only repository image from Markdown and caches the origin
     const fulfillJson = (json: unknown, status = 200) => route.fulfill({
       status, json, headers: { 'access-control-allow-origin': '*' },
     });
-    if (url.pathname.includes('/git/blobs/')) blobRequests.push(url.pathname);
+    if (url.pathname === '/user') {
+      await fulfillJson({ id: 12345, login: 'owner', name: 'Test Owner', avatar_url: 'https://avatars.githubusercontent.com/u/12345' });
+    } else if (url.pathname.includes('/git/blobs/')) blobRequests.push(url.pathname);
     if (url.pathname === '/user/repos') {
       await fulfillJson([{
         id: 42, name: 'notes', full_name: 'owner/notes', private: true,
