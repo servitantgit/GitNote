@@ -188,4 +188,73 @@ describe('useDocumentSave', () => {
     expect(result.current.hasPending()).toBe(true);
     vi.useRealTimers();
   });
+
+  it('runs the queued autosave for a newer edit after an older flush resolves', async () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useDocumentSave());
+    const firstItem = { id: 'note-flush-race', updatedAt: 1, content: 'A' };
+    const secondItem = { id: 'note-flush-race', updatedAt: 2, content: 'B' };
+    let resolveFirstOperation!: () => void;
+    const firstOperation = vi.fn(() => new Promise<void>(resolve => { resolveFirstOperation = resolve; }));
+    const secondOperation = vi.fn(async () => undefined);
+    const onSaved = vi.fn((item: typeof firstItem) => result.current.clearDirty(item.id));
+
+    act(() => {
+      result.current.markContentDirty(firstItem.id);
+      result.current.scheduleAutosave([firstItem], firstOperation, onSaved, vi.fn());
+    });
+
+    let flushPromise!: Promise<void>;
+    act(() => {
+      flushPromise = result.current.flushSave([firstItem], firstOperation, onSaved);
+    });
+    expect(firstOperation).toHaveBeenCalledWith(firstItem);
+
+    act(() => {
+      result.current.markContentDirty(secondItem.id);
+      result.current.scheduleAutosave([secondItem], secondOperation, onSaved, vi.fn());
+    });
+
+    await act(async () => {
+      resolveFirstOperation();
+      await flushPromise;
+    });
+
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(result.current.hasPending()).toBe(true);
+    expect(result.current.saveState).toBe('pending');
+
+    await act(async () => { await vi.runAllTimersAsync(); });
+
+    expect(secondOperation).toHaveBeenCalledWith(secondItem);
+    expect(onSaved).toHaveBeenCalledWith(secondItem);
+    expect(result.current.dirtyNoteIds.current.has(secondItem.id)).toBe(false);
+    expect(result.current.hasPending()).toBe(false);
+    expect(result.current.saveState).toBe('saved');
+    expect(result.current.documentStatuses[secondItem.id]).toBe('saved');
+    vi.useRealTimers();
+  });
+
+  it('keeps dirty markers when a flush operation fails', async () => {
+    const { result } = renderHook(() => useDocumentSave());
+    const item = { id: 'note-flush-failed' };
+    const failure = new Error('Storage unavailable');
+    const operation = vi.fn(async () => { throw failure; });
+    const onSaved = vi.fn();
+
+    act(() => { result.current.markContentDirty(item.id); });
+    let flushPromise!: Promise<void>;
+    act(() => { flushPromise = result.current.flushSave([item], operation, onSaved); });
+
+    await act(async () => {
+      await expect(flushPromise).rejects.toBe(failure);
+    });
+
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(result.current.dirtyNoteIds.current.has(item.id)).toBe(true);
+    expect(result.current.hasPending()).toBe(true);
+    expect(result.current.saveState).toBe('error');
+    expect(result.current.documentStatuses[item.id]).toBe('error');
+  });
+
 });
