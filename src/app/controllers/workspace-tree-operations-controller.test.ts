@@ -59,7 +59,7 @@ function createHarness(overrides: Partial<WorkspaceTreeOperationsDependencies> =
     requestConfirmation: vi.fn().mockResolvedValue(true),
     flushPendingNoteSaves: vi.fn().mockResolvedValue(undefined),
     invalidatePendingSave: vi.fn(),
-    createFolder: vi.fn().mockResolvedValue(undefined),
+    createFolder: vi.fn().mockResolvedValue({ ...folder, path: 'Folder/Renamed', parentPath: 'Folder', name: 'Renamed' }),
     rename: vi.fn().mockResolvedValue(undefined),
     move: vi.fn().mockResolvedValue(undefined),
     remove: vi.fn().mockResolvedValue(undefined),
