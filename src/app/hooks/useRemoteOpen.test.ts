@@ -72,7 +72,6 @@ describe('useRemoteOpen', () => {
     await act(async () => { release(); await first; });
   });
 
-
   it('allows the same repository path to open independently on different branches and reference-counts loading', async () => {
     const mainFile = request('Notes/a.md', 'main');
     const featureFile = request('Notes/a.md', 'feature');
@@ -93,19 +92,20 @@ describe('useRemoteOpen', () => {
     });
 
     expect(calls).toBe(2);
-    expect(result.current.loadingPaths.has('repo-a\\u0000Notes/a.md')).toBe(true);
+    const loadingKey = 'repo-a\u0000Notes/a.md';
+    await waitFor(() => expect(result.current.loadingPaths.has(loadingKey)).toBe(true));
 
     await act(async () => {
       releases[0]();
       await mainOperation;
     });
-    expect(result.current.loadingPaths.has('repo-a\\u0000Notes/a.md')).toBe(true);
+    expect(result.current.loadingPaths.has(loadingKey)).toBe(true);
 
     await act(async () => {
       releases[1]();
       await featureOperation;
     });
-    expect(result.current.loadingPaths.has('repo-a\\u0000Notes/a.md')).toBe(false);
+    expect(result.current.loadingPaths.has(loadingKey)).toBe(false);
   });
 
   it('ignores a stale remote-open failure after a newer navigation starts', async () => {
