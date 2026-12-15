@@ -1266,19 +1266,18 @@ export function App() {
     ),
     workspace: (
       <AppWorkspace
-        workspace={workspace}
-        activeRepositoryId={activeRepositoryId}
-        notes={notes}
-        binaryDocuments={binaryDocumentRecords}
-        binaryUiState={binaryUiState}
-        binarySaveRequests={binarySaveRequests}
-        activeNote={activeNote}
-        activeBinaryDocument={activeBinaryDocument}
-        activeBinaryUi={activeBinaryUi}
-        activeBinaryHandler={activeBinaryHandler}
-        binaryHandlers={binaryHandlers}
-        activeTab={activeTab}
-        activeTabElementRef={activeTabElementRef}
+        workspace={{ snapshot: workspace, activeRepositoryId, activeTab, activeTabElementRef }}
+        documents={{
+          notes,
+          binaryDocuments: binaryDocumentRecords,
+          binaryUiState,
+          binarySaveRequests,
+          activeNote,
+          activeBinaryDocument,
+          activeBinaryUi,
+          activeBinaryHandler,
+          binaryHandlers,
+        }}
         editor={{
           editorStates: editorStatesRef.current,
           scrollPosition: activeNote ? scrollPositionsRef.current.get(activeNote.id) : undefined,
@@ -1374,7 +1373,7 @@ export function App() {
             || dirtyTitleNoteIds.current.has(activeNote.id)
           )),
         }}
-        documentTheme={preferences.theme === 'system' ? 'auto' : preferences.theme === 'black' ? 'dark' : preferences.theme}
+        appearance={{ documentTheme: preferences.theme === 'system' ? 'auto' : preferences.theme === 'black' ? 'dark' : preferences.theme }}
       />
     ),
     overlays: (
