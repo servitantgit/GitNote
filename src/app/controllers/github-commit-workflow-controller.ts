@@ -1,5 +1,6 @@
 import type { SetStateAction } from 'react';
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
+import { workspaceTabDocumentId } from '../../core/domain/workspace';
 import type { WorkspaceRepository, WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { WorkingTreeChange } from '../../core/domain/working-tree';
 import type { GitHubClient } from '../../infrastructure/github/github-client';
@@ -14,7 +15,6 @@ type BinaryUiState = {
   downloadRequest: number;
 };
 type DocumentType = 'note' | 'binary';
-type DocumentCommitResult = Awaited<ReturnType<typeof commitWorkspaceDocument>>;
 type WorkingTreeCommitResult = Awaited<ReturnType<typeof executeWorkingTreeCommit>>;
 
 export interface GitHubCommitWorkflowContext {
@@ -64,7 +64,7 @@ export function createGitHubCommitWorkflowController(dependencies: GitHubCommitW
     const context = dependencies.getContext();
     if (context.workingTreeCommitting) return;
     const snapshot = context.workspace;
-    const tab = snapshot?.tabs.find(item => (item.documentId ?? item.noteId ?? item.id) === documentId);
+    const tab = snapshot?.tabs.find(item => workspaceTabDocumentId(item) === documentId);
     const repository = snapshot?.repositories.find(item => item.id === tab?.repositoryId);
     if (!snapshot || !tab || !repository || repository.id === context.localRepositoryId || snapshot.activeRepositoryId !== repository.id) return;
     const token = dependencies.getAccessToken();
