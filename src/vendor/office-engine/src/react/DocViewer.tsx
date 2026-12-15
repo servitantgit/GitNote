@@ -162,6 +162,8 @@ export interface DocViewerProps {
   fonts?: readonly FontSource[]
   /** Render HTML sources in an opaque-origin sandboxed iframe instead of the Office document conversion. */
   htmlPreview?: boolean
+  /** Explicitly allow active scripts and external requests in the sandboxed HTML preview. */
+  htmlPreviewAllowActiveContent?: boolean
 }
 
 const EXT: Record<string, string> = { docx: '.docx', xlsx: '.xlsx', pptx: '.pptx' }
@@ -273,6 +275,10 @@ function Viewer(props: DocViewerProps) {
   const lastEdit = useRef<'doc' | 'source' | null>(null)
   const fileOps = useRef<FileOps | null>(null)
   const [code, setCode] = useState<string | null>(null)
+  const htmlPreviewDocument = useMemo(
+    () => code === null ? '' : createHtmlPreviewDocument(code, props.htmlPreviewAllowActiveContent === true),
+    [code, props.htmlPreviewAllowActiveContent],
+  )
   const sourceEdited = useRef(false)
   const crlf = useRef(false)
   const reloadTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -701,7 +707,7 @@ function Viewer(props: DocViewerProps) {
         title={`${title || 'HTML'} preview`}
         sandbox="allow-scripts allow-forms allow-modals"
         referrerPolicy="no-referrer"
-        srcDoc={createHtmlPreviewDocument(code)}
+        srcDoc={htmlPreviewDocument}
         style={{ display: 'block', width: '100%', height: '100%', minWidth: 0, minHeight: 0, border: 0, background: '#fff' }}
         data-testid="sandboxed-html-preview"
       />

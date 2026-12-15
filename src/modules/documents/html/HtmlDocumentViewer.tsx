@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createViewerController, DocViewer, useViewerState, type ThemeMode } from '../../../vendor/office-engine';
 import type { BinaryDocumentRecord } from '../../../core/domain/document-source';
 import { downloadDocument } from '../document-download';
@@ -23,6 +23,22 @@ export function HtmlDocumentViewer({ document, editable = true, theme, onSave, o
   const savedBlob = useRef<Blob | null>(null);
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
+  const [allowActiveContent, setAllowActiveContent] = useState(false);
+  const activeContentToggle = (
+    <button
+      type="button"
+      className="de-mode"
+      data-testid="html-preview-active-content-toggle"
+      aria-label={allowActiveContent ? 'Вимкнути активний вміст' : 'Дозволити скрипти й мережу'}
+      aria-pressed={allowActiveContent}
+      title={allowActiveContent
+        ? 'Скрипти та зовнішні запити дозволені для цього перегляду. Натисніть, щоб повернути безпечний режим.'
+        : 'Безпечний режим блокує скрипти та зовнішні запити. Увімкнення може передати вміст документа зовнішнім серверам.'}
+      onClick={() => setAllowActiveContent(value => !value)}
+    >
+      {allowActiveContent ? 'Активний вміст увімкнено' : 'Дозволити скрипти й мережу'}
+    </button>
+  );
 
   useEffect(() => {
     if (printRequest > 0 && !viewerState.loading && viewerState.kind) {
@@ -56,6 +72,8 @@ export function HtmlDocumentViewer({ document, editable = true, theme, onSave, o
         editable={editable}
         theme={theme}
         htmlPreview
+        htmlPreviewAllowActiveContent={allowActiveContent}
+        toolbarExtra={activeContentToggle}
         allowSave
         hideSaveAction
         allowDownload
