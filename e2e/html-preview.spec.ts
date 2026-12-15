@@ -74,9 +74,7 @@ test('updates the sandboxed HTML preview when its source is edited', async ({ pa
   });
 
   await expect(page.getByTestId('sandboxed-html-preview')).toBeVisible();
-  await page.getByRole('button', { name: 'Source', exact: true }).click().catch(() => undefined);
-  const codeToggle = page.getByTestId('de-code-toggle');
-  if (await codeToggle.count()) await codeToggle.click();
+  await page.getByTestId('de-code-toggle').click();
   const source = page.locator('.de-src-input');
   await expect(source).toBeVisible();
   await source.fill('<!doctype html><html><body><p>Updated preview</p></body></html>');
