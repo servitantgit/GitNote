@@ -47,6 +47,7 @@ function AppEntry() {
     return subscribeToGitNotesLogout(() => {
       if (handled) return;
       handled = true;
+      database.lockWrites();
       clearGitHubAccessToken();
       database.close();
       window.location.replace('/');
