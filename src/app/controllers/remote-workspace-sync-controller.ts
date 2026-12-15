@@ -95,8 +95,41 @@ export interface RemoteWorkspaceSyncDependencies {
 
 const LOCAL_REPOSITORY_ID = 'local-workspace';
 
-/** Coordinates full remote refresh and explicit conflict resolution outside App rendering. */
+/** Coordinates remote inspection, refresh and explicit conflict resolution outside App rendering. */
 export function createRemoteWorkspaceSyncController(dependencies: RemoteWorkspaceSyncDependencies) {
+  const inspectRemoteRepository = async (): Promise<void> => {
+    const context = dependencies.getContext();
+    const { activeRepositoryId, activeRepository, workspace, notes, binaryDocuments, binaryUiState, remoteChecking } = context;
+    if (activeRepositoryId === LOCAL_REPOSITORY_ID || remoteChecking) return;
+    dependencies.setRemoteChecking(true);
+    dependencies.setRemoteCheckError(null);
+    try {
+      await dependencies.flushPendingNoteSaves();
+      const token = dependencies.getAccessToken();
+      if (!token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
+      const branch = activeRepository.selectedBranch ?? activeRepository.defaultBranch;
+      const expectedHead = workspace?.repositories.find(item => item.id === activeRepositoryId)?.lastKnownHead ?? '';
+      const client = dependencies.createClient(token, activeRepository.owner, activeRepository.name);
+      const localChanges = await dependencies.readWorkingTree(activeRepositoryId, notes);
+      const unsavedBinaryChanges: WorkingTreeChange[] = Object.values(binaryDocuments)
+        .filter(document => document.repositoryId === activeRepositoryId && document.path && binaryUiState[document.id]?.dirty)
+        .map(document => ({
+          id: `modified:${document.id}`,
+          kind: 'modified',
+          documentId: document.id,
+          documentKind: 'binary',
+          path: document.path!,
+          baseSha: document.baseSha,
+        }));
+      const inspection = await dependencies.inspect(client, activeRepositoryId, branch, expectedHead, [...localChanges, ...unsavedBinaryChanges]);
+      dependencies.setRemoteInspection(inspection);
+    } catch (error) {
+      dependencies.setRemoteCheckError(error instanceof Error ? error.message : 'Не вдалося перевірити віддалені зміни.');
+    } finally {
+      dependencies.setRemoteChecking(false);
+    }
+  };
+
   const refreshRemoteRepository = async (): Promise<void> => {
     const context = dependencies.getContext();
     const { activeRepositoryId, activeRepository, workspace, notes, binaryDocuments, binaryUiState, remoteChecking, saveState } = context;
@@ -287,7 +320,7 @@ export function createRemoteWorkspaceSyncController(dependencies: RemoteWorkspac
     }
   };
 
-  return { refreshRemoteRepository, resolveRemoteConflict };
+  return { inspectRemoteRepository, refreshRemoteRepository, resolveRemoteConflict };
 }
 
 export function createDefaultRemoteWorkspaceSyncDependencies(): Pick<
