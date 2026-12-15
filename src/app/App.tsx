@@ -58,7 +58,6 @@ import './app.css';
 const SearchDialog = lazy(() => import('../modules/search/SearchDialog').then(module => ({ default: module.SearchDialog })));
 
 const LOCAL_REPOSITORY_ID = 'local-workspace';
-const LOCAL_REPOSITORY = { id: LOCAL_REPOSITORY_ID, owner: 'local', name: 'Локальний робочий простір', defaultBranch: 'main', selectedBranch: 'main', isPrivate: undefined };
 const INITIAL_CONTENT = '# Моя перша нотатка\n\nGitNotes — робочий простір для нотаток і документів із Git-контролем версій.\n\n- Source: редагування Markdown\n- Live: Source і Preview поруч із синхронізованою прокруткою\n- Preview: режим читання';
 
 async function listWorkspaceTree(repositoryId: string, parentPath = ''): Promise<WorkspaceFileNode[]> {
