@@ -55,6 +55,8 @@ function createHarness(
     requestConfirmation: vi.fn().mockResolvedValue(true),
     setStorageError: vi.fn(),
     setLogoutInProgress: vi.fn((value: boolean) => { events.push(value ? 'logout-started' : 'logout-reset'); }),
+    lockDatabaseWrites: vi.fn(() => { events.push('lock-writes'); }),
+    unlockDatabaseWrites: vi.fn(() => { events.push('unlock-writes'); }),
     invalidatePendingSave: vi.fn(() => { events.push('invalidate-save'); }),
     invalidateRemoteOpen: vi.fn(() => { events.push('invalidate-remote'); }),
     announceLogout: vi.fn(() => { events.push('announce'); }),
@@ -194,6 +196,7 @@ describe('application logout controller', () => {
     }));
     expect(harness.events).toEqual([
       'logout-started',
+      'lock-writes',
       'invalidate-save',
       'invalidate-remote',
       'announce',
@@ -213,6 +216,7 @@ describe('application logout controller', () => {
     await harness.controller.logout();
 
     expect(harness.dependencies.setLogoutInProgress).toHaveBeenNthCalledWith(1, true);
+    expect(harness.dependencies.unlockDatabaseWrites).toHaveBeenCalledOnce();
     expect(harness.dependencies.setLogoutInProgress).toHaveBeenNthCalledWith(2, false);
     expect(harness.dependencies.setStorageError).toHaveBeenCalledWith(
       'Не вдалося безпечно завершити вихід. Повторіть спробу. storage unavailable',
