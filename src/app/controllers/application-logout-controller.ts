@@ -1,7 +1,6 @@
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import type { WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { WorkingTreeChange } from '../../core/domain/working-tree';
-import type { WorkspaceActionDialogRequest } from '../../modules/workspace/WorkspaceActionDialog';
 
 export type ApplicationLogoutSaveState = 'loading' | 'saved' | 'pending' | 'saving' | 'error';
 
