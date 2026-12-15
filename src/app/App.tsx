@@ -46,6 +46,7 @@ import { cacheRemoteWorkspaceFile } from '../infrastructure/storage/local-worksp
 import { persistRemoteManifestWorkspace, remoteManifestStore } from '../infrastructure/storage/remote-manifest-store';
 import { commitWorkspaceDocument } from '../infrastructure/github/commit-working-tree';
 import { executeWorkingTreeCommit } from './services/execute-working-tree-commit';
+import { inspectRemoteWorkspace } from './controllers/remote-inspection-workflow';
 import { announceGitNotesLogout, clearGitHubAccessToken, GITHUB_REPOSITORY_PICKER_PENDING_KEY, readGitHubAccessToken } from '../infrastructure/github/github-session';
 import { clearGitNotesBrowserData } from '../infrastructure/storage/logout-cleanup';
 import { useRemoteOpen } from './hooks/useRemoteOpen';
@@ -1496,22 +1497,15 @@ export function App() {
     setRemoteChecking(true);
     setRemoteCheckError(null);
     try {
-      await flushPendingNoteSaves();
-      const token = readGitHubAccessToken();
-      if (!token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
-      const branch = activeRepository.selectedBranch ?? activeRepository.defaultBranch;
-      const expectedHead = workspace?.repositories.find(repository => repository.id === activeRepositoryId)?.lastKnownHead ?? '';
-      const client = new GitHubClient(token, activeRepository.owner, activeRepository.name);
-      const localChanges = await readWorkingTree(activeRepositoryId, notes);
-      const unsavedBinaryChanges: WorkingTreeChange[] = Object.values(binaryDocumentRecords)
-        .filter(document => document.repositoryId === activeRepositoryId && document.path && binaryUiState[document.id]?.dirty)
-        .map(document => ({
-          id: `modified:${document.id}`, kind: 'modified' as const, documentId: document.id,
-          documentKind: 'binary' as const, path: document.path!, baseSha: document.baseSha,
-        }));
-      const inspection = await inspectRemoteRepository(
-        client, activeRepositoryId, branch, expectedHead, [...localChanges, ...unsavedBinaryChanges],
-      );
+      const inspection = await inspectRemoteWorkspace({
+        repository: activeRepository,
+        workspace,
+        notes,
+        binaryDocuments: Object.values(binaryDocumentRecords),
+        binaryDirtyById: Object.fromEntries(Object.entries(binaryUiState).map(([id, state]) => [id, state.dirty])),
+        accessToken: readGitHubAccessToken(),
+        flushPendingNoteSaves,
+      });
       setRemoteInspection(inspection);
     } catch (error) {
       setRemoteCheckError(error instanceof Error ? error.message : 'Не вдалося перевірити віддалені зміни.');
