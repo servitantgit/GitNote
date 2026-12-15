@@ -103,21 +103,21 @@ describe('application repository controller', () => {
     await harness.controller.connectGitHubRepository(selection);
 
     expect(harness.dependencies.prepareRepositoryHead).toHaveBeenCalledWith(
-      'github:owner/notes:main',
+      'github:owner/notes#main',
       'main',
       undefined,
     );
     expect(harness.commands.registerRepository).toHaveBeenLastCalledWith(expect.objectContaining({
-      id: 'github:owner/notes:main',
+      id: 'github:owner/notes#main',
       owner: 'owner',
       name: 'notes',
       selectedBranch: 'main',
       isPrivate: true,
       lastKnownHead: 'head-123',
     }));
-    expect(harness.commands.activateRepository).toHaveBeenLastCalledWith('github:owner/notes:main');
+    expect(harness.commands.activateRepository).toHaveBeenLastCalledWith('github:owner/notes#main');
     expect(harness.dependencies.setNotes).toHaveBeenCalledWith([loadedNote]);
-    expect(harness.dependencies.refreshFileNodes).toHaveBeenCalledWith('github:owner/notes:main');
+    expect(harness.dependencies.refreshFileNodes).toHaveBeenCalledWith('github:owner/notes#main');
     expect(harness.dependencies.persistWorkspace).toHaveBeenCalledOnce();
     expect(harness.dependencies.closeRepositoryPicker).toHaveBeenCalledOnce();
   });
@@ -127,7 +127,7 @@ describe('application repository controller', () => {
     await harness.controller.connectGitHubRepository({ ...selection, branch: 'develop' }, false);
 
     expect(harness.dependencies.prepareRepositoryHead).toHaveBeenCalledWith(
-      'github:owner/notes:develop',
+      'github:owner/notes#develop',
       'develop',
       undefined,
     );
@@ -149,7 +149,7 @@ describe('application repository controller', () => {
 
   it('does not connect before workspace hydration or without a GitHub token', async () => {
     const notReady = createHarness({ getWorkspace: vi.fn(() => null) });
-    await expect(notReady.controller.connectGitHubRepository(selection)).rejects.toThrow('Робочий простір ще не готовий.');
+    await expect(notReady.controller.connectGitHubRepository(selection)).rejects.toThrow('Авторизація GitHub відсутня.');
     expect(notReady.dependencies.flushPendingNoteSaves).not.toHaveBeenCalled();
 
     const noToken = createHarness({ getAccessToken: vi.fn(() => null) });
