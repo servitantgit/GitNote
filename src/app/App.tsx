@@ -1203,7 +1203,7 @@ export function App() {
     ),
     notice: (
       storageError ? <div className="storage-error" role="alert"><pre>{storageError}</pre><button type="button" className="storage-error-copy" aria-label="Копіювати діагностику" onClick={() => { if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(storageError); }}><Copy size={14} />Копіювати</button></div> : null
-    ),,
+    ),
     sidebar: (
       <>
       {sidebarOpen && <button type="button" className="sidebar-backdrop" aria-label="Закрити навігацію" onClick={toggleSidebar} />}
