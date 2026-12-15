@@ -805,8 +805,8 @@ export function App() {
   });
 
 
-  const refreshRemoteDocument = applicationController.refreshRemoteDocument;
-  inspectRemoteRepositoryRef.current = applicationController.inspectRemoteRepository;
+  const refreshRemoteDocument = applicationController.remote.refreshDocument;
+  inspectRemoteRepositoryRef.current = applicationController.remote.inspectRemoteRepository;
   refreshRemoteDocumentRef.current = refreshRemoteDocument;
 
   const discardActiveDocument = useCallback(async (documentId: string, documentType: 'note' | 'binary') => {
@@ -848,7 +848,7 @@ export function App() {
     );
   }, [activeTab, refreshRemoteDocument, saveState, workspace]);
 
-  const saveActiveDocumentToGitHub = applicationController.saveActiveDocumentToGitHub;
+  const saveActiveDocumentToGitHub = applicationController.githubCommits.saveActiveDocumentToGitHub;
 
   const requestBinarySave = useCallback((documentId: string, publishToGitHub: boolean) => {
     const document = binaryDocumentRecords[documentId];
@@ -862,7 +862,8 @@ export function App() {
     setBinarySaveRequests(current => ({ ...current, [documentId]: (current[documentId] ?? 0) + 1 }));
   }, [binaryDocumentRecords, binaryUiState, saveActiveDocumentToGitHub, workingTreeCommitting]);
 
-  const { createFolder, renameTreeNode, moveTreeNode, deleteTreeNode, createOfficeDocument, importBinaryDocument, saveBinaryDocument, deleteActiveBinaryDocument } = applicationController;
+  const { createFolder, renameTreeNode, moveTreeNode, deleteTreeNode } = applicationController.tree;
+  const { createOfficeDocument, importBinaryDocument, saveBinaryDocument, deleteActiveBinaryDocument } = applicationController.binaryDocuments;
 
   const openBinaryDocument = useCallback(async (id: string) => {
     remoteOpen.invalidate();
@@ -1144,9 +1145,11 @@ export function App() {
     scrollPositionsRef.current.set(documentId, position);
   }, [notes]);
 
-  const { selectLocalWorkspace, connectGitHubRepository, logout, inspectRemoteRepository, refreshRemoteRepository, resolveRemoteConflict } = applicationController;
+  const { selectLocalWorkspace, connectGitHubRepository } = applicationController.repository;
+  const { logout } = applicationController;
+  const { inspectRemoteRepository, refreshRemoteRepository, resolveRemoteConflict } = applicationController.remote;
 
-  const createWorkingTreeCommit = applicationController.createWorkingTreeCommit;
+  const createWorkingTreeCommit = applicationController.githubCommits.createWorkingTreeCommit;
 
   const isRemoteRepository = activeRepositoryId !== LOCAL_REPOSITORY_ID;
   const activeBinaryOpenTarget = activeBinaryDocument
