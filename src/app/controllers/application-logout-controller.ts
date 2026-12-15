@@ -10,6 +10,7 @@ export interface ApplicationLogoutState {
   workingTreeCommitting: boolean;
   remoteChecking: boolean;
   remoteOpenLoadingCount: number;
+  logoutInProgress: boolean;
   githubConnectionOpen: boolean;
   workspace: WorkspaceSnapshot | null;
   notes: DocumentRecord[];
@@ -50,9 +51,9 @@ export function createApplicationLogoutController(
 
   return {
     async logout() {
-      if (inProgress) return;
-
       const state = dependencies.getState();
+      if (inProgress || state.logoutInProgress) return;
+
       const binarySaveInProgress = Object.values(state.binaryUiState).some(item => item.saveState === 'saving');
       if (state.saveState === 'saving' || binarySaveInProgress || state.workingTreeCommitting || state.remoteChecking
         || state.remoteOpenLoadingCount > 0 || state.githubConnectionOpen) {
