@@ -45,6 +45,7 @@ export function useApplicationController({
 }: ApplicationControllerOptions): ApplicationRepositoryController & {
   logout(): Promise<void>;
   refreshRemoteDocument: ReturnType<typeof createRemoteDocumentRefreshController>;
+  inspectRemoteRepository: ReturnType<typeof createRemoteWorkspaceSyncController>['inspectRemoteRepository'];
   refreshRemoteRepository: ReturnType<typeof createRemoteWorkspaceSyncController>['refreshRemoteRepository'];
   resolveRemoteConflict: ReturnType<typeof createRemoteWorkspaceSyncController>['resolveRemoteConflict'];
 } {
