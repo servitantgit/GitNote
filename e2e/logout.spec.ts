@@ -55,7 +55,7 @@ async function readGitNotesStorage(page: import('@playwright/test').Page) {
 
 test('logout warns about local-only data, clears account data and preserves device preferences', async ({ page }) => {
   await page.goto('/');
-  await page.route('https://api.github.com/user', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ login: 'test-user', name: 'Test User', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' }) }));
+  await page.route('https://api.github.com/user', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 1, login: 'test-user', name: 'Test User', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' }) }));
   await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-access-token'));
   const githubWrites: string[] = [];
   page.on('request', request => {
