@@ -22,3 +22,11 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   lineWrapping: true, lineNumbers: true, outlineOpenByDefault: false, minimapOpenByDefault: false,
   restoreTabs: true, rememberSidebarState: false, sidebarOpen: true,
 };
+
+/**
+ * Keep presentation and editor preferences on this device, but never carry
+ * repository tab restoration state into the next authenticated session.
+ */
+export function retainDevicePreferencesAfterLogout(value: AppPreferences): AppPreferences {
+  return { ...value, restoreTabs: DEFAULT_PREFERENCES.restoreTabs };
+}
