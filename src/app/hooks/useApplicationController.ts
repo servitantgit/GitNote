@@ -9,6 +9,7 @@ import {
 export interface ApplicationControllerOptions {
   commands: ApplicationWorkspaceCommands;
   startup: ApplicationStartupDependencies;
+  onStartupPreferencesLoaded(preferences: ApplicationStartupResult['preferences']): void;
   onStartupLoaded(result: ApplicationStartupResult): void;
   onStartupError(error: unknown): void;
   onStartupComplete(): void;
@@ -18,16 +19,20 @@ export interface ApplicationControllerOptions {
 export function useApplicationController({
   commands,
   startup,
+  onStartupPreferencesLoaded,
   onStartupLoaded,
   onStartupError,
   onStartupComplete,
 }: ApplicationControllerOptions): void {
   useEffect(() => {
     let cancelled = false;
-    void initializeApplicationWorkspace(commands, startup, () => cancelled)
+    void initializeApplicationWorkspace(commands, startup, {
+      isCancelled: () => cancelled,
+      onPreferencesLoaded: onStartupPreferencesLoaded,
+      onWorkspaceLoaded: onStartupLoaded,
+    })
       .then(result => {
         if (cancelled || !result) return;
-        onStartupLoaded(result);
         onStartupComplete();
       })
       .catch(error => {
@@ -37,5 +42,5 @@ export function useApplicationController({
     return () => {
       cancelled = true;
     };
-  }, [commands, startup, onStartupComplete, onStartupError, onStartupLoaded]);
+  }, [commands, startup, onStartupComplete, onStartupError, onStartupLoaded, onStartupPreferencesLoaded]);
 }
