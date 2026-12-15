@@ -84,7 +84,7 @@ export function createApplicationLogoutController(
           unsavedDocumentCount ? 'Документів і файлових змін, не збережених у GitHub: ' + unsavedDocumentCount + '.' : '',
           attachmentCount ? 'Вкладень, які зараз зберігаються лише в браузері: ' + attachmentCount + '.' : '',
           'Після підтвердження буде очищено локальні документи, Blobs, індекси, manifests, Git-базові версії та стан робочого простору. Вміст репозиторіїв GitHub не змінюється.',
-        ].filter(Boolean).join('\\n\\n');
+        ].filter(Boolean).join('\n\n');
         const confirmed = await dependencies.requestConfirmation({
           title: 'Вийти з акаунта?',
           message: hasUnsavedData
