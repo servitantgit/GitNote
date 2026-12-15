@@ -75,7 +75,7 @@ export function createRemoteDocumentRefreshController(dependencies: RemoteDocume
       const localDirtyAtOpen = documentType === 'note'
         ? Boolean(noteAtOpen && (noteAtOpen.syncState !== 'clean' || dirtyNoteIds.has(documentId) || dirtyTitleNoteIds.has(documentId)))
         : Boolean(binaryAtOpen && (binaryAtOpen.syncState !== 'clean' || binaryUiState[documentId]?.dirty));
-      const record = documentType === 'note' ? await readNote(documentId) : await readBinaryDocument(documentId);
+      const record = documentType === 'note' ? await readNote(documentId) : await readBinaryDocumentIfPresent(documentId);
       if (!record) return;
       if (!record.path) return;
 
@@ -172,8 +172,8 @@ export function createRemoteDocumentRefreshController(dependencies: RemoteDocume
         }
       }
       for (const id of removedIds) {
-        editorStates.delete(id);
-        scrollPositions.delete(id);
+        deleteEditorState(id);
+        deleteScrollPosition(id);
         dirtyNoteIds.delete(id);
         dirtyTitleNoteIds.delete(id);
         commands.closeTab(`note:${id}`);
