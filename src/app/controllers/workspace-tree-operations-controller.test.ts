@@ -88,7 +88,6 @@ describe('workspace tree operations controller', () => {
     expect(harness.dependencies.rename).toHaveBeenCalledWith('repo-1', 'Folder/Note.md', 'Renamed.md');
     expect(harness.dependencies.readNotes).toHaveBeenCalledOnce();
     expect(harness.dependencies.setNotes).toHaveBeenCalledWith([{ ...note, path: 'Folder/Renamed.md', title: 'Renamed' }]);
-    expect(harness.dependencies.commands.updateTab).toHaveBeenCalledWith('binary:binary-1', { title: 'Sheet.xlsx' });
     expect(harness.dependencies.refreshFileNodes).toHaveBeenCalledOnce();
     expect(harness.dependencies.persistWorkspace).toHaveBeenCalledOnce();
     expect(harness.dependencies.setStorageError).toHaveBeenCalledWith(null);
@@ -99,6 +98,7 @@ describe('workspace tree operations controller', () => {
     await harness.controller.moveTreeNode(folder, 'Archive');
 
     expect(harness.dependencies.move).toHaveBeenCalledWith('repo-1', 'Folder', 'Archive');
+    expect(harness.dependencies.commands.updateTab).toHaveBeenCalledWith('binary:binary-1', { title: 'Sheet.xlsx' });
     expect(harness.dependencies.setSelectedFolderPath).toHaveBeenCalledWith(expect.any(Function));
     const update = vi.mocked(harness.dependencies.setSelectedFolderPath).mock.calls[0][0];
     expect(typeof update).toBe('function');
@@ -131,8 +131,9 @@ describe('workspace tree operations controller', () => {
   });
 
   it('does not delete while a save is active and respects confirmation cancellation', async () => {
+    const savingContext = createHarness().context;
     const saving = createHarness({
-      getContext: vi.fn(() => ({ ...createHarness().context, saveState: 'saving' })),
+      getContext: vi.fn(() => ({ ...savingContext, saveState: 'saving' })),
     });
     await saving.controller.deleteTreeNode(folder);
     expect(saving.dependencies.requestConfirmation).not.toHaveBeenCalled();
