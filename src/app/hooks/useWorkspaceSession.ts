@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useMemo } from 'react';
 import { create } from 'zustand';
 import type { SetStateAction } from 'react';
 import { WorkspaceManager, type WorkspaceRepository, type WorkspaceSnapshot, type WorkspaceTab } from '../../core/domain/workspace';
@@ -34,20 +34,6 @@ const useWorkspaceSessionStore = create<WorkspaceSessionStore>((set) => ({
 
 /** Shared workspace session source of truth for repositories, tabs and active selection. */
 export function useWorkspaceSession() {
-  const managerRef = useRef<WorkspaceManager | null>(null);
-  const setManager = useCallback((manager: WorkspaceManager | null) => {
-    managerRef.current = manager;
-  }, []);
-  const getManager = useCallback(() => managerRef.current, []);
-  const persistWorkspace = useCallback((
-    manager: WorkspaceManager,
-    options?: { skip?: boolean; onError?: (error: unknown) => void },
-  ) => {
-    if (options?.skip) return;
-    const snapshot = manager.getSnapshot();
-    useWorkspaceSessionStore.getState().setWorkspace(snapshot);
-    void workspaceStore.save(snapshot).catch(error => options?.onError?.(error));
-  }, []);
   const persistCurrentWorkspace = useCallback((options?: { skip?: boolean; onError?: (error: unknown) => void }) => {
     if (options?.skip) return;
     const snapshot = useWorkspaceSessionStore.getState().workspace;
@@ -76,6 +62,6 @@ export function useWorkspaceSession() {
 
   return {
     workspace, setWorkspace, activeTab, activeRepositoryId, activeRepository, inactiveTabIds,
-    managerRef, setManager, getManager, persistWorkspace, persistCurrentWorkspace, commands,
+    persistCurrentWorkspace, commands,
   };
 }
