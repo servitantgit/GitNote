@@ -118,7 +118,6 @@ export function createApplicationRepositoryController(
       await refreshFileNodes(repositoryId);
       await persistWorkspace();
       clearRemoteInspection();
-      clearStorageError();
       if (closePicker) closeRepositoryPicker();
     },
   };
