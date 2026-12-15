@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { createRemoteDocumentRefreshController, type RemoteDocumentRefreshDependencies } from '../controllers/remote-document-refresh-controller';
 import { createRemoteWorkspaceSyncController, type RemoteWorkspaceSyncDependencies } from '../controllers/remote-workspace-sync-controller';
+import { createWorkspaceTreeOperationsController, type WorkspaceTreeOperationsDependencies } from '../controllers/workspace-tree-operations-controller';
 import {
   createApplicationLogoutController,
   type ApplicationLogoutControllerDependencies,
@@ -23,7 +24,8 @@ export interface ApplicationControllerOptions {
   repository: Omit<ApplicationRepositoryControllerDependencies, 'commands'>;
   logout: ApplicationLogoutControllerDependencies;
   remoteDocumentRefresh: RemoteDocumentRefreshDependencies;
-  remoteWorkspaceSync: RemoteWorkspaceSyncDependencies;\n  treeOperations: WorkspaceTreeOperationsDependencies;
+  remoteWorkspaceSync: RemoteWorkspaceSyncDependencies;
+  treeOperations: WorkspaceTreeOperationsDependencies;
   onStartupPreferencesLoaded(preferences: ApplicationStartupResult['preferences']): void;
   onStartupLoaded(result: ApplicationStartupResult): void;
   onStartupError(error: unknown): void;
@@ -38,6 +40,7 @@ export function useApplicationController({
   logout,
   remoteDocumentRefresh,
   remoteWorkspaceSync,
+  treeOperations,
   onStartupPreferencesLoaded,
   onStartupLoaded,
   onStartupError,
@@ -47,8 +50,8 @@ export function useApplicationController({
   refreshRemoteDocument: ReturnType<typeof createRemoteDocumentRefreshController>;
   inspectRemoteRepository: ReturnType<typeof createRemoteWorkspaceSyncController>['inspectRemoteRepository'];
   refreshRemoteRepository: ReturnType<typeof createRemoteWorkspaceSyncController>['refreshRemoteRepository'];
-  resolveRemoteConflict: ReturnType<typeof createRemoteWorkspaceSyncController>['resolveRemoteConflict'];\n} & ReturnType<typeof createWorkspaceTreeOperationsController> {
-} {
+  resolveRemoteConflict: ReturnType<typeof createRemoteWorkspaceSyncController>['resolveRemoteConflict'];
+} & ReturnType<typeof createWorkspaceTreeOperationsController> {
   useEffect(() => {
     let cancelled = false;
     void initializeApplicationWorkspace(commands, startup, {
@@ -81,13 +84,23 @@ export function useApplicationController({
     () => createRemoteWorkspaceSyncController(remoteWorkspaceSync),
     [remoteWorkspaceSync],
   );
-  const treeOperationsController = useMemo(\n    () => createWorkspaceTreeOperationsController(treeOperations),\n    [treeOperations],\n  );\n  const logoutController = useMemo(
+  const treeOperationsController = useMemo(
+    () => createWorkspaceTreeOperationsController(treeOperations),
+    [treeOperations],
+  );
+  const logoutController = useMemo(
     () => createApplicationLogoutController(logout),
     [logout],
   );
 
   return useMemo(
-    () => ({ ...repositoryController, logout: logoutController.logout, refreshRemoteDocument: remoteDocumentRefreshController, ...remoteWorkspaceSyncController }),
-    [repositoryController, logoutController, remoteDocumentRefreshController, remoteWorkspaceSyncController],
+    () => ({
+      ...repositoryController,
+      logout: logoutController.logout,
+      refreshRemoteDocument: remoteDocumentRefreshController,
+      ...remoteWorkspaceSyncController,
+      ...treeOperationsController,
+    }),
+    [repositoryController, logoutController, remoteDocumentRefreshController, remoteWorkspaceSyncController, treeOperationsController],
   );
 }
