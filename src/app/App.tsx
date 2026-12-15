@@ -3,7 +3,7 @@ import { AppShell } from './AppShell';
 import { AppHeader } from './AppHeader';
 import type { EditorState } from '@codemirror/state';
 import type { DocumentScrollPosition } from '../modules/editor/navigation/scroll-position';
-import { GitBranch, Paperclip, Search, Settings, CircleHelp, FolderPlus, Upload, PanelLeftClose, PanelLeftOpen, Trash2, X, LockKeyhole, LockKeyholeOpen, FilePlus2, Plus, Copy, RotateCcw, Save, Files, History, LogOut, UserRound } from 'lucide-react';
+import { GitBranch, Paperclip, FolderPlus, Upload, Trash2, X, LockKeyhole, FilePlus2, Plus, Copy, RotateCcw, Save, Files, History } from 'lucide-react';
 import { WorkspaceCreateMenu } from '../modules/workspace/WorkspaceCreateMenu';
 import { createOfficeDocumentBlob } from '../modules/documents/create-office-document';
 import { EditorWorkspace } from '../modules/editor/EditorWorkspace';
