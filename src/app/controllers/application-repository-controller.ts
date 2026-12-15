@@ -13,6 +13,7 @@ export interface ApplicationRepositoryCommands extends ApplicationWorkspaceComma
 
 export interface ApplicationRepositoryControllerDependencies {
   commands: ApplicationRepositoryCommands;
+  getWorkspace(): WorkspaceSnapshot | null;
   getAccessToken(): string | null;
   flushPendingNoteSaves(): Promise<void>;
   prepareRepositoryHead(
@@ -42,6 +43,7 @@ export function createApplicationRepositoryController(
 ): ApplicationRepositoryController {
   const {
     commands,
+    getWorkspace,
     getAccessToken,
     flushPendingNoteSaves,
     prepareRepositoryHead,
@@ -59,8 +61,7 @@ export function createApplicationRepositoryController(
   return {
     async selectLocalWorkspace() {
       await flushPendingNoteSaves();
-      const snapshot = commands.getSnapshot();
-      if (!snapshot) throw new Error('Робочий простір ще не готовий.');
+      if (!getWorkspace()) throw new Error('Робочий простір ще не готовий.');
       commands.activateRepository('local-workspace');
       setSidebarView('files');
       setSelectedFolderPath('');
@@ -72,12 +73,13 @@ export function createApplicationRepositoryController(
 
     async connectGitHubRepository(selection, closePicker = true) {
       const token = getAccessToken();
-      const previousSnapshot: WorkspaceSnapshot = commands.getSnapshot();
-      if (!previousSnapshot || !token) {
+      const workspace = getWorkspace();
+      if (!workspace || !token) {
         throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
       }
 
       await flushPendingNoteSaves();
+      const previousSnapshot = commands.getSnapshot();
       const repository = selection.repository;
       const repositoryId = githubBranchWorkspaceId(repository.owner.login, repository.name, selection.branch);
       const existing = previousSnapshot.repositories.find(item => item.id === repositoryId);
