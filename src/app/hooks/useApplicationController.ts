@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { createRemoteDocumentRefreshController, type RemoteDocumentRefreshDependencies } from '../controllers/remote-document-refresh-controller';
 import { createRemoteWorkspaceSyncController, type RemoteWorkspaceSyncDependencies } from '../controllers/remote-workspace-sync-controller';
 import { createWorkspaceTreeOperationsController, type WorkspaceTreeOperationsDependencies } from '../controllers/workspace-tree-operations-controller';
+import { createBinaryDocumentOperationsController, type BinaryDocumentOperationsDependencies } from '../controllers/binary-document-operations-controller';
 import {
   createApplicationLogoutController,
   type ApplicationLogoutControllerDependencies,
@@ -26,6 +27,7 @@ export interface ApplicationControllerOptions {
   remoteDocumentRefresh: RemoteDocumentRefreshDependencies;
   remoteWorkspaceSync: RemoteWorkspaceSyncDependencies;
   treeOperations: WorkspaceTreeOperationsDependencies;
+  binaryDocumentOperations: BinaryDocumentOperationsDependencies;
   onStartupPreferencesLoaded(preferences: ApplicationStartupResult['preferences']): void;
   onStartupLoaded(result: ApplicationStartupResult): void;
   onStartupError(error: unknown): void;
@@ -41,6 +43,7 @@ export function useApplicationController({
   remoteDocumentRefresh,
   remoteWorkspaceSync,
   treeOperations,
+  binaryDocumentOperations,
   onStartupPreferencesLoaded,
   onStartupLoaded,
   onStartupError,
@@ -88,6 +91,10 @@ export function useApplicationController({
     () => createWorkspaceTreeOperationsController(treeOperations),
     [treeOperations],
   );
+  const binaryDocumentOperationsController = useMemo(
+    () => createBinaryDocumentOperationsController(binaryDocumentOperations),
+    [binaryDocumentOperations],
+  );
   const logoutController = useMemo(
     () => createApplicationLogoutController(logout),
     [logout],
@@ -100,7 +107,8 @@ export function useApplicationController({
       refreshRemoteDocument: remoteDocumentRefreshController,
       ...remoteWorkspaceSyncController,
       ...treeOperationsController,
+      ...binaryDocumentOperationsController,
     }),
-    [repositoryController, logoutController, remoteDocumentRefreshController, remoteWorkspaceSyncController, treeOperationsController],
+    [repositoryController, logoutController, remoteDocumentRefreshController, remoteWorkspaceSyncController, treeOperationsController, binaryDocumentOperationsController],
   );
 }
