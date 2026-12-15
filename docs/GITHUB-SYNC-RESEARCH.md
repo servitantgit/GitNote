@@ -111,6 +111,14 @@ Do not copy blindly:
 
 These are audit targets, not confirmed defects:
 
+### Confirmed findings from the independent audit on 2026-12-15
+
+1. **Confirmed local flush race:** `App.tsx::flushPendingNoteSaves()` passes an unconditional `clearDirty(note.id)` callback to `useDocumentSave.flushSave()`. Unlike the debounced autosave callback, this path does not compare the saved snapshot's `updatedAt` with the current note. `flushSave()` awaits the captured operations and then calls `onSaved` without a per-document generation/version check. An edit made while the captured write is pending can therefore have its dirty markers cleared by the older flush. The current hook tests do not cover edit-during-flush. This is a confirmed code-path race; a deterministic deferred-promise regression test is required before implementation.
+
+2. **Confirmed mutation fallback limitation:** `navigator.locks` is the cross-tab path. If unavailable, `fallbackMutationQueues` is a module-local Map and does not coordinate tabs. `waitForMutationSlot()` uses a non-atomic localStorage read/wait/write timestamp, which spaces requests but is not a mutex. The current unit test covers queued commits in one realm, not two independent tabs with Locks API unavailable.
+
+3. **Lock-scope mismatch:** `GITHUB_MUTATION_LOCK` is one constant name, so Web Locks serialize full commit pipelines globally across repositories/branches, despite the method comment describing serialization per repository branch. The next design step must distinguish same-branch mutual exclusion from global rate-limit pacing; do not change lock scope until the multi-tab tests and rate-limit contract are explicit.
+
 1. **Potential local-save race in `flushPendingNoteSaves()`.** The current flow appears to clear dirty note/title tracking after awaiting local persistence. Verify whether it checks that the note's content/version is unchanged since the snapshot. If it clears flags unconditionally, a newer edit made during the await could be misclassified as saved. Add a deterministic test before changing implementation.
 2. **Mutation lock coverage.** Map every GitHub write operation (document Save, Working Tree Commit, rename/move/delete and any branch/ref update). Confirm all operations that can mutate the same repository/branch share the same lock key and that independent branches are not unnecessarily serialized.
 3. **Snapshot correctness for batch commit.** Confirm the committed content is the exact snapshot whose local draft is cleaned/rebased, and that newer edits remain dirty.
@@ -212,3 +220,13 @@ Status: `pending`
 - Restored repository/branch/source/target context, remote-tree and exact-path evidence, blob/cache/document stages, and GitHub API error details. Added progress callbacks to the shared service and unit coverage for their sequence. Kept the Chromium diagnostic assertion intact.
 - Verified correction commit `717aa5c5c18e94eb61745b7e1f81ea6556642fa8`; CI run 698 / [49421242482](https://github.com/servitantgit/GitNote/actions/runs/49421242482) passed Unit tests, Browser tests (Chromium) and Production build.
 - This closes the internal-link diagnostics regression. No new synchronization behavior or request-count claim is implied.
+
+
+### 2026-12-15 — Independent audit confirmation
+
+- Audited current `main` at `cfa2eee5e47fdff46cb812274fc14e549d3a784a`.
+- Confirmed the local flush snapshot race by tracing `App.tsx::flushPendingNoteSaves()`, `useDocumentSave.flushSave()`, the regular autosave's `updatedAt` guard and the IndexedDB document write. No runtime fix was made during the audit.
+- Confirmed that the no-Web-Locks fallback is per JavaScript realm and localStorage timestamp pacing is not atomic mutual exclusion. Existing tests do not exercise two independent tabs.
+- Confirmed the mutation lock name is global rather than repository/branch scoped. This over-serializes independent branch commits when Web Locks are available.
+- Added the full findings, priorities, acceptance criteria and ordered remediation stages to `docs/INDEPENDENT-TECHNICAL-AUDIT-2026-12-15.md`.
+- No application source or runtime behavior was changed as part of this audit.
