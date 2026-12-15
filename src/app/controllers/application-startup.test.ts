@@ -65,7 +65,7 @@ function createDependencies(overrides: Partial<ApplicationStartupDependencies> =
     createDocument: vi.fn().mockResolvedValue(undefined),
     listWorkspaceTree: vi.fn().mockResolvedValue([]),
     readBinaryDocument: vi.fn(),
-    saveWorkspace: vi.fn().mockResolvedValue(undefined),
+    persistWorkspace: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
   return dependencies;
@@ -88,7 +88,7 @@ describe('initializeApplicationWorkspace', () => {
     expect(commands.getSnapshot().tabs).toMatchObject([
       { id: 'note:note-1', documentType: 'note', documentId: 'note-1' },
     ]);
-    expect(dependencies.saveWorkspace).toHaveBeenCalledWith(commands.getSnapshot());
+    expect(dependencies.persistWorkspace).toHaveBeenCalledOnce();
   });
 
   it('removes restored local tabs whose documents no longer exist', async () => {
@@ -132,7 +132,7 @@ describe('initializeApplicationWorkspace', () => {
     expect(result).toBeNull();
     expect(commands.getSnapshot().repositories).toEqual([]);
     expect(dependencies.createDocument).not.toHaveBeenCalled();
-    expect(dependencies.saveWorkspace).not.toHaveBeenCalled();
+    expect(dependencies.persistWorkspace).not.toHaveBeenCalled();
   });
 
   it('creates and persists the welcome note when the document store is empty', async () => {
@@ -164,7 +164,7 @@ describe('initializeApplicationWorkspace', () => {
     const onPreferencesLoaded = vi.fn();
     const onWorkspaceLoaded = vi.fn();
     const dependencies = createDependencies({
-      saveWorkspace: vi.fn().mockRejectedValue(persistenceError),
+      persistWorkspace: vi.fn().mockRejectedValue(persistenceError),
     });
 
     await expect(initializeApplicationWorkspace(commands, dependencies, {
