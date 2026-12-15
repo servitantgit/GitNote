@@ -1,4 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
+import { authenticateTestUser } from './authenticated-workspace';
+test.beforeEach(async ({ page }) => {
+  await authenticateTestUser(page);
+});
+
 
 async function openSettings(page: Page) {
   const accountButton = page.getByRole('button', { name: 'Обліковий запис' });
