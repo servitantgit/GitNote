@@ -11,7 +11,7 @@ import type { BacklinkItem } from '../modules/editor/backlinks';
 import type { DocumentScrollPosition } from '../modules/editor/navigation/scroll-position';
 import type { WorkspaceLinkTarget } from '../modules/editor/wiki-links';
 import { DocumentActions } from '../modules/documents/DocumentActions';
-import { resolveDocumentOpenTarget } from '../core/domain/document-opening';
+import type { DocumentHandlerDescriptor } from '../core/domain/document-opening';
 
 const OfficeDocumentViewer = lazy(() => import('../modules/documents/OfficeDocumentViewer').then(module => ({ default: module.OfficeDocumentViewer })));
 const HtmlDocumentViewer = lazy(() => import('../modules/documents/html/HtmlDocumentViewer').then(module => ({ default: module.HtmlDocumentViewer })));
@@ -31,6 +31,8 @@ export interface AppWorkspaceProps {
   activeNote: DocumentRecord | null;
   activeBinaryDocument: BinaryDocumentRecord | null;
   activeBinaryUi: BinaryUiState | null;
+  activeBinaryHandler: DocumentHandlerDescriptor | null;
+  binaryHandlers: Record<string, DocumentHandlerDescriptor>;
   activeTab: WorkspaceTab | null;
   activeTabElementRef: RefObject<HTMLDivElement | null>;
   editor: {
@@ -85,7 +87,7 @@ export interface AppWorkspaceProps {
 }
 
 export function AppWorkspace(props: AppWorkspaceProps) {
-  const { workspace, activeRepositoryId, notes, binaryDocuments, binaryUiState, binarySaveRequests, activeNote, activeBinaryDocument, activeBinaryUi, activeTab, activeTabElementRef, editor, actions, status } = props;
+  const { workspace, activeRepositoryId, notes, binaryDocuments, binaryUiState, binarySaveRequests, activeNote, activeBinaryDocument, activeBinaryUi, activeBinaryHandler, binaryHandlers, activeTab, activeTabElementRef, editor, actions, status } = props;
 
   return (
     <section className="document-area">
@@ -120,7 +122,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
       {activeBinaryDocument && activeBinaryUi && (
         <div className="document-header binary-document-header" aria-label="Дії з документом">
           <div className="document-actions">
-            {resolveDocumentOpenTarget(activeBinaryDocument.title, activeBinaryDocument.mediaType).handler.capabilities.edit && (
+            {activeBinaryHandler?.capabilities.edit && (
               <button type="button" className="document-save-button" aria-label="Save" title={activeBinaryDocument.repositoryId === 'local-workspace' ? 'Зберегти документ локально' : 'Зберегти цей файл на GitHub'}
                 disabled={(activeBinaryDocument.repositoryId !== 'local-workspace' && !activeBinaryUi.dirty && activeBinaryDocument.syncState === 'clean') || activeBinaryUi.saveState === 'saving' || status.workingTreeCommitting || (activeBinaryDocument.repositoryId !== 'local-workspace' && activeTab?.repositoryId !== status.activeRepositoryId)}
                 onClick={() => actions.onSaveBinary(activeBinaryDocument.id, activeBinaryDocument.repositoryId !== 'local-workspace')}><Save size={15} />Save</button>
@@ -131,10 +133,10 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                 onClick={() => actions.onDiscardBinary(activeBinaryDocument.id)}><RotateCcw size={15} />Discard</button>
             )}
             <DocumentActions
-              onDownload={resolveDocumentOpenTarget(activeBinaryDocument.title, activeBinaryDocument.mediaType).handler.capabilities.export
-                ? () => actions.onDownloadBinary(activeBinaryDocument, resolveDocumentOpenTarget(activeBinaryDocument.title, activeBinaryDocument.mediaType).handler.viewer)
+              onDownload={activeBinaryHandler?.capabilities.export
+                ? () => actions.onDownloadBinary(activeBinaryDocument, activeBinaryHandler.viewer)
                 : undefined}
-              onPrint={resolveDocumentOpenTarget(activeBinaryDocument.title, activeBinaryDocument.mediaType).handler.capabilities.print
+              onPrint={activeBinaryHandler?.capabilities.print
                 ? () => actions.onPrintBinary(activeBinaryDocument.id)
                 : undefined}
             />
@@ -175,7 +177,9 @@ export function AppWorkspace(props: AppWorkspaceProps) {
           const documentId = workspaceTabDocumentId(tab);
           const document = binaryDocuments[documentId];
           if (!document) return null;
-          const { viewer, capabilities } = resolveDocumentOpenTarget(document.title, document.mediaType).handler;
+          const handler = binaryHandlers[documentId];
+          if (!handler) return null;
+          const { viewer, capabilities } = handler;
           const ui = binaryUiState[documentId] ?? { dirty: false, saveState: 'saved' as SaveState, printRequest: 0, downloadRequest: 0 };
           const active = tab.id === workspace.activeTabId;
           const save = async (content: Blob) => actions.onSaveBinaryContent(documentId, content);
