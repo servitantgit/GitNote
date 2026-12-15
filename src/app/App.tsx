@@ -38,7 +38,7 @@ import { noteAttachmentStore } from '../infrastructure/storage/local-note-attach
 import { compressImage } from '../modules/attachments/image-compress';
 import { downloadDocument } from '../modules/documents/document-download';
 import { printMarkdownDocument } from '../modules/documents/markdown-print';
-import { githubBranchWorkspaceId, workspaceTabDocumentId, workspaceTabDocumentType } from '../core/domain/workspace';
+import { workspaceTabDocumentId, workspaceTabDocumentType } from '../core/domain/workspace';
 import { GitHubConnectionDialog, type GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
 import { GitHubApiError, GitHubClient, GitHubConflictError, GitHubRateLimitError, type GitHubUser } from '../infrastructure/github/github-client';
 import { createGitHubRepositoryManifest, downloadGitHubRepositoryFile, downloadGitHubRepositoryFiles, readGitHubRepositoryManifest } from '../infrastructure/github/github-repository-loader';
@@ -490,14 +490,7 @@ export function App() {
   }, [setSaveState]);
   const handleStartupComplete = useCallback(() => setSaveState('saved'), [setSaveState]);
 
-  useApplicationController({
-    commands: workspaceSession.commands,
-    startup: startupDependencies,
-    onStartupPreferencesLoaded: handleStartupPreferencesLoaded,
-    onStartupLoaded: handleStartupLoaded,
-    onStartupError: handleStartupError,
-    onStartupComplete: handleStartupComplete,
-  });
+
 
   useEffect(() => {
     if (githubPickerAutoOpenHandledRef.current || saveState !== 'saved' || !workspace) return;
@@ -626,6 +619,62 @@ export function App() {
       note => clearDirty(note.id),
     );
   }, [clearDirty, dirtyNoteIds, dirtyTitleNoteIds, flushSave]);
+
+  const repositoryControllerDependencies = useMemo(() => ({
+    getWorkspace: () => workspace,
+    getAccessToken: readGitHubAccessToken,
+    flushPendingNoteSaves,
+    prepareRepositoryHead: async (repositoryId: string, selection: GitHubRepositorySelection, existing: WorkspaceSnapshot['repositories'][number] | undefined) => {
+      const repository = selection.repository;
+      const token = readGitHubAccessToken();
+      if (!token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
+      const client = new GitHubClient(token, repository.owner.login, repository.name);
+      const currentManifest = await readGitHubRepositoryManifest(client, repositoryId, selection.branch);
+      const [storedManifest, cachedBaseline] = await Promise.all([
+        remoteManifestStore.get(repositoryId, selection.branch),
+        database.remoteFiles.where('repositoryId').equals(repositoryId).toArray(),
+      ]);
+      const baselineManifest = storedManifest ?? (existing?.lastKnownHead && cachedBaseline.length
+        ? createRemoteRepositoryManifest(
+          repositoryId, selection.branch, existing.lastKnownHead,
+          cachedBaseline.map(file => ({ path: file.path, sha: file.sha, size: 0, mode: file.mode, kind: file.kind })),
+        )
+        : undefined);
+      const manifest = baselineManifest && baselineManifest.headSha !== currentManifest.headSha
+        ? baselineManifest
+        : currentManifest;
+      await persistRemoteManifestWorkspace(manifest);
+      return baselineManifest && baselineManifest.headSha !== currentManifest.headSha
+        ? (existing?.lastKnownHead ?? baselineManifest.headSha)
+        : currentManifest.headSha;
+    },
+    loadNotes: async () => {
+      const metas = await documentSource.list();
+      return Promise.all(metas.map(async meta => ({ ...meta, ...await documentSource.read(meta.id) })));
+    },
+    setNotes,
+    setSidebarView,
+    setSelectedFolderPath,
+    refreshFileNodes,
+    persistWorkspace,
+    clearRemoteInspection: () => {
+      setRemoteInspection(null);
+      setRemoteCheckError(null);
+    },
+    clearStorageError: () => setStorageError(null),
+    closeRepositoryPicker: () => setGithubConnectionOpen(false),
+  }), [workspace, flushPendingNoteSaves, setNotes, setSidebarView, setSelectedFolderPath, refreshFileNodes, persistWorkspace]);
+
+  const applicationController = useApplicationController({
+    commands: workspaceSession.commands,
+    startup: startupDependencies,
+    repository: repositoryControllerDependencies,
+    onStartupPreferencesLoaded: handleStartupPreferencesLoaded,
+    onStartupLoaded: handleStartupLoaded,
+    onStartupError: handleStartupError,
+    onStartupComplete: handleStartupComplete,
+  });
+
 
   const refreshRemoteDocument = useCallback(async (
     documentId: string,
@@ -1374,70 +1423,7 @@ export function App() {
     scrollPositionsRef.current.set(documentId, position);
   }, [notes]);
 
-  const selectLocalWorkspace = async () => {
-    await flushPendingNoteSaves();
-    if (!workspace) throw new Error('Робочий простір ще не готовий.');
-    workspaceSession.commands.activateRepository(LOCAL_REPOSITORY_ID);
-    setSidebarView('files');
-    setSelectedFolderPath('');
-    await refreshFileNodes(LOCAL_REPOSITORY_ID);
-    await persistWorkspace();
-    setStorageError(null);
-    setGithubConnectionOpen(false);
-  };
-
-  const connectGitHubRepository = async (selection: GitHubRepositorySelection, closePicker = true) => {
-    const token = readGitHubAccessToken();
-    if (!workspace || !token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
-    await flushPendingNoteSaves();
-    const previousSnapshot = workspaceSession.commands.getSnapshot();
-    const repository = selection.repository;
-    const repositoryId = githubBranchWorkspaceId(repository.owner.login, repository.name, selection.branch);
-    const existing = previousSnapshot.repositories.find(item => item.id === repositoryId);
-    let headSha = existing?.lastKnownHead;
-    if (!existing) workspaceSession.commands.registerRepository({
-      id: repositoryId, owner: repository.owner.login, name: repository.name,
-      defaultBranch: repository.default_branch, selectedBranch: selection.branch, isPrivate: repository.private,
-    });
-    workspaceSession.commands.activateRepository(repositoryId);
-    try {
-      const client = new GitHubClient(token, repository.owner.login, repository.name);
-      const currentManifest = await readGitHubRepositoryManifest(client, repositoryId, selection.branch);
-      const [storedManifest, cachedBaseline] = await Promise.all([
-        remoteManifestStore.get(repositoryId, selection.branch),
-        database.remoteFiles.where('repositoryId').equals(repositoryId).toArray(),
-      ]);
-      const baselineManifest = storedManifest ?? (existing?.lastKnownHead && cachedBaseline.length
-        ? createRemoteRepositoryManifest(
-          repositoryId, selection.branch, existing.lastKnownHead,
-          cachedBaseline.map(file => ({ path: file.path, sha: file.sha, size: 0, mode: file.mode, kind: file.kind })),
-        )
-        : undefined);
-      const manifest = baselineManifest && baselineManifest.headSha !== currentManifest.headSha
-        ? baselineManifest
-        : currentManifest;
-      await persistRemoteManifestWorkspace(manifest);
-      headSha = baselineManifest && baselineManifest.headSha !== currentManifest.headSha
-        ? (existing?.lastKnownHead ?? baselineManifest.headSha)
-        : currentManifest.headSha;
-      const metas = await documentSource.list();
-      setNotes(await Promise.all(metas.map(async meta => ({ ...meta, ...await documentSource.read(meta.id) }))));
-    } catch (error) {
-      workspaceSession.commands.replaceWorkspace(previousSnapshot);
-      throw error;
-    }
-    workspaceSession.commands.registerRepository({
-      id: repositoryId, owner: repository.owner.login, name: repository.name,
-      defaultBranch: repository.default_branch, selectedBranch: selection.branch, isPrivate: repository.private, lastKnownHead: headSha,
-    });
-    workspaceSession.commands.activateRepository(repositoryId);
-    setSelectedFolderPath('');
-    await refreshFileNodes(repositoryId);
-    await persistWorkspace();
-    setRemoteInspection(null);
-    setRemoteCheckError(null);
-    if (closePicker) setGithubConnectionOpen(false);
-  };
+  const { selectLocalWorkspace, connectGitHubRepository } = applicationController;
 
   const createWorkingTreeCommit = async () => {
     if (activeRepositoryId === LOCAL_REPOSITORY_ID || workingTreeCommitting) return;
