@@ -4,7 +4,7 @@ import type { RemoteFileBaseline } from '../../core/domain/working-tree';
 import type { RemoteRepositoryManifest } from '../../core/domain/remote-manifest';
 import type { BinaryDocumentRecord, DocumentAttachmentRecord, DocumentRecord } from '../../core/domain/document-source';
 import { normalizeWorkspacePath, type WorkspaceFileNode } from '../../core/domain/workspace-file-system';
-import { DEFAULT_PREFERENCES, type AppPreferences } from '../../modules/settings/preferences';
+import { DEFAULT_PREFERENCES, retainDevicePreferencesAfterLogout, type AppPreferences } from '../../modules/settings/preferences';
 
 export interface LocalDraft {
   id: string;
@@ -215,10 +215,18 @@ export class GitNotesDatabase extends Dexie {
 
   async clearWorkspaceData(): Promise<void> {
     const workspaceTables = this.tables.filter(table => table.name !== 'settings');
-    await this.transaction('rw', workspaceTables, async transaction => {
+    await this.transaction('rw', [...workspaceTables, this.settings], async transaction => {
       this.cleanupTransactions.add(transaction);
       try {
         await Promise.all(workspaceTables.map(table => table.clear()));
+        const storedPreferences = await this.settings.get('default');
+        if (storedPreferences) {
+          await this.settings.put({
+            ...storedPreferences,
+            value: retainDevicePreferencesAfterLogout(storedPreferences.value),
+            updatedAt: Date.now(),
+          });
+        }
       } finally {
         this.cleanupTransactions.delete(transaction);
       }
