@@ -44,7 +44,6 @@ import { cacheRemoteWorkspaceFile } from '../infrastructure/storage/local-worksp
 import { persistRemoteManifestWorkspace, remoteManifestStore } from '../infrastructure/storage/remote-manifest-store';
 import { commitWorkspaceDocument } from '../infrastructure/github/commit-working-tree';
 import { executeWorkingTreeCommit } from './services/execute-working-tree-commit';
-import { inspectRemoteWorkspace } from './controllers/remote-inspection-workflow';
 import { createDefaultRemoteWorkspaceSyncDependencies } from './controllers/remote-workspace-sync-controller';
 import { announceGitNotesLogout, clearGitHubAccessToken, GITHUB_REPOSITORY_PICKER_PENDING_KEY, readGitHubAccessToken } from '../infrastructure/github/github-session';
 import { clearGitNotesBrowserData } from '../infrastructure/storage/logout-cleanup';
@@ -1300,7 +1299,7 @@ export function App() {
     scrollPositionsRef.current.set(documentId, position);
   }, [notes]);
 
-  const { selectLocalWorkspace, connectGitHubRepository, logout, refreshRemoteRepository, resolveRemoteConflict } = applicationController;
+  const { selectLocalWorkspace, connectGitHubRepository, logout, inspectRemoteRepository, refreshRemoteRepository, resolveRemoteConflict } = applicationController;
 
   const createWorkingTreeCommit = async () => {
     if (activeRepositoryId === LOCAL_REPOSITORY_ID || workingTreeCommitting) return;
@@ -1365,28 +1364,6 @@ export function App() {
       });
     } catch (error) {
       if (error instanceof GitHubConflictError) await checkRemoteRepository();
-    }
-  };
-
-  const checkRemoteRepository = async () => {
-    if (activeRepositoryId === LOCAL_REPOSITORY_ID || remoteChecking) return;
-    setRemoteChecking(true);
-    setRemoteCheckError(null);
-    try {
-      const inspection = await inspectRemoteWorkspace({
-        repository: activeRepository,
-        workspace,
-        notes,
-        binaryDocuments: Object.values(binaryDocumentRecords),
-        binaryDirtyById: Object.fromEntries(Object.entries(binaryUiState).map(([id, state]) => [id, state.dirty])),
-        accessToken: readGitHubAccessToken(),
-        flushPendingNoteSaves,
-      });
-      setRemoteInspection(inspection);
-    } catch (error) {
-      setRemoteCheckError(error instanceof Error ? error.message : 'Не вдалося перевірити віддалені зміни.');
-    } finally {
-      setRemoteChecking(false);
     }
   };
 
@@ -1509,7 +1486,7 @@ export function App() {
             />
           </>}
           {sidebarView === 'git' && isRemoteRepository && <div className="sidebar-context-panel">
-            <WorkingTreePanel changes={workingTreeChanges} loading={workingTreeLoading} error={workingTreeError} notice={workingTreeNotice} committing={workingTreeCommitting} onCommit={() => void createWorkingTreeCommit()} remoteChanges={remoteInspection?.changes} remoteHeadChanged={remoteInspection?.hasNewCommits} remoteChecked={Boolean(remoteInspection)} remoteChecking={remoteChecking} remoteError={remoteCheckError} onCheckRemote={() => void checkRemoteRepository()} onRefreshRemote={() => void refreshRemoteRepository()} onResolveRemoteChange={(change, resolution) => void resolveRemoteConflict(change, resolution)} resolvingRemoteChangeId={resolvingRemoteChangeId} />
+            <WorkingTreePanel changes={workingTreeChanges} loading={workingTreeLoading} error={workingTreeError} notice={workingTreeNotice} committing={workingTreeCommitting} onCommit={() => void createWorkingTreeCommit()} remoteChanges={remoteInspection?.changes} remoteHeadChanged={remoteInspection?.hasNewCommits} remoteChecked={Boolean(remoteInspection)} remoteChecking={remoteChecking} remoteError={remoteCheckError} onCheckRemote={() => void inspectRemoteRepository()} onRefreshRemote={() => void refreshRemoteRepository()} onResolveRemoteChange={(change, resolution) => void resolveRemoteConflict(change, resolution)} resolvingRemoteChangeId={resolvingRemoteChangeId} />
           </div>}
           {sidebarView === 'history' && isRemoteRepository && <CommitHistoryDialog inline owner={activeRepository.owner} repository={activeRepository.name} branch={activeRepository.selectedBranch ?? activeRepository.defaultBranch} token={readGitHubAccessToken() ?? ''} refreshKey={commitHistoryRefreshKey} onClose={() => setSidebarView('files')} />}
         </aside>}
