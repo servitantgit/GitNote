@@ -652,7 +652,6 @@ export function App() {
       const meta = (await documentSource.list()).find(item => item.id === id);
       return meta ? { ...meta, ...await documentSource.read(id) } : null;
     },
-    readBinaryDocument: (id: string) => binaryDocumentSource.read(id),
     readBinaryDocumentIfPresent: async (id: string) => {
       const metadata = await binaryDocumentSource.list();
       return metadata.some(item => item.id === id) ? binaryDocumentSource.read(id) : null;
