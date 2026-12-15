@@ -1,6 +1,6 @@
 # Stage 3 — GitHub account-scoped workspace and cache
 
-**Status:** product decision approved; Stage 3.0 source investigation complete; runtime implementation not started. See [Stage 3.0 investigation](./ACCOUNT-ISOLATION-STAGE-3-INVESTIGATION.md).  
+**Status:** Stage 3.0 investigation complete; Stage 3.1 identity gate implemented and CI-verified; Stage 3.2 persistence partitioning not started. See [Stage 3.0 investigation](./ACCOUNT-ISOLATION-STAGE-3-INVESTIGATION.md).  
 **Decision date:** 2026-12-15  
 **Repository:** `servitantgit/GitNote`, `main`
 
@@ -68,10 +68,14 @@ Before choosing the migration mechanism, inventory every direct database access 
 
 ### Stage 3.1 — Account identity gate
 
-- [ ] Resolve the authenticated GitHub user and stable numeric ID before workspace hydration.
-- [ ] Make startup fail closed for account-scoped data if identity lookup fails or is ambiguous.
-- [ ] Bind all startup async work to an account/session generation; discard late results after account switch or logout.
-- [ ] Add tests for missing token, invalid token, identity lookup failure, renamed login with unchanged numeric ID, and stale startup completion.
+- [x] Resolve the authenticated GitHub user and stable numeric ID before mounting the workspace application.
+- [x] Make startup fail closed when token or `/user` identity validation fails; provide retry/login recovery.
+- [x] Persist the verified numeric ID in tab-scoped session storage and clear it with the token on logout.
+- [x] Add unit tests for missing token, invalid numeric IDs, missing login, API failure, and renamed login with unchanged numeric ID.
+- [x] Update GitHub-authenticated E2E mocks to return a valid `/user` response with numeric ID.
+- [ ] Bind all startup async work to an account/session generation; discard late results after account switch or logout. This remains part of Stage 3.3 lifecycle work.
+
+**Evidence:** identity gate in `src/main.tsx`, `src/infrastructure/github/github-account-identity.ts`; unit tests in `github-account-identity.test.ts`. CI run #904 (`49632035463`) on commit `92bfc6045d82d14168f67ce82f18403500b2d396`: all five jobs succeeded (unit, build, Chromium, Firefox, WebKit).
 
 ### Stage 3.2 — Persistence partitioning and migration
 

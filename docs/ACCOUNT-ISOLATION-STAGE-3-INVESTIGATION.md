@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-15  
 **Repository:** `servitantgit/GitNote`, `main`  
-**Status:** investigation complete; recommended architecture recorded; no runtime code changed.
+**Status:** Stage 3.0 investigation complete; Stage 3.1 identity gate implemented and verified; Stage 3.2 database partitioning remains pending.
 
 ## 1. Decision already approved
 
@@ -163,8 +163,22 @@ This is a proposed split based on current field semantics; implementation must a
 - **Service worker/cache storage:** Cache Storage cleanup currently deletes every app-prefixed cache. If account-specific Cache Storage entries are introduced, their names and cleanup must be scoped by account. No current service worker is registered.
 - **GitHub user ID availability:** current `GitHubUser` interface omits `id`; update API types and mocks when implementing Stage 3.1.
 
-## 9. Stage 3.0 conclusion
+## 9. Stage 3.1 implementation result
+
+The identity gate is now implemented:
+
+- `src/infrastructure/github/github-account-identity.ts` resolves `/user` and validates a positive safe-integer numeric ID, non-empty login, and expected profile field types.
+- `src/main.tsx` prevents the authenticated workspace `App` from mounting until identity verification succeeds. Failure remains closed and exposes retry/login recovery.
+- The verified numeric ID is stored in tab-scoped `sessionStorage` under the shared account-ID key; token cleanup also removes that key.
+- Unit tests cover missing token, valid ID, malformed IDs, missing login, renamed login with stable ID, and API failure.
+- GitHub-authenticated E2E mocks were updated to provide `/user` responses containing numeric IDs.
+
+**CI evidence:** run #904 (`49632035463`) for commit `92bfc6045d82d14168f67ce82f18403500b2d396`; all five jobs succeeded: unit tests, production build, Chromium E2E, Firefox smoke, and WebKit smoke.
+
+**Scope limitation:** this gate verifies the identity before the workspace app mounts, but it does not yet select a per-account Dexie database. The existing storage partitioning and global logout lifecycle remain unresolved. Do not treat Stage 3 account isolation as complete.
+
+## 10. Stage 3.0 conclusion
 
 The strongest practical choice for the current codebase is **one Dexie database per verified GitHub numeric user ID**, plus a separately reviewed origin-scoped settings store. A shared table schema with account filters is technically possible but creates a large class of omission-sensitive access paths across direct IndexedDB consumers.
 
-No runtime changes were made during this investigation. The next implementation step is Stage 3.1 (identity gate), followed by the database session boundary. Settings classification and the app import/bootstrap boundary have been inspected; their conclusions and test requirements are recorded above. Runtime implementation has not started.
+No runtime changes were made during this investigation. The next implementation step is Stage 3.2: introduce an immutable account-bound database session/factory and route every storage consumer through it. First inventory current database construction/imports on the post-gate HEAD, define the smallest safe migration boundary, and add tests proving no account database is opened before identity verification. Preserve `gitnote-local` as legacy/unassigned; never auto-assign its records. Settings classification and the app import/bootstrap boundary have been inspected; their conclusions and test requirements are recorded above. Runtime implementation has not started.

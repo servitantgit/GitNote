@@ -349,9 +349,11 @@ Suspense обробляє очікування завантаження, а не
 
 ## 7. Поточний статус
 
-**Stage 1 і Stage 2 завершено. Stage 3: продуктове рішення затверджено, детальний план зафіксовано; runtime implementation ще не розпочата.**
+**Stage 1 і Stage 2 завершено. Stage 3.0 investigation і Stage 3.1 identity gate завершено. Stage 3.2 account-specific persistence ще не розпочато; повна account isolation не завершена.**
 
 - Початковий HEAD аудиту: `cfa2eee5e47fdff46cb812274fc14e549d3a784a`.
 - Stage 1: `d6e82eb` + `c675311`; CI run #873 (`49612206280`) — усі три jobs success.
 - Stage 2: `b823585` (Playwright dependencies та cross-browser jobs), `24d0a82` (route/selector correction), `6a6e801` (Firefox keyboard input attempt), `d27f580` (CodeMirror `pressSequentially`); CI run #877 (`49619870864`) — усі п'ять jobs success на одному HEAD.
-- Stage 3 може починатися: account-scoped модель затверджена користувачем 2026-12-15. Перед runtime змінами виконати Stage 3.0 investigation/design із `docs/ACCOUNT-ISOLATION-STAGE-3.md`.
+- Stage 3.0: account-scoped модель затверджена; investigation/design зафіксовано в `docs/ACCOUNT-ISOLATION-STAGE-3-INVESTIGATION.md`.
+- Stage 3.1: identity gate реалізовано на commit `92bfc6045d82d14168f67ce82f18403500b2d396`; CI run #904 (`49632035463`) — усі п'ять jobs success.
+- Stage 3.2 наступний: account-bound Dexie database factory/session boundary. Не починати реалізацію без повторного inventory після identity gate та чіткого migration/test design.
