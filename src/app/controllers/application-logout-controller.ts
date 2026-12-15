@@ -1,6 +1,7 @@
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import type { WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { WorkingTreeChange } from '../../core/domain/working-tree';
+import { isPristineWelcomeNote } from '../welcome-note';
 
 export type ApplicationLogoutSaveState = 'loading' | 'saved' | 'pending' | 'saving' | 'error';
 
@@ -69,8 +70,10 @@ export function createApplicationLogoutController(
           ...state.notes.map(note => note.repositoryId),
           ...binaryMetas.map(document => document.repositoryId),
         ]);
+        // Startup creates this untouched placeholder automatically. It is not user work and is recreated when needed.
+        const workingTreeNotes = state.notes.filter(note => !isPristineWelcomeNote(note, dependencies.localRepositoryId));
         const changesByRepository = await Promise.all(
-          [...repositoryIds].map(repositoryId => dependencies.readWorkingTree(repositoryId, state.notes)),
+          [...repositoryIds].map(repositoryId => dependencies.readWorkingTree(repositoryId, workingTreeNotes)),
         );
         const unsavedDocumentIds = new Set(
           changesByRepository.flatMap(changes => changes.map(change => change.documentId).filter((id): id is string => Boolean(id))),

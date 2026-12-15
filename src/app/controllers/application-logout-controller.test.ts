@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { DocumentRecord } from '../../core/domain/document-source';
 import type { WorkspaceSnapshot } from '../../core/domain/workspace';
-import type { WorkingTreeChange } from '../../core/domain/working-tree';
+import { buildWorkingTree, type WorkingTreeChange } from '../../core/domain/working-tree';
 import {
   createApplicationLogoutController,
   type ApplicationLogoutControllerDependencies,
@@ -90,6 +90,66 @@ describe('application logout controller', () => {
 
     expect(harness.dependencies.setStorageError).toHaveBeenCalledOnce();
     expect(harness.dependencies.requestConfirmation).not.toHaveBeenCalled();
+  });
+
+
+  it('does not warn about the untouched welcome note created automatically during startup', async () => {
+    const welcomeNote: DocumentRecord = {
+      id: 'welcome-note',
+      repositoryId: 'local-workspace',
+      title: 'Моя перша нотатка',
+      content: '# Моя перша нотатка',
+      path: 'welcome-note.md',
+      syncState: 'local',
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const harness = createHarness({
+      readWorkingTree: vi.fn(async (_repositoryId: string, currentNotes: DocumentRecord[]) => buildWorkingTree([], currentNotes.map(current => ({
+        id: current.id,
+        path: current.path!,
+        kind: 'note' as const,
+        syncState: current.syncState,
+        baseSha: current.baseSha,
+      })))),
+    }, { notes: [welcomeNote] });
+
+    await harness.controller.logout();
+
+    expect(harness.dependencies.readWorkingTree).toHaveBeenCalledWith('local-workspace', []);
+    expect(harness.dependencies.requestConfirmation).toHaveBeenCalledWith(expect.objectContaining({
+      message: 'Завершити сеанс і очистити локальний кеш GitNotes?',
+    }));
+    expect(harness.dependencies.clearBrowserData).toHaveBeenCalledOnce();
+  });
+
+  it('still warns when the automatically created welcome note has been edited', async () => {
+    const editedWelcomeNote: DocumentRecord = {
+      id: 'welcome-note',
+      repositoryId: 'local-workspace',
+      title: 'Моя перша нотатка',
+      content: '# Моя перша нотатка\\n\\nUser edit',
+      path: 'welcome-note.md',
+      syncState: 'dirty',
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    const harness = createHarness({
+      readWorkingTree: vi.fn(async (_repositoryId: string, currentNotes: DocumentRecord[]) => buildWorkingTree([], currentNotes.map(current => ({
+        id: current.id,
+        path: current.path!,
+        kind: 'note' as const,
+        syncState: current.syncState,
+        baseSha: current.baseSha,
+      })))),
+    }, { notes: [editedWelcomeNote] });
+
+    await harness.controller.logout();
+
+    expect(harness.dependencies.requestConfirmation).toHaveBeenCalledWith(expect.objectContaining({
+      message: 'Є локальні дані, які ще не збережені в GitHub. Якщо продовжити, їх буде видалено з цього браузера.',
+      details: expect.stringContaining('Документів і файлових змін, не збережених у GitHub: 1.'),
+    }));
   });
 
   it('shows the unsaved-data warning and leaves the session intact when confirmation is declined', async () => {
