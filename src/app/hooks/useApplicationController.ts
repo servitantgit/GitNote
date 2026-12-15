@@ -23,7 +23,7 @@ export interface ApplicationControllerOptions {
   repository: Omit<ApplicationRepositoryControllerDependencies, 'commands'>;
   logout: ApplicationLogoutControllerDependencies;
   remoteDocumentRefresh: RemoteDocumentRefreshDependencies;
-  remoteWorkspaceSync: RemoteWorkspaceSyncDependencies;
+  remoteWorkspaceSync: RemoteWorkspaceSyncDependencies;\n  treeOperations: WorkspaceTreeOperationsDependencies;
   onStartupPreferencesLoaded(preferences: ApplicationStartupResult['preferences']): void;
   onStartupLoaded(result: ApplicationStartupResult): void;
   onStartupError(error: unknown): void;
@@ -47,7 +47,7 @@ export function useApplicationController({
   refreshRemoteDocument: ReturnType<typeof createRemoteDocumentRefreshController>;
   inspectRemoteRepository: ReturnType<typeof createRemoteWorkspaceSyncController>['inspectRemoteRepository'];
   refreshRemoteRepository: ReturnType<typeof createRemoteWorkspaceSyncController>['refreshRemoteRepository'];
-  resolveRemoteConflict: ReturnType<typeof createRemoteWorkspaceSyncController>['resolveRemoteConflict'];
+  resolveRemoteConflict: ReturnType<typeof createRemoteWorkspaceSyncController>['resolveRemoteConflict'];\n} & ReturnType<typeof createWorkspaceTreeOperationsController> {
 } {
   useEffect(() => {
     let cancelled = false;
@@ -81,7 +81,7 @@ export function useApplicationController({
     () => createRemoteWorkspaceSyncController(remoteWorkspaceSync),
     [remoteWorkspaceSync],
   );
-  const logoutController = useMemo(
+  const treeOperationsController = useMemo(\n    () => createWorkspaceTreeOperationsController(treeOperations),\n    [treeOperations],\n  );\n  const logoutController = useMemo(
     () => createApplicationLogoutController(logout),
     [logout],
   );
