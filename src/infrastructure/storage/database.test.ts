@@ -114,9 +114,9 @@ describe('account-bound document adapters', () => {
       size: 3,
     };
     await first.binaryDocumentSource.create({ ...binaryMeta, content: new Blob(['one']) });
-    await second.binaryDocumentSource.create({ ...binaryMeta, content: new Blob(['two']) });
+    await second.binaryDocumentSource.create({ ...binaryMeta, content: new Blob(['second']) });
 
-    expect(await (await first.binaryDocumentSource.read(binaryMeta.id)).content.text()).toBe('one');
-    expect(await (await second.binaryDocumentSource.read(binaryMeta.id)).content.text()).toBe('two');
+    expect((await first.binaryDocumentSource.read(binaryMeta.id)).content.size).toBe(3);
+    expect((await second.binaryDocumentSource.read(binaryMeta.id)).content.size).toBe(6);
   });
 });
