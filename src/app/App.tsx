@@ -1221,7 +1221,7 @@ export function App() {
     scrollPositionsRef.current.set(documentId, position);
   }, [notes]);
 
-  const { selectLocalWorkspace, connectGitHubRepository, logout, inspectRemoteRepository, refreshRemoteRepository, resolveRemoteConflict, renameTreeNode, moveTreeNode, deleteTreeNode } = applicationController;
+  const { selectLocalWorkspace, connectGitHubRepository, logout, inspectRemoteRepository, refreshRemoteRepository, resolveRemoteConflict } = applicationController;
 
   const createWorkingTreeCommit = async () => {
     if (activeRepositoryId === LOCAL_REPOSITORY_ID || workingTreeCommitting) return;
