@@ -120,10 +120,12 @@ describe('useWorkspaceSession', () => {
     const { result } = renderHook(() => useWorkspaceSession());
     act(() => result.current.commands.replaceWorkspace(snapshot));
 
-    act(() => result.current.persistCurrentWorkspace({ onError }));
+    await act(async () => {
+      await result.current.persistCurrentWorkspace({ onError });
+    });
 
     expect(result.current.workspace).toEqual(snapshot);
-    await waitFor(() => expect(onError).toHaveBeenCalledWith(error));
+    expect(onError).toHaveBeenCalledWith(error);
     save.mockRestore();
   });
 
