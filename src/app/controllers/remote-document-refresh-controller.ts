@@ -21,8 +21,8 @@ export interface RemoteDocumentRefreshDependencies {
   getBinaryUiState(): Record<string, BinaryUiState>;
   dirtyNoteIds: Set<string>;
   dirtyTitleNoteIds: Set<string>;
-  editorStates: Map<string, unknown>;
-  scrollPositions: Map<string, unknown>;
+  deleteEditorState(documentId: string): void;
+  deleteScrollPosition(documentId: string): void;
   commands: RemoteDocumentRefreshCommands;
   getAccessToken(): string | null;
   createClient(token: string, owner: string, repository: string): GitHubClient;
@@ -55,7 +55,7 @@ export function createRemoteDocumentRefreshController(dependencies: RemoteDocume
   ): Promise<void> {
     const {
       getWorkspace, getNotes, getBinaryDocuments, getBinaryUiState,
-      dirtyNoteIds, dirtyTitleNoteIds, editorStates, scrollPositions, commands,
+      dirtyNoteIds, dirtyTitleNoteIds, deleteEditorState, deleteScrollPosition, commands,
       getAccessToken, createClient, readNote, readBinaryDocument, readBinaryDocumentIfPresent, getBaseline,
       downloadRemoteFile, resolveConflict, requestVersionChoice, flushPendingNoteSaves,
       persistWorkspace, refreshFileNodes, isLatest, setNotes, setBinaryDocuments,
@@ -166,8 +166,8 @@ export function createRemoteDocumentRefreshController(dependencies: RemoteDocume
       const removedIds = new Set(resolutionResult.removedDocumentIds);
       if (choice === 'remote') {
         for (const id of changedIds) {
-          editorStates.delete(id);
-          scrollPositions.delete(id);
+          deleteEditorState(id);
+          deleteScrollPosition(id);
           dirtyNoteIds.delete(id);
           dirtyTitleNoteIds.delete(id);
         }
