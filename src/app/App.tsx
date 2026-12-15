@@ -391,8 +391,10 @@ export function App() {
     createDocument: async (note: DocumentRecord) => { await workspaceFileSystem.createDocument(note, note.path!); },
     listWorkspaceTree,
     readBinaryDocument: (documentId: string) => binaryDocumentSource.read(documentId),
-    saveWorkspace: (snapshot: WorkspaceSnapshot) => workspaceStore.save(snapshot),
-  }), []);
+    persistWorkspace: () => workspaceSession.persistCurrentWorkspace({
+      onError: error => setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти стан робочого простору.'),
+    }),
+  }), [workspaceSession.persistCurrentWorkspace]);
 
   const handleStartupPreferencesLoaded = useCallback((loadedPreferences: AppPreferences) => {
     setPreferences(loadedPreferences);
