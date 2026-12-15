@@ -66,7 +66,7 @@ export function createGitHubCommitWorkflowController(dependencies: GitHubCommitW
     const snapshot = context.workspace;
     const tab = snapshot?.tabs.find(item => workspaceTabDocumentId(item) === documentId);
     const repository = snapshot?.repositories.find(item => item.id === tab?.repositoryId);
-    if (!snapshot || !tab || !repository || repository.id === context.localRepositoryId || snapshot.activeRepositoryId !== repository.id) return;
+    if (!snapshot || !tab || !repository || repository.id === context.localRepositoryId || context.activeRepositoryId !== repository.id || snapshot.activeRepositoryId !== repository.id) return;
     const token = dependencies.getAccessToken();
     if (!token) {
       dependencies.setStorageError('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
