@@ -1,4 +1,4 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { WorkspaceManager, type WorkspaceSnapshot } from '../../core/domain/workspace';
 import { workspaceStore } from '../../infrastructure/storage/database';
@@ -28,6 +28,7 @@ describe('useWorkspaceSession', () => {
 
   it('updates repository and tab context together when the active repository changes', () => {
     const { result } = renderHook(() => useWorkspaceSession());
+    act(() => result.current.setWorkspace(snapshot));
     act(() => result.current.setWorkspace(current => current ? {
       ...current,
       activeRepositoryId: 'repo-b',
@@ -60,6 +61,44 @@ describe('useWorkspaceSession', () => {
     expect(result.current.workspace).toEqual(manager.getSnapshot());
     expect(save).toHaveBeenCalledWith(manager.getSnapshot());
     save.mockRestore();
+  });
+
+  it('skips both snapshot publication and IndexedDB persistence when requested', () => {
+    const save = vi.spyOn(workspaceStore, 'save').mockResolvedValue(undefined);
+    const { result } = renderHook(() => useWorkspaceSession());
+    act(() => result.current.setWorkspace(null));
+    const manager = new WorkspaceManager(snapshot);
+
+    act(() => result.current.persistWorkspace(manager, { skip: true }));
+
+    expect(result.current.workspace).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+    save.mockRestore();
+  });
+
+  it('reports IndexedDB persistence failures to the caller without losing the in-memory snapshot', async () => {
+    const error = new Error('IndexedDB unavailable');
+    const save = vi.spyOn(workspaceStore, 'save').mockRejectedValue(error);
+    const onError = vi.fn();
+    const { result } = renderHook(() => useWorkspaceSession());
+    const manager = new WorkspaceManager(snapshot);
+
+    act(() => result.current.persistWorkspace(manager, { onError }));
+
+    expect(result.current.workspace).toEqual(snapshot);
+    await waitFor(() => expect(onError).toHaveBeenCalledWith(error));
+    save.mockRestore();
+  });
+
+  it('releases the manager reference when the session is cleared', () => {
+    const { result } = renderHook(() => useWorkspaceSession());
+    const manager = new WorkspaceManager(snapshot);
+
+    act(() => result.current.setManager(manager));
+    expect(result.current.getManager()).toBe(manager);
+    act(() => result.current.setManager(null));
+
+    expect(result.current.getManager()).toBeNull();
   });
 
 });
