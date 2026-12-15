@@ -21,7 +21,7 @@ function dependencies() {
     documents: [],
   } as Awaited<ReturnType<typeof import('../../infrastructure/github/commit-working-tree').commitWorkingTree>>;
   const flushPendingNoteSaves = vi.fn(async () => { events.push('flush'); });
-  const readAccessToken = vi.fn(() => { events.push('token'); return 'access-token'; });
+  const readAccessToken = vi.fn((): string | null => { events.push('token'); return 'access-token'; });
   const createClient = vi.fn(() => { events.push('client'); return client; });
   const commit = vi.fn(async () => { events.push('commit'); return result; });
   return { events, client, result, flushPendingNoteSaves, readAccessToken, createClient, commit };
