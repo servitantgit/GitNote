@@ -171,3 +171,34 @@ test('logout in one tab ends the session and closes the workspace in other tabs'
   await expect.poll(() => second.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'))).toBeNull();
   await second.close();
 });
+test('rejects writes that resume after logout starts while allowing the cleanup transaction', async ({ page }) => {
+  await page.goto('/');
+  await page.route('https://api.github.com/user', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ id: 1, login: 'test-user', name: 'Test User', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' }),
+  }));
+  await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'late-write-test-token'));
+  await page.goto('/app');
+  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+
+  const result = await page.evaluate(async () => {
+    const { database } = await import('/src/infrastructure/storage/database.ts');
+    const { clearGitNotesBrowserData } = await import('/src/infrastructure/storage/logout-cleanup.ts');
+    const delayedWrite = new Promise(resolve => window.setTimeout(resolve, 30)).then(() => database.notes.put({
+      id: 'late-session-write',
+      repositoryId: 'github:old-account/notes#main',
+      title: 'Late write',
+      content: 'Must not survive logout',
+      createdAt: 1,
+      updatedAt: 1,
+    })).then(() => 'written').catch(() => 'blocked');
+
+    database.lockWrites();
+    await clearGitNotesBrowserData();
+    const writeResult = await delayedWrite;
+    return { writeResult, remainingNotes: await database.notes.count() };
+  });
+
+  expect(result).toEqual({ writeResult: 'blocked', remainingNotes: 0 });
+});
