@@ -6,10 +6,7 @@ import { database } from './database';
  * remote repository.
  */
 export async function clearGitNotesBrowserData(): Promise<void> {
-  const accountTables = database.tables.filter(table => table.name !== 'settings');
-  await database.transaction('rw', accountTables, async () => {
-    await Promise.all(accountTables.map(table => table.clear()));
-  });
+  await database.clearWorkspaceData();
 
   // GitNotes currently does not register a service worker or create Cache Storage
   // entries. Keep the cleanup scoped to the app-owned cache namespace for future use.
