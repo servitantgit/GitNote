@@ -42,6 +42,8 @@ export interface LocalSearchDocument {
 export const LEGACY_DATABASE_NAME = 'gitnote-local';
 
 export class GitNotesDatabase extends Dexie {
+  private writesLocked = false;
+  private readonly cleanupTransactions = new WeakSet<object>();
   drafts!: EntityTable<LocalDraft, 'id'>;
   notes!: EntityTable<LocalNote, 'id'>;
   workspaces!: EntityTable<StoredWorkspace, 'id'>;
@@ -192,6 +194,41 @@ export class GitNotesDatabase extends Dexie {
       settings: 'id', noteAttachments: 'id, noteId, createdAt', remoteFiles: 'id, repositoryId, path, documentId',
       remoteManifests: 'id, repositoryId, branch, headSha, capturedAt',
     });
+
+    // A logout lock blocks every Dexie mutation, including writes that resume
+    // after an awaited network/compression operation. The cleanup transaction
+    // is the only transaction allowed to delete the cache while the lock is held.
+    for (const table of this.tables) {
+      table.hook('creating').subscribe((_key, _value, transaction) => this.assertWriteAllowed(transaction));
+      table.hook('updating').subscribe((_changes, _key, _value, transaction) => this.assertWriteAllowed(transaction));
+      table.hook('deleting').subscribe((_key, _value, transaction) => this.assertWriteAllowed(transaction));
+    }
+  }
+
+  lockWrites(): void {
+    this.writesLocked = true;
+  }
+
+  unlockWrites(): void {
+    this.writesLocked = false;
+  }
+
+  async clearWorkspaceData(): Promise<void> {
+    const workspaceTables = this.tables.filter(table => table.name !== 'settings');
+    await this.transaction('rw', workspaceTables, async transaction => {
+      this.cleanupTransactions.add(transaction);
+      try {
+        await Promise.all(workspaceTables.map(table => table.clear()));
+      } finally {
+        this.cleanupTransactions.delete(transaction);
+      }
+    });
+  }
+
+  private assertWriteAllowed(transaction: object): void {
+    if (this.writesLocked && !this.cleanupTransactions.has(transaction)) {
+      throw new Error('GitNotes session is closing. This write was rejected.');
+    }
   }
 }
 
