@@ -29,7 +29,6 @@ import { WorkingTreePanel } from '../modules/workspace/WorkingTreePanel';
 import { CommitHistoryDialog } from '../modules/workspace/CommitHistoryDialog';
 import { readWorkingTree } from '../infrastructure/storage/local-working-tree';
 import { inspectRemoteRepository } from '../infrastructure/github/remote-repository-inspection';
-import type { WorkingTreeChange } from '../core/domain/working-tree';
 import type { RemoteConflictResolution, RemoteRepositoryChange, RemoteRepositoryInspection } from '../core/domain/remote-repository';
 import { getImportableDocumentExtensions, canImportDocument, resolveDocumentOpenTarget } from '../core/domain/document-opening';
 import { DocumentActions } from '../modules/documents/DocumentActions';
