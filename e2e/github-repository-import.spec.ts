@@ -76,6 +76,9 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
 
   const repositoryPicker = page.getByRole('button', { name: 'Активний репозиторій' });
   await expect(repositoryPicker).toContainText('notes');
+  // The active repository label updates before the async connection workflow finishes.
+  // Wait for the dialog to close, which happens only after the workspace snapshot is persisted.
+  await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toHaveCount(0);
   await page.evaluate(() => sessionStorage.setItem('gitnotes.github.repository-picker-pending', 'true'));
   await page.reload();
   await expect(repositoryPicker).toContainText('notes');
