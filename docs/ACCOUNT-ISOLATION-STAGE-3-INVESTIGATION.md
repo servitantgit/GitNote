@@ -142,17 +142,29 @@ Adopt **one Dexie database per verified numeric GitHub user ID**, with a separat
 6. **Cross-account regression tests:** two browser contexts/tabs with different GitHub users, same public repository, private materialized content, search index, logout and stale async work.
 7. **Full CI:** unit tests, Chromium E2E, Firefox smoke, WebKit smoke and production build green on the exact final commit.
 
-## 7. Explicit risks / open implementation questions
+## 7. Follow-up checks completed during Stage 3.0
 
-- **Settings classification:** inspect `AppPreferences` and any other settings/localStorage keys. Sidebar width/open state may be device-level; editor mode, restore-tabs or account-specific workspace behavior may not be.
-- **App import boundary:** `App.tsx` imports many storage-backed modules at module load. Verify that constructing the per-account database handle before mounting `App` is sufficient and that no imported module opens or queries it eagerly.
+### Settings classification
+
+`src/modules/settings/preferences.ts` contains both device-level presentation preferences and workspace/session behavior:
+
+- Candidate origin-scoped device preferences: `theme`, `density`, `editorFontSize`, `lineWrapping`, `lineNumbers`, `outlineOpenByDefault`, `minimapOpenByDefault`, `rememberSidebarState`, `sidebarOpen`.
+- Account/workspace-scoped preference: `restoreTabs`, because it controls restoration of an account's open workspace tabs.
+
+This is a proposed split based on current field semantics; implementation must add tests proving that device-level preferences remain consistent across accounts while `restoreTabs` and any future workspace state remain isolated. The separate `gitnotes-sidebar-width` localStorage key is layout-only and can remain origin-scoped. OAuth token and repository-picker pending flag remain tab-scoped in `sessionStorage`.
+
+### App import/bootstrap boundary
+
+`src/main.tsx` statically imports `App`, but the inspected storage modules construct the Dexie instance without opening it at module evaluation. Startup data reads occur from `useApplicationController`'s effect after `<App />` mounts. This supports a bootstrap gate in `main.tsx`: resolve `/user` and validate its numeric ID before rendering `<App />`. The implementation must still test that no storage query is triggered before the gate resolves, including invalid-token and failed-network cases.
+
+## 8. Remaining implementation risks / open questions
 - **Test architecture:** current E2E helpers assume a single database name and direct database import. Adapt test setup to create account-specific databases and seed two accounts without weakening existing assertions.
 - **Shared local workspace:** the current `local-workspace` is transitional implementation state, not the approved product end state. Its records must still be partitioned/quarantined during migration; do not treat it as an account-neutral shared workspace.
 - **Service worker/cache storage:** Cache Storage cleanup currently deletes every app-prefixed cache. If account-specific Cache Storage entries are introduced, their names and cleanup must be scoped by account. No current service worker is registered.
 - **GitHub user ID availability:** current `GitHubUser` interface omits `id`; update API types and mocks when implementing Stage 3.1.
 
-## 8. Stage 3.0 conclusion
+## 9. Stage 3.0 conclusion
 
 The strongest practical choice for the current codebase is **one Dexie database per verified GitHub numeric user ID**, plus a separately reviewed origin-scoped settings store. A shared table schema with account filters is technically possible but creates a large class of omission-sensitive access paths across direct IndexedDB consumers.
 
-No runtime changes were made during this investigation. The next implementation step is Stage 3.1 (identity gate), followed by the database session boundary. Do not start the database migration until the settings classification and app import/bootstrap boundary have been verified in tests.
+No runtime changes were made during this investigation. The next implementation step is Stage 3.1 (identity gate), followed by the database session boundary. Settings classification and the app import/bootstrap boundary have been inspected; their conclusions and test requirements are recorded above. Runtime implementation has not started.
