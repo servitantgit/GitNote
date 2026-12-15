@@ -93,19 +93,19 @@ describe('useRemoteOpen', () => {
     });
 
     expect(calls).toBe(2);
-    expect(result.current.loadingPaths.has('repo-a\u0000Notes/a.md')).toBe(true);
+    expect(result.current.loadingPaths.has('repo-a\\u0000Notes/a.md')).toBe(true);
 
     await act(async () => {
       releases[0]();
       await mainOperation;
     });
-    expect(result.current.loadingPaths.has('repo-a\u0000Notes/a.md')).toBe(true);
+    expect(result.current.loadingPaths.has('repo-a\\u0000Notes/a.md')).toBe(true);
 
     await act(async () => {
       releases[1]();
       await featureOperation;
     });
-    expect(result.current.loadingPaths.has('repo-a\u0000Notes/a.md')).toBe(false);
+    expect(result.current.loadingPaths.has('repo-a\\u0000Notes/a.md')).toBe(false);
   });
 
   it('ignores a stale remote-open failure after a newer navigation starts', async () => {
