@@ -370,70 +370,6 @@ export function App() {
     resolve?.(result);
   }, []);
 
-  const logout = useCallback(async () => {
-    if (logoutInProgressRef.current) return;
-
-    const binarySaveInProgress = Object.values(binaryUiState).some(state => state.saveState === 'saving');
-    if (saveState === 'saving' || binarySaveInProgress || workingTreeCommitting || remoteChecking
-      || remoteOpen.loadingPaths.size > 0 || githubConnectionOpen) {
-      setStorageError('Спочатку дочекайтеся завершення поточної операції, а потім вийдіть з акаунта.');
-      return;
-    }
-
-    try {
-      const binaryMetas = await binaryDocumentSource.list();
-      const repositoryIds = new Set<string>([
-        LOCAL_REPOSITORY_ID,
-        ...(workspace?.repositories.map(repository => repository.id) ?? []),
-        ...notes.map(note => note.repositoryId),
-        ...binaryMetas.map(document => document.repositoryId),
-      ]);
-      const changesByRepository = await Promise.all(
-        [...repositoryIds].map(repositoryId => readWorkingTree(repositoryId, notes)),
-      );
-      const unsavedDocumentIds = new Set(
-        changesByRepository.flatMap(changes => changes.map(change => change.documentId).filter((id): id is string => Boolean(id))),
-      );
-      for (const [id, state] of Object.entries(binaryUiState)) {
-        if (state.dirty || state.saveState === 'error') unsavedDocumentIds.add(id);
-      }
-      const attachmentCount = await database.noteAttachments.count();
-      const unsavedDocumentCount = unsavedDocumentIds.size;
-      const hasUnsavedData = unsavedDocumentCount > 0 || attachmentCount > 0;
-      const details = [
-        unsavedDocumentCount ? 'Документів і файлових змін, не збережених у GitHub: ' + unsavedDocumentCount + '.' : '',
-        attachmentCount ? 'Вкладень, які зараз зберігаються лише в браузері: ' + attachmentCount + '.' : '',
-        'Після підтвердження буде очищено локальні документи, Blobs, індекси, manifests, Git-базові версії та стан робочого простору. Вміст репозиторіїв GitHub не змінюється.',
-      ].filter(Boolean).join('\n\n');
-      const confirmed = await requestWorkspaceConfirmation({
-        title: 'Вийти з акаунта?',
-        message: hasUnsavedData
-          ? 'Є локальні дані, які ще не збережені в GitHub. Якщо продовжити, їх буде видалено з цього браузера.'
-          : 'Завершити сеанс і очистити локальний кеш GitNotes?',
-        details,
-        confirmLabel: 'Вийти й очистити дані',
-        danger: true,
-        warning: true,
-      });
-      if (!confirmed) return;
-
-      logoutInProgressRef.current = true;
-      setLogoutInProgress(true);
-      documentSave.invalidatePendingSave();
-      remoteOpen.invalidate();
-
-      announceGitNotesLogout();
-      await clearGitNotesBrowserData();
-      clearGitHubAccessToken();
-      database.close();
-      window.location.replace('/');
-    } catch (error) {
-      logoutInProgressRef.current = false;
-      setLogoutInProgress(false);
-      setStorageError('Не вдалося безпечно завершити вихід. Повторіть спробу. ' + (error instanceof Error ? error.message : String(error)));
-    }
-  }, [binaryUiState, githubConnectionOpen, notes, remoteChecking, remoteOpen.loadingPaths, requestWorkspaceConfirmation, saveState, workingTreeCommitting, workspace]);
-
   const openNote = useCallback((note: DocumentRecord) => {
     remoteOpen.invalidate();
     if (!workspace) return;
@@ -665,10 +601,46 @@ export function App() {
     closeRepositoryPicker: () => setGithubConnectionOpen(false),
   }), [workspace, flushPendingNoteSaves, setNotes, setSidebarView, setSelectedFolderPath, refreshFileNodes, persistWorkspace]);
 
+  const logoutControllerDependencies = useMemo(() => ({
+    localRepositoryId: LOCAL_REPOSITORY_ID,
+    getState: () => ({
+      saveState,
+      binaryUiState,
+      workingTreeCommitting,
+      remoteChecking,
+      remoteOpenLoadingCount: remoteOpen.loadingPaths.size,
+      logoutInProgress: logoutInProgressRef.current,
+      githubConnectionOpen,
+      workspace,
+      notes,
+    }),
+    listBinaryDocuments: () => binaryDocumentSource.list(),
+    readWorkingTree: (repositoryId: string, currentNotes: DocumentRecord[]) => readWorkingTree(repositoryId, currentNotes),
+    countAttachments: () => database.noteAttachments.count(),
+    requestConfirmation: (options: { title: string; message: string; details: string; confirmLabel: string; danger: boolean; warning: boolean }) => requestWorkspaceConfirmation(options),
+    setStorageError,
+    setLogoutInProgress: (value: boolean) => {
+      logoutInProgressRef.current = value;
+      setLogoutInProgress(value);
+    },
+    invalidatePendingSave: () => documentSave.invalidatePendingSave(),
+    invalidateRemoteOpen: () => remoteOpen.invalidate(),
+    announceLogout: announceGitNotesLogout,
+    clearBrowserData: clearGitNotesBrowserData,
+    clearAccessToken: clearGitHubAccessToken,
+    closeDatabase: () => database.close(),
+    redirectToLogin: () => window.location.replace('/'),
+  }), [
+    saveState, binaryUiState, workingTreeCommitting, remoteChecking, remoteOpen.loadingPaths,
+    githubConnectionOpen, workspace, notes, requestWorkspaceConfirmation,
+    documentSave.invalidatePendingSave, remoteOpen.invalidate,
+  ]);
+
   const applicationController = useApplicationController({
     commands: workspaceSession.commands,
     startup: startupDependencies,
     repository: repositoryControllerDependencies,
+    logout: logoutControllerDependencies,
     onStartupPreferencesLoaded: handleStartupPreferencesLoaded,
     onStartupLoaded: handleStartupLoaded,
     onStartupError: handleStartupError,
@@ -1423,7 +1395,7 @@ export function App() {
     scrollPositionsRef.current.set(documentId, position);
   }, [notes]);
 
-  const { selectLocalWorkspace, connectGitHubRepository } = applicationController;
+  const { selectLocalWorkspace, connectGitHubRepository, logout } = applicationController;
 
   const createWorkingTreeCommit = async () => {
     if (activeRepositoryId === LOCAL_REPOSITORY_ID || workingTreeCommitting) return;
