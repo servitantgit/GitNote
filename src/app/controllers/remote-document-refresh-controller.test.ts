@@ -43,7 +43,6 @@ function createHarness(overrides: Partial<RemoteDocumentRefreshDependencies> = {
     getAccessToken: () => 'token',
     createClient: vi.fn(() => client),
     readNote: vi.fn().mockResolvedValue(note),
-    readBinaryDocument: vi.fn(),
     readBinaryDocumentIfPresent: vi.fn().mockResolvedValue(null),
     getBaseline,
     downloadRemoteFile: vi.fn().mockResolvedValue({ path: 'note.md', sha: 'sha-new' }),
