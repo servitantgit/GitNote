@@ -1398,7 +1398,7 @@ export function App() {
     setSidebarView('files');
     setSelectedFolderPath('');
     await refreshFileNodes(LOCAL_REPOSITORY_ID);
-    persistWorkspace();
+    await persistWorkspace();
     setStorageError(null);
     setGithubConnectionOpen(false);
   };
@@ -1450,7 +1450,7 @@ export function App() {
     workspaceSession.commands.activateRepository(repositoryId);
     setSelectedFolderPath('');
     await refreshFileNodes(repositoryId);
-    persistWorkspace();
+    await persistWorkspace();
     setRemoteInspection(null);
     setRemoteCheckError(null);
     setGithubConnectionOpen(false);
