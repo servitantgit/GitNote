@@ -76,16 +76,6 @@ async function ensureWorkspaceFolder(repositoryId: string, name: string): Promis
   }
 }
 
-function isPathWithin(path: string, parentPath: string): boolean {
-  return path === parentPath || path.startsWith(parentPath + '/');
-}
-
-function buildPathChanges(nodes: WorkspaceFileNode[], previousPath: string, nextPath: string): Map<string, string> {
-  return new Map(nodes
-    .filter(node => isPathWithin(node.path, previousPath))
-    .map(node => [node.path, nextPath + node.path.slice(previousPath.length)]));
-}
-
 const OfficeDocumentViewer = lazy(() => import('../modules/documents/OfficeDocumentViewer').then(module => ({ default: module.OfficeDocumentViewer })));
 const HtmlDocumentViewer = lazy(() => import('../modules/documents/html/HtmlDocumentViewer').then(module => ({ default: module.HtmlDocumentViewer })));
 const PdfDocumentViewer = lazy(() => import('../modules/documents/PdfDocumentViewer').then(module => ({ default: module.PdfDocumentViewer })));
@@ -720,6 +710,49 @@ export function App() {
     persistWorkspace, refreshFileNodes, requestWorkspaceConfirmation,
   ]);
 
+  const treeOperationsDependencies = useMemo(() => ({
+    getContext: () => ({
+      activeRepositoryId,
+      fileNodes,
+      notes,
+      binaryDocuments: binaryDocumentRecords,
+      binaryUiState,
+      dirtyNoteIds: dirtyNoteIds.current,
+      dirtyTitleNoteIds: dirtyTitleNoteIds.current,
+      saveState,
+      workspace,
+      attachmentsNoteId,
+      selectedFolderPath,
+    }),
+    requestPrompt: requestWorkspacePrompt,
+    requestConfirmation: requestWorkspaceConfirmation,
+    flushPendingNoteSaves,
+    invalidatePendingSave: documentSave.invalidatePendingSave,
+    rename: (repositoryId: string, path: string, name: string) => workspaceFileSystem.rename(repositoryId, path, name),
+    move: (repositoryId: string, path: string, targetParentPath: string) => workspaceFileSystem.move(repositoryId, path, targetParentPath),
+    remove: (repositoryId: string, path: string) => workspaceFileSystem.remove(repositoryId, path),
+    readNotes: async () => {
+      const metadata = await documentSource.list();
+      return Promise.all(metadata.map(async meta => ({ ...meta, ...await documentSource.read(meta.id) })));
+    },
+    commands: workspaceSession.commands,
+    deleteEditorState: (id: string) => { editorStatesRef.current.delete(id); },
+    deleteScrollPosition: (id: string) => { scrollPositionsRef.current.delete(id); },
+    persistWorkspace: () => { void persistWorkspace(); },
+    refreshFileNodes,
+    setNotes,
+    setBinaryDocuments: setBinaryDocumentRecords,
+    setBinaryUiState,
+    setAttachmentsNoteId,
+    setSelectedFolderPath,
+    setStorageError,
+  }), [
+    activeRepositoryId, fileNodes, notes, binaryDocumentRecords, binaryUiState,
+    dirtyNoteIds, dirtyTitleNoteIds, saveState, workspace, attachmentsNoteId, selectedFolderPath,
+    requestWorkspacePrompt, requestWorkspaceConfirmation, flushPendingNoteSaves,
+    documentSave.invalidatePendingSave, workspaceSession.commands, persistWorkspace, refreshFileNodes,
+  ]);
+
   const applicationController = useApplicationController({
     commands: workspaceSession.commands,
     startup: startupDependencies,
@@ -727,6 +760,7 @@ export function App() {
     logout: logoutControllerDependencies,
     remoteDocumentRefresh: remoteDocumentRefreshDependencies,
     remoteWorkspaceSync: remoteWorkspaceSyncDependencies,
+    treeOperations: treeOperationsDependencies,
     onStartupPreferencesLoaded: handleStartupPreferencesLoaded,
     onStartupLoaded: handleStartupLoaded,
     onStartupError: handleStartupError,
@@ -845,119 +879,7 @@ export function App() {
     setBinarySaveRequests(current => ({ ...current, [documentId]: (current[documentId] ?? 0) + 1 }));
   }, [binaryDocumentRecords, binaryUiState, saveActiveDocumentToGitHub, workingTreeCommitting]);
 
-  const refreshAfterRelocation = useCallback(async (pathChanges: Map<string, string>) => {
-    const metadata = await documentSource.list();
-    const refreshedNotes = await Promise.all(metadata.map(async meta => ({
-      ...meta,
-      ...await documentSource.read(meta.id),
-    })));
-    setNotes(refreshedNotes);
-    for (const document of Object.values(binaryDocumentRecords)) {
-      const nextPath = document.path ? pathChanges.get(document.path) : undefined;
-      if (nextPath && workspace?.tabs.some(tab => tab.id === `binary:${document.id}`)) {
-        workspaceSession.commands.updateTab(`binary:${document.id}`, { title: workspacePathName(nextPath) });
-      }
-    }
-    setBinaryDocumentRecords(current => Object.fromEntries(Object.entries(current).map(([id, document]) => {
-      const nextPath = document.path ? pathChanges.get(document.path) : undefined;
-      return nextPath
-        ? [id, { ...document, path: nextPath, title: workspacePathName(nextPath) }]
-        : [id, document];
-    })));
-    setSelectedFolderPath(current => pathChanges.get(current) ?? current);
-    await refreshFileNodes();
-    persistWorkspace();
-  }, [binaryDocumentRecords, persistWorkspace, refreshFileNodes, workspace, workspaceSession.commands]);
-
-  const renameTreeNode = useCallback(async (node: WorkspaceFileNode) => {
-    const entered = await requestWorkspacePrompt({ title: 'Перейменувати елемент', label: 'Нова назва', initialValue: node.name, confirmLabel: 'Зберегти' });
-    if (entered === null) return;
-    try {
-      let name = validateWorkspaceName(entered);
-      const isMarkdownNote = Boolean(node.documentId && notes.some(note => note.id === node.documentId));
-      if (isMarkdownNote) {
-        const extension = name.includes('.') ? name.slice(name.lastIndexOf('.')).toLowerCase() : '';
-        if (extension && extension !== '.md') throw new Error('Файл нотатки має залишатися у форматі .md.');
-        if (!extension) name += '.md';
-      }
-      const nextPath = parentWorkspacePath(node.path)
-        ? `${parentWorkspacePath(node.path)}/${name}`
-        : name;
-      if (nextPath === node.path) return;
-      await flushPendingNoteSaves();
-      const pathChanges = buildPathChanges(fileNodes, node.path, nextPath);
-      await workspaceFileSystem.rename(activeRepositoryId, node.path, name);
-      await refreshAfterRelocation(pathChanges);
-      setStorageError(null);
-    } catch (error) {
-      setStorageError(error instanceof Error ? error.message : 'Не вдалося перейменувати елемент.');
-    }
-  }, [activeRepositoryId, fileNodes, flushPendingNoteSaves, refreshAfterRelocation, requestWorkspacePrompt]);
-
-  const moveTreeNode = useCallback(async (node: WorkspaceFileNode, targetParentPath: string) => {
-    try {
-      const target = targetParentPath ? `${targetParentPath}/${node.name}` : node.name;
-      if (target === node.path) return;
-      await flushPendingNoteSaves();
-      const pathChanges = buildPathChanges(fileNodes, node.path, target);
-      await workspaceFileSystem.move(activeRepositoryId, node.path, targetParentPath);
-      await refreshAfterRelocation(pathChanges);
-      setStorageError(null);
-    } catch (error) {
-      setStorageError(error instanceof Error ? error.message : 'Не вдалося перемістити елемент.');
-    }
-  }, [activeRepositoryId, fileNodes, flushPendingNoteSaves, refreshAfterRelocation]);
-
-  const deleteTreeNode = useCallback(async (node: WorkspaceFileNode) => {
-    const removedNodes = fileNodes.filter(item => isPathWithin(item.path, node.path));
-    const removedIds = new Set(removedNodes.flatMap(item => item.documentId ? [item.documentId] : []));
-    const removedNotes = notes.filter(note => removedIds.has(note.id));
-    const removedBinaries = Object.values(binaryDocumentRecords).filter(document => removedIds.has(document.id));
-    const hasUnsavedChanges = removedNotes.some(note => dirtyNoteIds.current.has(note.id) || dirtyTitleNoteIds.current.has(note.id))
-      || removedBinaries.some(document => binaryUiState[document.id]?.dirty);
-    if (saveState === 'saving') {
-      setStorageError('Дочекайтеся завершення поточного збереження перед видаленням.');
-      return;
-    }
-    const details = [
-      removedNotes.length ? `Нотаток: ${removedNotes.length}` : '',
-      removedNodes.length - removedNotes.length ? `Інших елементів: ${removedNodes.length - removedNotes.length}` : '',
-      hasUnsavedChanges ? 'Незбережені зміни буде втрачено.' : '',
-    ].filter(Boolean).join('\n');
-    const confirmed = await requestWorkspaceConfirmation({
-      title: node.kind === 'folder' ? 'Видалити папку та весь її вміст?' : 'Видалити файл?',
-      message: `«${node.name}»`,
-      details: [details, 'Дію неможливо скасувати.'].filter(Boolean).join('\n\n'),
-      confirmLabel: 'Видалити',
-      danger: true,
-    });
-    if (!confirmed) return;
-
-    try {
-      documentSave.invalidatePendingSave();
-      await workspaceFileSystem.remove(activeRepositoryId, node.path);
-
-      for (const note of removedNotes) {
-        dirtyNoteIds.current.delete(note.id);
-        dirtyTitleNoteIds.current.delete(note.id);
-        editorStatesRef.current.delete(note.id);
-        scrollPositionsRef.current.delete(note.id);
-      }
-      for (const tab of [...(workspace?.tabs ?? [])]) {
-        if (removedIds.has(workspaceTabDocumentId(tab))) workspaceSession.commands.closeTab(tab.id);
-      }
-      if (workspace) persistWorkspace();
-      setNotes(current => current.filter(note => !removedIds.has(note.id)));
-      setBinaryDocumentRecords(current => Object.fromEntries(Object.entries(current).filter(([id]) => !removedIds.has(id))));
-      setBinaryUiState(current => Object.fromEntries(Object.entries(current).filter(([id]) => !removedIds.has(id))));
-      if (attachmentsNoteId && removedIds.has(attachmentsNoteId)) setAttachmentsNoteId(null);
-      setSelectedFolderPath(current => isPathWithin(current, node.path) ? parentWorkspacePath(node.path) : current);
-      await refreshFileNodes();
-      setStorageError(null);
-    } catch (error) {
-      setStorageError(error instanceof Error ? error.message : 'Не вдалося видалити елемент.');
-    }
-  }, [activeRepositoryId, attachmentsNoteId, binaryDocumentRecords, binaryUiState, fileNodes, notes, persistWorkspace, refreshFileNodes, requestWorkspaceConfirmation, saveState, workspace, workspaceSession.commands]);
+  const { renameTreeNode, moveTreeNode, deleteTreeNode } = applicationController;
 
   const openBinaryDocument = useCallback(async (id: string) => {
     remoteOpen.invalidate();
@@ -1299,7 +1221,7 @@ export function App() {
     scrollPositionsRef.current.set(documentId, position);
   }, [notes]);
 
-  const { selectLocalWorkspace, connectGitHubRepository, logout, inspectRemoteRepository, refreshRemoteRepository, resolveRemoteConflict } = applicationController;
+  const { selectLocalWorkspace, connectGitHubRepository, logout, inspectRemoteRepository, refreshRemoteRepository, resolveRemoteConflict, renameTreeNode, moveTreeNode, deleteTreeNode } = applicationController;
 
   const createWorkingTreeCommit = async () => {
     if (activeRepositoryId === LOCAL_REPOSITORY_ID || workingTreeCommitting) return;
