@@ -38,12 +38,10 @@ import { downloadDocument } from '../modules/documents/document-download';
 import { printMarkdownDocument } from '../modules/documents/markdown-print';
 import { workspaceTabDocumentId, workspaceTabDocumentType } from '../core/domain/workspace';
 import { GitHubConnectionDialog, type GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
-import { GitHubApiError, GitHubClient, GitHubConflictError, GitHubRateLimitError, type GitHubUser } from '../infrastructure/github/github-client';
+import { GitHubApiError, GitHubClient, GitHubConflictError, type GitHubUser } from '../infrastructure/github/github-client';
 import { createGitHubRepositoryManifest, downloadGitHubRepositoryFile, readGitHubRepositoryManifest } from '../infrastructure/github/github-repository-loader';
 import { cacheRemoteWorkspaceFile } from '../infrastructure/storage/local-workspace-file-system';
 import { persistRemoteManifestWorkspace, remoteManifestStore } from '../infrastructure/storage/remote-manifest-store';
-import { commitWorkspaceDocument } from '../infrastructure/github/commit-working-tree';
-import { executeWorkingTreeCommit } from './services/execute-working-tree-commit';
 import { createDefaultRemoteWorkspaceSyncDependencies } from './controllers/remote-workspace-sync-controller';
 import { announceGitNotesLogout, clearGitHubAccessToken, GITHUB_REPOSITORY_PICKER_PENDING_KEY, readGitHubAccessToken } from '../infrastructure/github/github-session';
 import { clearGitNotesBrowserData } from '../infrastructure/storage/logout-cleanup';
@@ -170,6 +168,7 @@ export function App() {
   const workspaceDialogResolverRef = useRef<((result: WorkspaceActionDialogResult) => void) | null>(null);
   const workspaceDialogSequenceRef = useRef(0);
   const refreshRemoteDocumentRef = useRef<((documentId: string, documentType: 'note' | 'binary', repositoryId: string, branch: string, sequence: number, preferredChoice?: 'local' | 'remote') => Promise<void>) | null>(null);
+  const inspectRemoteRepositoryRef = useRef<(() => Promise<void>) | null>(null);
   const remoteOpen = useRemoteOpen();
   const startupRemoteTabRef = useRef<string | null>(null);
   const notesRef = useRef<DocumentRecord[]>([]);
@@ -740,6 +739,53 @@ export function App() {
     workspaceSession.commands, persistWorkspace,
   ]);
 
+  const githubCommitWorkflowsDependencies = useMemo(() => ({
+    getContext: () => ({
+      localRepositoryId: LOCAL_REPOSITORY_ID,
+      workspace,
+      activeRepositoryId,
+      activeRepository,
+      notes: notesRef.current,
+      binaryDocuments: binaryDocumentRecords,
+      binaryUiState,
+      saveState,
+      workingTreeCommitting,
+    }),
+    getAccessToken: readGitHubAccessToken,
+    createClient: (token: string, owner: string, repository: string) => new GitHubClient(token, owner, repository),
+    flushPendingNoteSaves,
+    readNote: async (id: string) => {
+      const metadata = (await documentSource.list()).find(item => item.id === id);
+      return metadata ? { ...metadata, ...await documentSource.read(id) } : null;
+    },
+    readBinaryDocument: (id: string) => binaryDocumentSource.read(id),
+    commitDocument: commitWorkspaceDocument,
+    executeTreeCommit: executeWorkingTreeCommit,
+    refreshWorkingTree,
+    readWorkingTree,
+    requestCommitMessage: requestWorkspacePrompt,
+    runCommit: workingTree.runCommit,
+    registerRepository: workspaceSession.commands.registerRepository,
+    persistWorkspace: () => { void persistWorkspace(); },
+    refreshCommitHistory: () => setCommitHistoryRefreshKey(current => current + 1),
+    clearRemoteInspection: () => {
+      setRemoteInspection(null);
+      setRemoteCheckError(null);
+    },
+    inspectRemoteRepository: () => inspectRemoteRepositoryRef.current?.() ?? Promise.resolve(),
+    setNotes,
+    setBinaryDocuments: setBinaryDocumentRecords,
+    setBinaryUiState,
+    setStorageError,
+    setWorkingTreeNotice,
+    setWorkingTreeError,
+  }), [
+    workspace, activeRepositoryId, activeRepository, binaryDocumentRecords, binaryUiState, saveState,
+    workingTreeCommitting, flushPendingNoteSaves, refreshWorkingTree, requestWorkspacePrompt,
+    workingTree.runCommit, workspaceSession.commands.registerRepository, persistWorkspace,
+    setNotes, setBinaryDocumentRecords, setBinaryUiState, setStorageError, setWorkingTreeNotice, setWorkingTreeError,
+  ]);
+
   const applicationController = useApplicationController({
     commands: workspaceSession.commands,
     startup: startupDependencies,
@@ -749,6 +795,7 @@ export function App() {
     remoteWorkspaceSync: remoteWorkspaceSyncDependencies,
     treeOperations: treeOperationsDependencies,
     binaryDocumentOperations: binaryDocumentOperationsDependencies,
+    githubCommitWorkflows: githubCommitWorkflowsDependencies,
     onStartupPreferencesLoaded: handleStartupPreferencesLoaded,
     onStartupLoaded: handleStartupLoaded,
     onStartupError: handleStartupError,
@@ -757,6 +804,7 @@ export function App() {
 
 
   const refreshRemoteDocument = applicationController.refreshRemoteDocument;
+  inspectRemoteRepositoryRef.current = applicationController.inspectRemoteRepository;
   refreshRemoteDocumentRef.current = refreshRemoteDocument;
 
   const discardActiveDocument = useCallback(async (documentId: string, documentType: 'note' | 'binary') => {
@@ -798,62 +846,7 @@ export function App() {
     );
   }, [activeTab, refreshRemoteDocument, saveState, workspace]);
 
-  const saveActiveDocumentToGitHub = useCallback(async (documentId: string, documentType: 'note' | 'binary') => {
-    if (workingTreeCommitting) return;
-    const snapshot = workspace;
-    const tab = snapshot?.tabs.find(item => workspaceTabDocumentId(item) === documentId);
-    const repository = snapshot?.repositories.find(item => item.id === tab?.repositoryId);
-    if (!snapshot || !tab || !repository || repository.id === LOCAL_REPOSITORY_ID || snapshot.activeRepositoryId !== repository.id) return;
-    const token = readGitHubAccessToken();
-    if (!token) {
-      setStorageError('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
-      return;
-    }
-    setStorageError(null);
-    try {
-      await workingTree.runCommit(async () => {
-      if (documentType === 'note') await flushPendingNoteSaves();
-      const path = documentType === 'note'
-        ? notesRef.current.find(note => note.id === documentId)?.path ?? documentId
-        : binaryDocumentRecords[documentId]?.path ?? documentId;
-      const result = await commitWorkspaceDocument(
-        new GitHubClient(token, repository.owner, repository.name),
-        repository.id,
-        tab.branch,
-        repository.lastKnownHead ?? '',
-        documentId,
-        `Update ${path}`,
-      );
-      if (!result) {
-        setWorkingTreeNotice('Немає локальних змін для збереження на GitHub.');
-        return;
-      }
-      if (documentType === 'note') {
-        const meta = (await documentSource.list()).find(item => item.id === documentId);
-        if (meta) {
-          const refreshed = { ...meta, ...await documentSource.read(documentId) };
-          setNotes(current => current.map(note => note.id === documentId ? refreshed : note));
-        }
-      } else {
-        const refreshed = await binaryDocumentSource.read(documentId);
-        setBinaryDocumentRecords(current => ({ ...current, [documentId]: refreshed }));
-        setBinaryUiState(current => ({
-          ...current,
-          [documentId]: { dirty: false, saveState: 'saved', printRequest: 0, downloadRequest: 0 },
-        }));
-      }
-      workspaceSession.commands.registerRepository({ ...repository, lastKnownHead: result.commit.sha });
-      persistWorkspace();
-      setCommitHistoryRefreshKey(current => current + 1);
-      setRemoteInspection(null);
-      setRemoteCheckError(null);
-      setWorkingTreeNotice(`Збережено на GitHub: ${result.commit.sha.slice(0, 7)}`);
-      setWorkingTreeError(null);
-      });
-    } catch (error) {
-      setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти файл на GitHub.');
-    }
-  }, [binaryDocumentRecords, flushPendingNoteSaves, persistWorkspace, refreshWorkingTree, workingTreeCommitting, workingTree.runCommit, workspace, workspaceSession.commands]);
+  const saveActiveDocumentToGitHub = applicationController.saveActiveDocumentToGitHub;
 
   const requestBinarySave = useCallback((documentId: string, publishToGitHub: boolean) => {
     const document = binaryDocumentRecords[documentId];
@@ -1151,71 +1144,7 @@ export function App() {
 
   const { selectLocalWorkspace, connectGitHubRepository, logout, inspectRemoteRepository, refreshRemoteRepository, resolveRemoteConflict } = applicationController;
 
-  const createWorkingTreeCommit = async () => {
-    if (activeRepositoryId === LOCAL_REPOSITORY_ID || workingTreeCommitting) return;
-    if (saveState === 'saving') {
-      setWorkingTreeError('Дочекайтеся завершення локального збереження перед комітом.');
-      return;
-    }
-    let currentChanges;
-    try {
-      currentChanges = await refreshWorkingTree(() => readWorkingTree(activeRepositoryId, notes));
-    } catch {
-      return;
-    }
-    if (!currentChanges.length) return;
-    const message = await requestWorkspacePrompt({
-      title: 'Створити коміт', label: 'Повідомлення коміту',
-      initialValue: `Update ${currentChanges.length} files`, confirmLabel: 'Створити коміт',
-    });
-    if (message === null || !message.trim()) return;
-    const unsavedBinary = Object.values(binaryDocumentRecords).some(document =>
-      document.repositoryId === activeRepositoryId && binaryUiState[document.id]?.dirty,
-    );
-    if (unsavedBinary) {
-      setWorkingTreeError('Спочатку збережіть відкриті Office або HTML-документи.');
-      return;
-    }
-    try {
-      await workingTree.runCommit(async () => {
-        const expectedHead = workspace?.repositories.find(repository => repository.id === activeRepositoryId)?.lastKnownHead ?? '';
-        const result = await executeWorkingTreeCommit(
-          activeRepository,
-          expectedHead,
-          message,
-          { flushPendingNoteSaves },
-        );
-        const committedById = new Map(result.documents.map(document => [document.id, document]));
-        setNotes(current => current.map(note => {
-          const committed = committedById.get(note.id);
-          if (!committed || committed.kind !== 'note') return note;
-          const unchanged = note.content === committed.contentSnapshot && note.path === committed.path;
-          return { ...note, baseSha: committed.baseSha, baseMode: committed.mode, syncState: unchanged ? 'clean' : 'dirty' };
-        }));
-        setBinaryDocumentRecords(current => Object.fromEntries(Object.entries(current).map(([id, document]) => {
-          const committed = committedById.get(id);
-          if (!committed || committed.kind !== 'binary') return [id, document];
-          return [id, { ...document, baseSha: committed.baseSha, baseMode: committed.mode, syncState: binaryUiState[id]?.dirty ? 'dirty' : 'clean' }];
-        })));
-        workspaceSession.commands.registerRepository({ ...activeRepository, lastKnownHead: result.commit.sha });
-        persistWorkspace();
-        setCommitHistoryRefreshKey(current => current + 1);
-        setRemoteInspection(null);
-        setRemoteCheckError(null);
-        setStorageError(null);
-        return result;
-      }, {
-        getNotice: result => `Коміт створено: ${result.commit.sha.slice(0, 7)}`,
-        getErrorMessage: error => error instanceof GitHubConflictError
-          ? 'Гілка GitHub змінилася під час створення коміту. Локальні зміни збережені. Завантажую огляд віддалених змін.'
-          : error instanceof GitHubRateLimitError
-            ? `GitHub обмежив частоту запитів. Повторіть коміт приблизно через ${Math.max(1, Math.ceil(error.retryAfterMs / 1000))} с. Локальні зміни збережені.`
-            : error instanceof Error ? error.message : 'Не вдалося створити коміт.',
-      });
-    } catch (error) {
-      if (error instanceof GitHubConflictError) await inspectRemoteRepository();
-    }
-  };
+  const createWorkingTreeCommit = applicationController.createWorkingTreeCommit;
 
   const isRemoteRepository = activeRepositoryId !== LOCAL_REPOSITORY_ID;
   const activeBinaryOpenTarget = activeBinaryDocument
