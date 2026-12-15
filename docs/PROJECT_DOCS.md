@@ -1,6 +1,6 @@
 # GitNotes project reference
 
-Last reviewed: 2026-12-14
+Last reviewed: 2026-12-15
 Authoritative branch: main
 Repository: https://github.com/servitantgit/GitNote
 Deployment: https://gitnotes.pages.dev/
@@ -136,9 +136,10 @@ This is an approved target architecture, not a claim that logout cleanup or the 
 
 ### Workspace model
 
-- WorkspaceManager separates registered repositories, globally open tabs, active-tab selection and active repository.
-- Local workspace repository is registered by the app. Authenticated GitHub repositories can also be registered with a selected branch; registration is persisted in the workspace snapshot.
-- Workspace snapshots are persisted in Dexie.
+- The private Zustand store in `src/app/hooks/useWorkspaceSession.ts` owns the single live serializable `WorkspaceSnapshot`: repository registrations and branch metadata, ordered open tabs, active repository and active tab.
+- Repository and tab transitions go through typed Zustand actions. Each action applies the existing `WorkspaceManager` invariants to the latest snapshot and atomically publishes the result. A new `WorkspaceManager` is created for each transition; no long-lived mutable manager is retained. The class remains the domain transition engine, not a parallel state owner.
+- Dexie stores the persisted workspace snapshot for startup hydration. All workspace snapshot writes, including startup normalization, go through `useWorkspaceSession.persistCurrentWorkspace`; `useWorkspaceSession.ts` is the only production location that calls `workspaceStore.save`. Persistence errors are reported through the application storage-error path.
+- The application composition in `src/app/App.tsx` wires controllers and feature hooks to React state and typed presentation props. `AppShell` composes header, notice, sidebar, document workspace and overlay slots. `AppHeader`, `AppSidebar`, `AppWorkspace` and `AppOverlays` receive grouped typed view models/callbacks; they do not own the application's repository/session workflows.
 - The document tree and editor operate on the explicitly active repository. GitHub branch manifests are projected into repository-scoped IndexedDB folders and remote-only file nodes; Markdown notes and binary documents are materialized on demand. The local workspace remains separate. Markdown notes and binary documents share one format-neutral tab strip.
 - The active workspace name and branch in the top bar are the single repository-picker button. Clicking this label opens the one repository/branch picker dialog. Selecting a repository opens `main` immediately; alternate branches are selected on demand in the same dialog. The dialog also provides the local workspace entry. There is no separate cat/GitHub icon for repository selection, no second active-repository dropdown, and no separate list of already connected repositories.
 - Remote capability checks and the GitHub REST/Git Data transport exist. Imported remote edits and file operations are local-only. The immutable per-document baseline is retained for materialized files; the branch manifest supplies metadata for remote-only paths. The sidebar Working Tree panel currently reads materialized baselines and local note/binary records. Remote-only file actions remain disabled until the manifest-based overlay and sparse commit plan are implemented. A read-only commit preview shows the corresponding add, update, delete and move operations; it performs no remote writes. Explicit refresh, conflict resolution and branch-isolated workspace switching are implemented.
