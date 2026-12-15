@@ -18,10 +18,9 @@ export default defineConfig({
     ...devices['Desktop Chrome'],
   },
   projects: [
-    {
-      name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
-    },
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    { name: 'firefox-smoke', testMatch: '**/cross-browser-smoke.spec.ts', use: { ...devices['Desktop Firefox'] } },
+    { name: 'webkit-smoke', testMatch: '**/cross-browser-smoke.spec.ts', use: { ...devices['Desktop Safari'] } },
   ],
   webServer: {
     command: 'npm run dev -- --host 127.0.0.1 --port 4173 --strictPort',

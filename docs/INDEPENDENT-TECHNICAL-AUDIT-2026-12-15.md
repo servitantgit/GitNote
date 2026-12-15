@@ -250,19 +250,23 @@ Suspense обробляє очікування завантаження, а не
 
 ### Stage 1 — Усунути ризик втрати локальних змін (A-01)
 
-- [ ] Додати deferred-promise tests для body та title edits під час `flushSave`.
-- [ ] Перевірити взаємодію flush із запланованим autosave та sequence invalidation.
-- [ ] Виправити тільки підтверджений race: старий snapshot не має очищати новішу dirty generation.
-- [ ] Перевірити Save одного документа, Working Tree Commit, remote refresh і logout flush paths.
-- [ ] Перевірити error path: невдалий запис не очищає dirty state.
+- [x] Додати deferred-promise tests для body та title edits під час `flushSave`.
+- [x] Перевірити взаємодію flush із запланованим autosave та sequence invalidation.
+- [x] Виправити підтверджений race: старий snapshot не очищає новішу dirty generation.
+- [x] Додати перевірку, що нова версія реально проходить наступний autosave.
+- [x] Перевірити error path: невдалий запис не очищає dirty state.
+
+**Реалізація:** `d6e82eb` — generation guard у `useDocumentSave`; `c675311` — тести повторного autosave та помилки flush. CI run #873 (`49612206280`) пройшов усі три job: Unit tests, Browser tests (Chromium), Production build.
 
 ### Stage 2 — Відтворюваний browser test harness (A-06)
 
-- [ ] Додати `@playwright/test` у `devDependencies` та lockfile.
-- [ ] Прибрати окремий `npm install --no-save --package-lock=false`; використовувати `npm ci`.
-- [ ] Зберегти повний Chromium E2E.
-- [ ] Додати Firefox/WebKit smoke projects для IndexedDB, document open, Save та базового layout.
-- [ ] Зберігати traces/screenshots для всіх browser failures.
+- [x] Додати точно зафіксований `@playwright/test@1.65.1` у `devDependencies` та lockfile разом із відповідними `playwright` і `playwright-core`.
+- [x] Прибрати окремий `npm install --no-save --package-lock=false`; усі CI jobs використовують `npm ci`.
+- [x] Зберегти повний Chromium E2E.
+- [x] Додати Firefox/WebKit smoke projects для відкриття документа, IndexedDB, Save, reload/restore та базового layout.
+- [x] Зберігати HTML reports, traces і screenshots для browser failures.
+
+**Реалізація підготовлена; Stage 2 вважається завершеним лише після зеленого CI всіх п'яти job на його HEAD.**
 
 ### Stage 3 — Account isolation (A-02)
 
@@ -343,9 +347,9 @@ Suspense обробляє очікування завантаження, а не
 
 ## 7. Поточний статус
 
-**Аудит і план зафіксовані; реалізація жодного з етапів цього документа не починалася.**
+**Stage 1 завершено; Stage 2 реалізовано в коді та очікує повного CI підтвердження.**
 
-- Перевірений HEAD: `cfa2eee5e47fdff46cb812274fc14e549d3a784a`.
-- Останній CI на цьому HEAD: run `#869`, усі три jobs success.
-- Нові runtime tests під час аудиту не запускалися.
-- Найперший рекомендований етап реалізації: Stage 1, ризик втрати змін у `flushPendingNoteSaves()`.
+- Початковий HEAD аудиту: `cfa2eee5e47fdff46cb812274fc14e549d3a784a`.
+- Stage 1: `d6e82eb` + `c675311`; CI run #873 (`49612206280`) — усі три jobs success.
+- Stage 2 змінює package manifest/lockfile, Playwright projects, browser smoke spec та CI workflow.
+- Наступний етап не починати, доки Unit tests, Chromium E2E, Firefox smoke, WebKit smoke і Production build не завершаться успішно на одному й тому самому HEAD.

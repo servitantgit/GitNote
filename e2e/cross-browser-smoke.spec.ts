@@ -1,0 +1,26 @@
+import { expect, test } from '@playwright/test';
+
+test('opens, saves and restores a Markdown note through IndexedDB', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('GitNotes', { exact: true }).first()).toBeVisible();
+  await expect(page.getByTestId('workspace-file-tree')).toBeVisible();
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+  await expect(page.getByRole('tab', { name: 'Source' })).toHaveAttribute('aria-selected', 'true');
+
+  const title = 'Cross-browser smoke note';
+  await page.getByLabel('Назва нотатки').fill(title);
+  await page.locator('.cm-content').fill('# Cross-browser persistence\n\nIndexedDB smoke check.');
+  const saveButton = page.locator('.document-header:not(.binary-document-header) .document-save-button');
+  await expect(saveButton).toBeEnabled();
+  await saveButton.click();
+  await expect.poll(async () => page.evaluate(async expectedTitle => {
+    const { database } = await import('/src/infrastructure/storage/database.ts');
+    const note = (await database.notes.toArray()).find(item => item.title === expectedTitle);
+    return note?.content ?? null;
+  }, title)).toContain('IndexedDB smoke check.');
+
+  await page.reload();
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue(title);
+  await expect(page.locator('.cm-content')).toContainText('Cross-browser persistence');
+  await expect(page.locator('.cm-content')).toContainText('IndexedDB smoke check.');
+});
