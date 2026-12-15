@@ -19,7 +19,7 @@ describe('logout preference retention', () => {
 
     expect(retainDevicePreferencesAfterLogout(preferences)).toEqual({
       ...preferences,
-      restoreTabs: DEFAULT_PREFERENCES.restoreTabs,
+      restoreTabs: false,
     });
   });
 
@@ -30,6 +30,6 @@ describe('logout preference retention', () => {
 
     expect(preferences.restoreTabs).toBe(true);
     expect(retained).not.toBe(preferences);
-    expect(retained.restoreTabs).toBe(DEFAULT_PREFERENCES.restoreTabs);
+    expect(retained.restoreTabs).toBe(false);
   });
 });
