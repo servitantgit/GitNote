@@ -18,7 +18,7 @@ export interface ApplicationRepositoryControllerDependencies {
   flushPendingNoteSaves(): Promise<void>;
   prepareRepositoryHead(
     repositoryId: string,
-    branch: string,
+    selection: GitHubRepositorySelection,
     existing: WorkspaceRepository | undefined,
   ): Promise<string | undefined>;
   loadNotes(): Promise<DocumentRecord[]>;
@@ -97,7 +97,7 @@ export function createApplicationRepositoryController(
 
       let headSha: string | undefined;
       try {
-        headSha = await prepareRepositoryHead(repositoryId, selection.branch, existing);
+        headSha = await prepareRepositoryHead(repositoryId, selection, existing);
         setNotes(await loadNotes());
       } catch (error) {
         commands.replaceWorkspace(previousSnapshot);
