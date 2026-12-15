@@ -104,7 +104,7 @@ describe('application repository controller', () => {
 
     expect(harness.dependencies.prepareRepositoryHead).toHaveBeenCalledWith(
       'github:owner/notes#main',
-      'main',
+      selection,
       undefined,
     );
     expect(harness.commands.registerRepository).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -128,7 +128,7 @@ describe('application repository controller', () => {
 
     expect(harness.dependencies.prepareRepositoryHead).toHaveBeenCalledWith(
       'github:owner/notes#develop',
-      'develop',
+      { ...selection, branch: 'develop' },
       undefined,
     );
     expect(harness.dependencies.closeRepositoryPicker).not.toHaveBeenCalled();
