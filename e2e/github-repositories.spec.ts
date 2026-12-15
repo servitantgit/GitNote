@@ -235,7 +235,9 @@ test('Git and commit history open as separate sidebar contexts', async ({ page }
     }
     const url = new URL(route.request().url());
     const fulfillJson = (json: unknown, status = 200) => route.fulfill({ status, json, headers: { 'access-control-allow-origin': '*' } });
-    if (url.pathname === '/user/repos') {
+    if (url.pathname === '/user') {
+      await fulfillJson({ id: 12345, login: 'owner', name: 'Test Owner', avatar_url: 'https://avatars.githubusercontent.com/u/12345' });
+    } else if (url.pathname === '/user/repos') {
       await fulfillJson([{ id: 42, name: 'notes', full_name: 'owner/notes', private: true, description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' } }]);
     } else if (url.pathname === '/repos/owner/notes/branches') {
       await fulfillJson([{ name: 'main', commit: { sha: 'head-sha' } }]);
