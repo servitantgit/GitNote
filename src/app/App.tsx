@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { AppShell } from './AppShell';
 import { AppHeader } from './AppHeader';
 import { AppSidebar } from './AppSidebar';
-import { GitBranch, Paperclip, Trash2, X, LockKeyhole, FilePlus2, Plus, Copy, RotateCcw, Save } from 'lucide-react';
+import { Paperclip, Trash2, X, LockKeyhole, FilePlus2, Plus, Copy, RotateCcw, Save } from 'lucide-react';
 import type { EditorState } from '@codemirror/state';
 import type { DocumentScrollPosition } from '../modules/editor/navigation/scroll-position';
 import { createOfficeDocumentBlob } from '../modules/documents/create-office-document';
