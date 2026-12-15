@@ -11,7 +11,14 @@ async function seedGitNotesStorage(page: import('@playwright/test').Page) {
     const transaction = db.transaction(storeNames, 'readwrite');
     for (const name of storeNames) {
       transaction.objectStore(name).put(name === 'settings'
-        ? { id: 'logout-test-preferences', value: { theme: 'dark' } }
+        ? {
+          id: 'default',
+          value: {
+            theme: 'dark', density: 'compact', defaultMode: 'source', editorFontSize: 17,
+            lineWrapping: false, lineNumbers: false, outlineOpenByDefault: true,
+            minimapOpenByDefault: true, restoreTabs: true, rememberSidebarState: true, sidebarOpen: false,
+          },
+        }
         : { id: 'logout-test-' + name });
     }
     await new Promise<void>((resolve, reject) => {
@@ -23,6 +30,24 @@ async function seedGitNotesStorage(page: import('@playwright/test').Page) {
     await caches.open('gitnotes-test-cache');
     localStorage.setItem('gitnotes:github-rate-limit-until', '123456789');
     return storeNames;
+  });
+}
+
+async function readGitNotesPreferences(page: import('@playwright/test').Page) {
+  return page.evaluate(async () => {
+    const request = indexedDB.open('gitnote-local');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const transaction = db.transaction('settings', 'readonly');
+    const getRequest = transaction.objectStore('settings').get('default');
+    const record = await new Promise<{ value?: Record<string, unknown> } | undefined>((resolve, reject) => {
+      getRequest.onsuccess = () => resolve(getRequest.result);
+      getRequest.onerror = () => reject(getRequest.error);
+    });
+    db.close();
+    return record?.value ?? null;
   });
 }
 
@@ -55,7 +80,21 @@ async function readGitNotesStorage(page: import('@playwright/test').Page) {
 
 test('logout warns about local-only data, clears account data and preserves device preferences', async ({ page }) => {
   await page.goto('/');
-  await page.route('https://api.github.com/user', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 1, login: 'test-user', name: 'Test User', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' }) }));
+  await page.route('https://api.github.com/user', route => {
+    const authorization = route.request().headers().authorization ?? '';
+    const isDifferentAccount = authorization.includes('different-account-token');
+    const id = isDifferentAccount ? 2 : 1;
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id,
+        login: isDifferentAccount ? 'other-user' : 'test-user',
+        name: isDifferentAccount ? 'Other User' : 'Test User',
+        avatar_url: `https://avatars.githubusercontent.com/u/${id}?v=4`,
+      }),
+    });
+  });
   await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-access-token'));
   const githubWrites: string[] = [];
   page.on('request', request => {
@@ -94,6 +133,12 @@ test('logout warns about local-only data, clears account data and preserves devi
   const counts = await readGitNotesStorage(page);
   for (const name of storeNames.filter(name => name !== 'settings')) expect(counts[name]).toBe(0);
   expect(counts.settings).toBe(1);
+  await expect(readGitNotesPreferences(page)).resolves.toMatchObject({
+    theme: 'dark',
+    editorFontSize: 17,
+    rememberSidebarState: true,
+    restoreTabs: false,
+  });
   await expect.poll(() => page.evaluate(() => caches.keys())).not.toContain('gitnotes-test-cache');
   expect(await page.evaluate(() => localStorage.getItem('gitnotes:github-rate-limit-until'))).toBe('123456789');
   expect(githubWrites).toEqual([]);

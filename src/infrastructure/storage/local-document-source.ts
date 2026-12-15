@@ -49,20 +49,7 @@ export class LocalIndexedDbDocumentSource implements MutableDocumentSource {
   }
 }
 
-export interface LocalDocumentSources {
-  documentSource: MutableDocumentSource;
-  binaryDocumentSource: BinaryDocumentSource;
-}
-
-/** Bind both document adapters to one immutable database handle. */
-export function createLocalDocumentSources(databaseHandle: GitNotesDatabase): LocalDocumentSources {
-  return {
-    documentSource: new LocalIndexedDbDocumentSource(databaseHandle),
-    binaryDocumentSource: new LocalIndexedDbBinaryDocumentSource(databaseHandle),
-  };
-}
-
-// Transitional legacy adapters. Authenticated runtime composition must use the factory above.
+/** The single active workspace uses one shared local document database. */
 export const documentSource: MutableDocumentSource = new LocalIndexedDbDocumentSource(database);
 
 /** IndexedDB storage for binary documents; content stays as a Blob, never decoded as text. */

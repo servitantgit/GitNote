@@ -240,42 +240,7 @@ export class GitNotesDatabase extends Dexie {
   }
 }
 
-/**
- * Create an isolated persistence namespace for one verified GitHub account.
- * Call only after /user has validated the immutable numeric account ID.
- * The returned handle is intentionally explicit; callers must not redirect it
- * to another account while asynchronous operations are in flight.
- */
-export function createAccountDatabase(accountId: number): GitNotesDatabase {
-  if (!Number.isSafeInteger(accountId) || accountId <= 0) {
-    throw new RangeError('A verified positive GitHub account ID is required.');
-  }
-  return new GitNotesDatabase(`gitnote-account-${accountId}`);
-}
-
-/**
- * Immutable account-bound handle passed explicitly to storage consumers.
- * Closing this session closes only its own Dexie instance.
- */
-export interface AccountDatabaseSession {
-  readonly accountId: number;
-  readonly databaseName: string;
-  readonly database: GitNotesDatabase;
-  close(): void;
-}
-
-/** Create a session only after the account ID has been verified against GitHub /user. */
-export function createAccountDatabaseSession(accountId: number): AccountDatabaseSession {
-  const accountDatabase = createAccountDatabase(accountId);
-  return Object.freeze({
-    accountId,
-    databaseName: accountDatabase.name,
-    database: accountDatabase,
-    close: () => accountDatabase.close(),
-  });
-}
-
-/** Legacy unassigned database. Keep for compatibility/quarantine only during migration. */
+/** Single shared workspace database; account changes are serialized by the logout lifecycle. */
 export const database = new GitNotesDatabase(LEGACY_DATABASE_NAME);
 
 export const draftStore = {
