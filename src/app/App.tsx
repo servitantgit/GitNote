@@ -1718,7 +1718,7 @@ export function App() {
           persistWorkspace();
         }
         nextInspection = await inspectRemoteRepository(client, activeRepositoryId, branch, snapshot.headSha, latestChanges);
-      } else if (manager) {
+      } else if (workspace) {
         persistWorkspace();
       }
       setRemoteInspection(nextInspection);
