@@ -3,7 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { App } from './app/App';
 import { LandingPage } from './modules/landing/LandingPage';
 import './shared/styles/global.css';
-import { clearGitHubAccessToken, GITHUB_REPOSITORY_PICKER_PENDING_KEY, GITHUB_TOKEN_STORAGE_KEY, readGitHubAccessToken, subscribeToGitNotesLogout } from './infrastructure/github/github-session';
+import { clearGitHubAccessToken, GITHUB_ACCOUNT_ID_STORAGE_KEY, GITHUB_REPOSITORY_PICKER_PENDING_KEY, GITHUB_TOKEN_STORAGE_KEY, readGitHubAccessToken, subscribeToGitNotesLogout } from './infrastructure/github/github-session';
 import { resolveGitHubAccountIdentity } from './infrastructure/github/github-account-identity';
 import { database } from './infrastructure/storage/database';
 
@@ -105,7 +105,7 @@ function AppEntry() {
     // Keep the verified account ID in this tab's session. Stage 3.2 will use it
     // to select the account-specific persistence partition.
     try {
-      window.sessionStorage.setItem('gitnotes.github.account-id', String(identity.accountId));
+      window.sessionStorage.setItem(GITHUB_ACCOUNT_ID_STORAGE_KEY, String(identity.accountId));
     } catch {
       // The verified in-memory identity still gates this mount; persistence setup
       // will fail closed if the session cannot retain its account scope.
