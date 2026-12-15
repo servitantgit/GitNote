@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { createRemoteDocumentRefreshController, type RemoteDocumentRefreshDependencies } from '../controllers/remote-document-refresh-controller';
+import { createRemoteWorkspaceSyncController, type RemoteWorkspaceSyncDependencies } from '../controllers/remote-workspace-sync-controller';
 import {
   createApplicationLogoutController,
   type ApplicationLogoutControllerDependencies,
@@ -22,6 +23,7 @@ export interface ApplicationControllerOptions {
   repository: Omit<ApplicationRepositoryControllerDependencies, 'commands'>;
   logout: ApplicationLogoutControllerDependencies;
   remoteDocumentRefresh: RemoteDocumentRefreshDependencies;
+  remoteWorkspaceSync: RemoteWorkspaceSyncDependencies;
   onStartupPreferencesLoaded(preferences: ApplicationStartupResult['preferences']): void;
   onStartupLoaded(result: ApplicationStartupResult): void;
   onStartupError(error: unknown): void;
@@ -35,11 +37,17 @@ export function useApplicationController({
   repository,
   logout,
   remoteDocumentRefresh,
+  remoteWorkspaceSync,
   onStartupPreferencesLoaded,
   onStartupLoaded,
   onStartupError,
   onStartupComplete,
-}: ApplicationControllerOptions): ApplicationRepositoryController & { logout(): Promise<void>; refreshRemoteDocument: ReturnType<typeof createRemoteDocumentRefreshController> } {
+}: ApplicationControllerOptions): ApplicationRepositoryController & {
+  logout(): Promise<void>;
+  refreshRemoteDocument: ReturnType<typeof createRemoteDocumentRefreshController>;
+  refreshRemoteRepository: ReturnType<typeof createRemoteWorkspaceSyncController>['refreshRemoteRepository'];
+  resolveRemoteConflict: ReturnType<typeof createRemoteWorkspaceSyncController>['resolveRemoteConflict'];
+} {
   useEffect(() => {
     let cancelled = false;
     void initializeApplicationWorkspace(commands, startup, {
@@ -68,13 +76,17 @@ export function useApplicationController({
     () => createRemoteDocumentRefreshController(remoteDocumentRefresh),
     [remoteDocumentRefresh],
   );
+  const remoteWorkspaceSyncController = useMemo(
+    () => createRemoteWorkspaceSyncController(remoteWorkspaceSync),
+    [remoteWorkspaceSync],
+  );
   const logoutController = useMemo(
     () => createApplicationLogoutController(logout),
     [logout],
   );
 
   return useMemo(
-    () => ({ ...repositoryController, logout: logoutController.logout, refreshRemoteDocument: remoteDocumentRefreshController }),
-    [repositoryController, logoutController, remoteDocumentRefreshController],
+    () => ({ ...repositoryController, logout: logoutController.logout, refreshRemoteDocument: remoteDocumentRefreshController, ...remoteWorkspaceSyncController }),
+    [repositoryController, logoutController, remoteDocumentRefreshController, remoteWorkspaceSyncController],
   );
 }
