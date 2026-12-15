@@ -30,6 +30,12 @@ export interface ApplicationStartupDependencies {
   saveWorkspace(snapshot: WorkspaceSnapshot): Promise<void>;
 }
 
+export interface ApplicationStartupCallbacks {
+  isCancelled?(): boolean;
+  onPreferencesLoaded?(preferences: AppPreferences): void;
+  onWorkspaceLoaded?(result: ApplicationStartupResult): void;
+}
+
 export interface ApplicationStartupResult {
   preferences: AppPreferences;
   notes: DocumentRecord[];
@@ -41,8 +47,9 @@ export interface ApplicationStartupResult {
 export async function initializeApplicationWorkspace(
   commands: ApplicationWorkspaceCommands,
   dependencies: ApplicationStartupDependencies,
-  isCancelled: () => boolean = () => false,
+  callbacks: ApplicationStartupCallbacks = {},
 ): Promise<ApplicationStartupResult | null> {
+  const isCancelled = callbacks.isCancelled ?? (() => false);
   await dependencies.ensureWorkspaceFolders();
   const [documentMetas, savedWorkspace, binaryMetas, preferences] = await Promise.all([
     dependencies.loadNotes(),
@@ -50,6 +57,7 @@ export async function initializeApplicationWorkspace(
     dependencies.loadBinaryMetadata(),
     dependencies.loadPreferences(),
   ]);
+  callbacks.onPreferencesLoaded?.(preferences);
   if (isCancelled()) return null;
 
   let notes = documentMetas;
@@ -105,13 +113,13 @@ export async function initializeApplicationWorkspace(
   const openedBinary = await Promise.all(current.tabs
     .filter(tab => workspaceTabDocumentType(tab) === 'binary')
     .map(tab => dependencies.readBinaryDocument(workspaceTabDocumentId(tab))));
-  const fileNodes = await dependencies.listWorkspaceTree(current.activeRepositoryId ?? 'local-workspace');
-  await dependencies.saveWorkspace(current);
-
-  return {
+  const result: ApplicationStartupResult = {
     preferences,
     notes,
-    fileNodes,
+    fileNodes: await dependencies.listWorkspaceTree(current.activeRepositoryId ?? 'local-workspace'),
     binaryDocumentRecords: Object.fromEntries(openedBinary.map(document => [document.id, document])),
   };
+  callbacks.onWorkspaceLoaded?.(result);
+  await dependencies.saveWorkspace(current);
+  return result;
 }
