@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { WorkspaceManager, type WorkspaceRepository, type WorkspaceSnapshot, type WorkspaceTab } from '../../core/domain/workspace';
+import { type WorkspaceRepository, type WorkspaceSnapshot, type WorkspaceTab } from '../../core/domain/workspace';
 import { WorkspaceSessionCommands } from './workspace-session-commands';
 
 const repository: WorkspaceRepository = { id: 'repo-a', owner: 'owner', name: 'notes', defaultBranch: 'main' };
