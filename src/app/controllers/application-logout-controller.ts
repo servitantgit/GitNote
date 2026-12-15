@@ -35,6 +35,8 @@ export interface ApplicationLogoutControllerDependencies {
   requestConfirmation(options: ApplicationLogoutConfirmation): Promise<boolean>;
   setStorageError(message: string): void;
   setLogoutInProgress(value: boolean): void;
+  lockDatabaseWrites(): void;
+  unlockDatabaseWrites(): void;
   invalidatePendingSave(): void;
   invalidateRemoteOpen(): void;
   announceLogout(): void;
@@ -103,6 +105,7 @@ export function createApplicationLogoutController(
 
         inProgress = true;
         dependencies.setLogoutInProgress(true);
+        dependencies.lockDatabaseWrites();
         dependencies.invalidatePendingSave();
         dependencies.invalidateRemoteOpen();
         dependencies.announceLogout();
@@ -112,6 +115,7 @@ export function createApplicationLogoutController(
         dependencies.redirectToLogin();
       } catch (error) {
         inProgress = false;
+        dependencies.unlockDatabaseWrites();
         dependencies.setLogoutInProgress(false);
         dependencies.setStorageError('Не вдалося безпечно завершити вихід. Повторіть спробу. ' + (error instanceof Error ? error.message : String(error)));
       }
