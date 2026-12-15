@@ -106,6 +106,10 @@ test('keeps each connected branch in an independent local workspace', async ({ p
       status, json, headers: { 'access-control-allow-origin': '*' },
     });
     const url = new URL(route.request().url());
+    if (url.pathname === '/user') {
+      await fulfillJson({ id: 12345, login: 'owner', name: 'Test Owner', avatar_url: 'https://avatars.githubusercontent.com/u/12345' });
+      return;
+    }
     if (route.request().method() !== 'GET') writes.push(route.request().method() + ' ' + url.pathname);
     if (url.pathname === '/repos/owner/notes') {
       await fulfillJson({ id: 42, name: 'notes', full_name: 'owner/notes', private: true, description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' } });
