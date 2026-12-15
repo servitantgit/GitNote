@@ -12,8 +12,6 @@ import type { DocumentScrollPosition } from '../modules/editor/navigation/scroll
 import type { WorkspaceLinkTarget } from '../modules/editor/wiki-links';
 import { DocumentActions } from '../modules/documents/DocumentActions';
 import { resolveDocumentOpenTarget } from '../core/domain/document-opening';
-import { downloadDocument } from '../modules/documents/document-download';
-import { printMarkdownDocument } from '../modules/documents/markdown-print';
 
 const OfficeDocumentViewer = lazy(() => import('../modules/documents/OfficeDocumentViewer').then(module => ({ default: module.OfficeDocumentViewer })));
 const HtmlDocumentViewer = lazy(() => import('../modules/documents/html/HtmlDocumentViewer').then(module => ({ default: module.HtmlDocumentViewer })));
