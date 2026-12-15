@@ -109,7 +109,7 @@ Do not copy blindly:
 
 ## Findings requiring code-level verification
 
-Items below are unresolved verification tasks. Confirmed findings from the 2026-12-15 audit are recorded immediately above:
+These are audit targets, not confirmed defects:
 
 ### Confirmed findings from the independent audit on 2026-12-15
 
@@ -119,8 +119,8 @@ Items below are unresolved verification tasks. Confirmed findings from the 2026-
 
 3. **Lock-scope mismatch:** `GITHUB_MUTATION_LOCK` is one constant name, so Web Locks serialize full commit pipelines globally across repositories/branches, despite the method comment describing serialization per repository branch. The next design step must distinguish same-branch mutual exclusion from global rate-limit pacing; do not change lock scope until the multi-tab tests and rate-limit contract are explicit.
 
-1. **Local-save race regression coverage.** The code-path race is confirmed above. Add deterministic deferred-promise tests for body and title edits during flush, then verify the correction preserves newer dirty generations.
-2. **Complete mutation entry-point map and lock contract.** Map every GitHub write operation (document Save, Working Tree Commit, rename/move/delete and any branch/ref update). Add two-tab tests proving same-repository/same-branch exclusion, independent-branch behavior and the no-Web-Locks fallback.
+1. **Potential local-save race in `flushPendingNoteSaves()`.** The current flow appears to clear dirty note/title tracking after awaiting local persistence. Verify whether it checks that the note's content/version is unchanged since the snapshot. If it clears flags unconditionally, a newer edit made during the await could be misclassified as saved. Add a deterministic test before changing implementation.
+2. **Mutation lock coverage.** Map every GitHub write operation (document Save, Working Tree Commit, rename/move/delete and any branch/ref update). Confirm all operations that can mutate the same repository/branch share the same lock key and that independent branches are not unnecessarily serialized.
 3. **Snapshot correctness for batch commit.** Confirm the committed content is the exact snapshot whose local draft is cleaned/rebased, and that newer edits remain dirty.
 4. **Commit response authority.** Confirm every changed path receives a verified blob SHA from the commit result or an equivalent authoritative source. Do not use a possibly stale tree read to overwrite returned commit data.
 5. **Ambiguous network failure.** Confirm that a timeout after GitHub accepted a commit does not cause a blind duplicate commit. Recovery must inspect remote HEAD/history before retry.

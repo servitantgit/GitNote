@@ -9,6 +9,7 @@ export function useDocumentSave() {
   const timer = useRef<number | null>(null);
   const dirtyNoteIds = useRef(new Set<string>());
   const dirtyTitleNoteIds = useRef(new Set<string>());
+  const dirtyGenerations = useRef(new Map<string, number>());
   const [documentStatuses, setDocumentStatuses] = useState<Record<string, DocumentWorkflowStatus>>({});
 
   const transitionDocument = useCallback((id: string, event: DocumentWorkflowEvent) => {
@@ -18,10 +19,12 @@ export function useDocumentSave() {
     }));
   }, []);
   const markContentDirty = useCallback((id: string) => {
+    dirtyGenerations.current.set(id, (dirtyGenerations.current.get(id) ?? 0) + 1);
     dirtyNoteIds.current.add(id);
     transitionDocument(id, { type: 'edit' });
   }, [transitionDocument]);
   const markTitleDirty = useCallback((id: string) => {
+    dirtyGenerations.current.set(id, (dirtyGenerations.current.get(id) ?? 0) + 1);
     dirtyTitleNoteIds.current.add(id);
     transitionDocument(id, { type: 'edit' });
   }, [transitionDocument]);
@@ -76,18 +79,26 @@ export function useDocumentSave() {
     timer.current = null;
     sequence.current += 1;
     if (items.length === 0) return;
+    const capturedGenerations = new Map(items.map(item => [
+      item.id,
+      dirtyGenerations.current.get(item.id) ?? 0,
+    ]));
     setSaveState('saving');
     items.forEach(item => transitionDocument(item.id, { type: 'save-start' }));
     try {
       await Promise.all(items.map(item => operation(item)));
-      items.forEach(onSaved);
-      setSaveState('saved');
+      items.forEach(item => {
+        const capturedGeneration = capturedGenerations.get(item.id);
+        const currentGeneration = dirtyGenerations.current.get(item.id) ?? 0;
+        if (currentGeneration === capturedGeneration) onSaved(item);
+      });
+      setSaveState(hasPending() ? 'pending' : 'saved');
     } catch (error) {
       items.forEach(item => transitionDocument(item.id, { type: 'save-failure' }));
       setSaveState('error');
       throw error;
     }
-  }, [saveState, transitionDocument]);
+  }, [hasPending, saveState, transitionDocument]);
 
   const invalidatePendingSave = () => {
     sequence.current += 1;

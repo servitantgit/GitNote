@@ -95,6 +95,56 @@ describe('useDocumentSave', () => {
     vi.useRealTimers();
   });
 
+  it('does not clear a newer edit when an older flush finishes', async () => {
+    const { result } = renderHook(() => useDocumentSave());
+    const item = { id: 'note-edited-during-flush', updatedAt: 1 };
+    let resolveOperation!: () => void;
+    const operation = vi.fn(() => new Promise<void>(resolve => { resolveOperation = resolve; }));
+    const onSaved = vi.fn(() => result.current.clearDirty(item.id));
+
+    act(() => { result.current.markContentDirty(item.id); });
+    let flushPromise!: Promise<void>;
+    act(() => { flushPromise = result.current.flushSave([item], operation, onSaved); });
+    expect(operation).toHaveBeenCalledTimes(1);
+
+    act(() => { result.current.markContentDirty(item.id); });
+    await act(async () => {
+      resolveOperation();
+      await flushPromise;
+    });
+
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(result.current.dirtyNoteIds.current.has(item.id)).toBe(true);
+    expect(result.current.hasPending()).toBe(true);
+    expect(result.current.saveState).toBe('pending');
+    expect(result.current.documentStatuses[item.id]).toBe('dirty');
+  });
+
+  it('does not clear a newer title edit when an older flush finishes', async () => {
+    const { result } = renderHook(() => useDocumentSave());
+    const item = { id: 'note-title-edited-during-flush', updatedAt: 1 };
+    let resolveOperation!: () => void;
+    const operation = vi.fn(() => new Promise<void>(resolve => { resolveOperation = resolve; }));
+    const onSaved = vi.fn(() => result.current.clearDirty(item.id));
+
+    act(() => { result.current.markTitleDirty(item.id); });
+    let flushPromise!: Promise<void>;
+    act(() => { flushPromise = result.current.flushSave([item], operation, onSaved); });
+    expect(operation).toHaveBeenCalledTimes(1);
+
+    act(() => { result.current.markTitleDirty(item.id); });
+    await act(async () => {
+      resolveOperation();
+      await flushPromise;
+    });
+
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(result.current.dirtyTitleNoteIds.current.has(item.id)).toBe(true);
+    expect(result.current.hasPending()).toBe(true);
+    expect(result.current.saveState).toBe('pending');
+    expect(result.current.documentStatuses[item.id]).toBe('dirty');
+  });
+
   it('invalidates an in-flight save and clears its scheduled timer', () => {
     vi.useFakeTimers();
     const { result } = renderHook(() => useDocumentSave());
