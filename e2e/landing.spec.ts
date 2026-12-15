@@ -60,7 +60,7 @@ test('routes GitHub OAuth directly to repository and branch selection, then open
 
   await page.goto('/#gh_token=example-access-token');
 
-  await expect(page).toHaveURL(/\\/app$/);
+  await expect(page).toHaveURL(/\/app$/);
   await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Доступні репозиторії' })).toContainText('notes');
   await expect.poll(() => page.evaluate(() => window.sessionStorage.getItem('gitnotes.github.access-token')))
