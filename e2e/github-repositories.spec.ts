@@ -15,7 +15,10 @@ test('lists GitHub repositories and connects the selected branch tree', async ({
       status, json, headers: { 'access-control-allow-origin': '*' },
     });
     const url = new URL(route.request().url());
-    if (url.pathname === '/repos/owner/notes') {
+    if (url.pathname === '/user') {
+      await fulfillJson({ id: 12345, login: 'owner', name: 'Test Owner', avatar_url: 'https://avatars.githubusercontent.com/u/12345' });
+      return;
+    } else if (url.pathname === '/repos/owner/notes') {
       await fulfillJson({ id: 42, name: 'notes', full_name: 'owner/notes', private: true, description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' } });
       return;
     } else if (url.pathname === '/user/repos') {
