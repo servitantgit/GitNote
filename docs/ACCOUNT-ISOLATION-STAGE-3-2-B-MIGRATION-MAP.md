@@ -1,89 +1,91 @@
-# Stage 3.2.b — Explicit account-session migration map
+# Stage 3.2.b — Single-active-account session lifecycle
 
-**Status:** source inventory complete; runtime migration not yet started.  
-**Reviewed main HEAD:** `3a282f27b0570897ae7411986e75c925d4ab9bcb`  
-**Approved boundary:** one immutable `AccountDatabaseSession` per verified numeric GitHub user ID. No mutable global current-account pointer.  
-**Parent plan:** [ACCOUNT-ISOLATION-STAGE-3-2-PLAN.md](ACCOUNT-ISOLATION-STAGE-3-2-PLAN.md)
+**Status:** revised scope approved; implementation audit in progress.  
+**Reviewed main HEAD:** `1d52d1cf9bb5c867ec9f12e79f2403398375c999`  
+**Product decision:** GitNotes supports one active GitHub account per browser session. To use another account, the user logs out, the current session is safely closed and its account workspace cache is cleared, then the user logs in again. There is no account switcher, account registry, or simultaneous account workspace.
 
-## 1. Confirmed current composition problem
+> This document supersedes the earlier multi-account isolation target and migration sequence. Do not continue implementing per-account database partitioning merely to complete the previous plan.
 
-The factory and immutable session API exist in `database.ts`, but runtime still uses the legacy singleton:
+## 1. Required behavior
 
-- `main.tsx` imports the global `database` only to close it on logout; identity verification stores the numeric ID but does not create/pass a session.
-- `App.tsx` imports the legacy `database`, singleton `settingsStore` and `workspaceStore`, singleton `documentSource`/`binaryDocumentSource`, and multiple singleton storage services directly at module scope.
-- `useWorkspaceSession.ts` persists through the singleton `workspaceStore`.
-- `LocalIndexedDbDocumentSource`, `LocalIndexedDbBinaryDocumentSource`, `readWorkingTree`, and search operations close over the global database.
-- Other infrastructure modules directly import the singleton: logout cleanup, remote manifest store, remote workspace conflict resolver, local note attachments, local workspace image resolver, local workspace file system, GitHub Working Tree commit, and remote repository inspection.
-- Search-index functions directly query global `searchDocuments`; merely injecting a document source would not isolate search reads, updates or deletes.
+1. A verified GitHub login opens the single active GitNotes workspace.
+2. Missing or invalid credentials must not mount the authenticated workspace.
+3. Logout first checks unsaved documents, binary edits, attachments and in-progress operations. The user must explicitly confirm destructive cache cleanup when local-only work exists.
+4. After confirmation, stop/invalidate work started by the old session, clear the app-owned workspace cache and credentials, close the database, and return to login.
+5. A subsequent login, even with a different GitHub account, starts with no records from the previous account.
+6. App/device preferences may persist only when explicitly classified as device-level. Workspace state, repository registrations, documents, attachments, search index, manifests and Git baselines are cleared.
+7. A late async operation from the old session must not recreate or overwrite data after logout or write into the next session.
 
-This means passing a session to `App` alone would create a false sense of isolation while many reads/writes continued against `gitnote-local`. That partial migration must not be shipped as account isolation.
+## 2. Deliberately out of scope
 
-## 2. Runtime dependency inventory
+- Multiple account database namespaces such as `gitnote-account-<id>`.
+- Simultaneous account sessions, account switching UI, account registry or per-account tabs.
+- Per-account database factories/composition bundles solely to support multiple accounts.
+- Two-account parallel database tests as a completion requirement.
+- Legacy workspace import/export unless separately requested.
 
-| Boundary | Current global dependency | Required migration |
-|---|---|---|
-| Bootstrap/logout | `main.tsx` → `database.close()` | Create the session only after /user verification; pass the exact session into App; close that exact session on lifecycle events. |
-| Workspace snapshot | `useWorkspaceSession.ts` → `workspaceStore` | Bind workspace persistence to the injected database. |
-| Preferences | `App.tsx` → `settingsStore` | Bind account/workspace preferences to account DB; split device-only preferences separately in Stage 3.2.c. |
-| Text/binary documents | `local-document-source.ts` singleton instances | Construct source adapters with the session database; do not retain a mutable current DB. |
-| VFS operations | `local-workspace-file-system.ts` | Construct file-system adapter per session and inject it into consumers. |
-| Attachments | `local-note-attachment-store.ts` | Construct attachment store per session; preserve note ownership checks. |
-| Remote manifests/baselines | `remote-manifest-store.ts`, `remote-repository-inspection.ts` | Bind manifest and baseline reads/writes to the same session. |
-| Conflict resolution/images | `remote-workspace-conflicts.ts`, `local-workspace-image-resolver.ts` | Inject the same session-bound VFS/document/manifest dependencies. |
-| Working Tree/commit | `local-working-tree.ts`, `commit-working-tree.ts` | Pass the same session to planning, reads and post-commit baseline updates. |
-| Search | `search-service.ts` | Inject session-bound document sources and search table; all candidate scans, stale-entry deletes and rebuilds must remain account-local. |
-| Logout cleanup | `logout-cleanup.ts` | Accept the exact session; clear only its account DB and app-owned account caches. Do not retain the old global cleanup path. |
+The current single shared app database is sufficient for the product requirement, provided logout cleanup and session invalidation are correct. Do not introduce a mutable global account selector.
 
-## 3. Safe migration order
+## 3. Current implementation audit
 
-### 3.2.b.1 — Storage adapter constructors
+Confirmed on reviewed `main`:
 
-1. Keep the existing exported legacy singleton only for tests/legacy quarantine; do not let authenticated runtime import it.
-2. Refactor low-level adapters to accept a `GitNotesDatabase` (or narrower table interface where that materially improves tests): document sources, workspace file system, attachment store, manifest store, image resolver and conflict resolver.
-3. Replace module-level singleton instances with explicit factories. Factories must capture the supplied DB handle once.
-4. Add tests that instantiate two account DBs with overlapping IDs and prove reads/writes/removes in one adapter cannot affect the other.
-5. Keep existing adapter behavior and transaction boundaries unchanged.
+- `src/main.tsx` verifies GitHub identity before rendering the authenticated workspace when a token is present.
+- The identity gate stores the verified numeric ID, but `<App />` currently receives no identity/session object.
+- The app and storage services still use the shared `gitnote-local` Dexie singleton. That is acceptable for the revised single-active-account model; it is not acceptable to describe the old per-account isolation target as implemented.
+- `application-logout-controller.ts` checks unsaved state, blocks certain active operations, invalidates pending saves and remote opens, broadcasts logout, clears browser data, clears credentials, closes the database and redirects.
+- `logout-cleanup.ts` clears all database tables except `settings`, and app-owned Cache Storage entries.
+- `github-session.ts` broadcasts a global logout to other tabs and provides a storage-event fallback.
+- `main.tsx` currently renders `<App />` for `/app` even when there is no token. This bypasses the intended authenticated route boundary and must be fixed.
+- The database factory/session API and explicit adapter factories added during the superseded plan are not wired into the authenticated runtime. They currently add unused complexity and must be assessed for removal after reference/test inspection.
 
-### 3.2.b.2 — Application storage composition
+## 4. Minimal implementation sequence
 
-1. Add one composition function that receives an immutable `AccountDatabaseSession` and returns all session-bound storage adapters/stores.
-2. Pass the resulting dependency bundle into `App` from the verified bootstrap gate.
-3. Migrate `useWorkspaceSession` and all App workflows to that bundle.
-4. Remove all authenticated-runtime imports of `database`, `workspaceStore`, `settingsStore`, and module-level storage service instances.
-5. Do not create the bundle from an account ID read later from mutable sessionStorage; the session object passed at mount is the binding.
+### 3.2.b.1 — Enforce the authenticated route boundary
+- [ ] On `/app` with no token, render the sign-in/landing surface or redirect to it; never mount `App`.
+- [ ] Preserve the existing identity verification gate for tokens.
+- [ ] Add tests for no-token, invalid-token and verified-token route behavior.
+- [ ] Verify no storage-dependent App effects run before identity verification.
 
-### 3.2.b.3 — Git/search workflows
+### 3.2.b.2 — Make logout a hard session boundary
+- [ ] Audit every asynchronous workflow that can write to IndexedDB or Cache Storage after a network await.
+- [ ] Add a simple session lifecycle generation/cancellation boundary where needed; capture the originating generation when work starts and reject writes after logout invalidates it.
+- [ ] Ensure logout invalidates all relevant work, not only document autosave and remote-open requests.
+- [ ] Ensure other open tabs stop using the shared database before/while the initiating tab clears it. Preserve the existing global logout behavior.
+- [ ] Keep the existing unsaved-work confirmation and error handling. A cleanup failure must not silently clear credentials or claim logout succeeded.
+- [ ] Add regression tests proving an old deferred operation cannot repopulate the cache after logout and a subsequent login.
 
-1. Pass the same session-bound dependencies through remote inspection, manifest refresh, conflict resolution, Working Tree planning and commit execution.
-2. Make search indexing/query APIs accept the session-bound search table and document sources. Verify stale-entry cleanup is scoped too, not only result reads.
-3. Ensure asynchronous callbacks retain the originating bundle/session. They must never look up a global "active account" after awaiting network or file operations.
+### 3.2.b.3 — Verify cleanup and preference boundaries
+- [ ] Enumerate every Dexie table and app-owned browser cache; verify all account/workspace data is cleared.
+- [ ] Classify each `settings` field. Retain only genuinely device-level preferences; clear workspace/account preferences such as tab restoration.
+- [ ] Verify logout does not modify GitHub repositories or remote content.
+- [ ] Add tests for documents, binary files, attachments, search records, VFS nodes, manifests, baselines, workspace snapshot and preferences.
 
-### 3.2.b.4 — Bootstrap and legacy boundary
+### 3.2.b.4 — Remove superseded multi-account scaffolding
+- [ ] Search all runtime and test references to `createAccountDatabase`, `createAccountDatabaseSession`, `createLocalDocumentSources` and `createLocalWorkspaceImageResolver`.
+- [ ] Remove unused account-specific database/session factories and unused adapter factories if they have no required consumer.
+- [ ] Keep the existing working storage behavior and legacy singleton; do not rewrite adapters just to pass a database handle.
+- [ ] Remove or rewrite tests whose only purpose is proving parallel account database isolation.
+- [ ] Update documentation so it describes one active account and logout/login, not multi-account partitioning.
 
-1. In `main.tsx`, after successful identity verification, create exactly one session for that numeric ID and mount App with that session.
-2. The no-token path must not mount storage-dependent App or open `gitnote-local`. The current local-workspace entry is transitional and conflicts with the approved cloud-workspace contract; preserve the legacy DB untouched and unassigned.
-3. Logout closes/cleans only the session owned by that tab. Account-scoped cross-tab signaling is completed in Stage 3.3.
-4. Add a test proving no Dexie account/legacy DB is opened before identity verification and no unauthenticated route accesses legacy records.
+### 3.2.b.5 — Completion gate
+- [ ] Add end-to-end coverage for login A → use workspace → logout/clear → login B → verify no A data is visible.
+- [ ] Add a deferred old-session write regression test.
+- [ ] Verify same-account refresh/relogin behavior and device preference persistence.
+- [ ] Run all unit tests, production build, Chromium, Firefox smoke and WebKit smoke.
+- [ ] Mark the stage complete only on a green CI run for the exact final commit.
 
-## 4. Invariants and evidence required per slice
+## 5. Guardrails
 
-- No runtime storage service silently imports the legacy singleton.
-- The same immutable session flows through all services involved in one user action.
-- A deferred operation started with session A continues to use DB A after another tab logs in as B.
-- Two DBs with identical repository IDs and document IDs remain independent.
-- Search rebuild/delete and logout cleanup cannot enumerate or delete another account's records.
-- Failure paths leave the correct account's dirty/cache state intact.
-- All existing behavior tests remain meaningful; do not replace assertions with implementation-only mocks.
+- Do not alter the editor, remote-first loading, GitHub repository behavior or document formats as part of this stage.
+- Do not turn this into a general dependency-injection or Zustand refactor.
+- Do not delete the legacy database or user data without an explicit migration decision.
+- Do not claim that logout/login isolation is complete until the route boundary, cleanup and late-operation tests pass.
+- If an existing behavior already satisfies a requirement, preserve it and add/retain a test instead of rewriting it.
 
-## 5. Current status
+## 6. Current verified evidence
 
-- [x] Source inventory across the App composition root and direct storage consumers.
-- [x] Confirmed why a one-line session prop or a mutable database selector is unsafe.
-- [ ] Adapter constructor/factory migration.
-- [ ] Application storage composition and dependency injection.
-- [ ] Git/search workflow migration.
-- [ ] Bootstrap gate passes the immutable session and blocks unauthenticated storage access.
-- [ ] Two-account isolation regression suite.
-- [ ] Full CI green on the exact Stage 3.2 completion commit.
-
-No runtime behavior was changed by this investigation document.
+- Last commit at review: `1d52d1cf9bb5c867ec9f12e79f2403398375c999`.
+- GitHub Actions CI run `#918` for that commit: completed successfully.
+- The image-resolver test added in the last slice tests an injected fake database handle; it is a unit test, not a real IndexedDB integration test.
+- No implementation work for this revised plan is claimed complete yet.
