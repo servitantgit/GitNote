@@ -483,18 +483,6 @@ export function App() {
     }
   }, [activeRepositoryId, openNote, refreshFileNodes, saveState, selectedFolderPath]);
 
-  const createFolder = useCallback(async () => {
-    const name = await requestWorkspacePrompt({ title: 'Створити папку', label: 'Назва папки', initialValue: '', confirmLabel: 'Створити' });
-    if (!name) return;
-    try {
-      await workspaceFileSystem.createFolder(activeRepositoryId, selectedFolderPath, name);
-      await refreshFileNodes();
-      setStorageError(null);
-    } catch (error) {
-      setStorageError(error instanceof Error ? error.message : 'Не вдалося створити папку.');
-    }
-  }, [activeRepositoryId, refreshFileNodes, requestWorkspacePrompt, selectedFolderPath]);
-
   const flushPendingNoteSaves = useCallback(async () => {
     const pending = notesRef.current.filter(note => dirtyNoteIds.current.has(note.id) || dirtyTitleNoteIds.current.has(note.id));
     await flushSave(
@@ -690,6 +678,7 @@ export function App() {
     requestConfirmation: requestWorkspaceConfirmation,
     flushPendingNoteSaves,
     invalidatePendingSave: documentSave.invalidatePendingSave,
+    createFolder: (repositoryId: string, parentPath: string, name: string) => workspaceFileSystem.createFolder(repositoryId, parentPath, name),
     rename: (repositoryId: string, path: string, name: string) => workspaceFileSystem.rename(repositoryId, path, name),
     move: (repositoryId: string, path: string, targetParentPath: string) => workspaceFileSystem.move(repositoryId, path, targetParentPath),
     remove: (repositoryId: string, path: string) => workspaceFileSystem.remove(repositoryId, path),
@@ -878,7 +867,7 @@ export function App() {
     setBinarySaveRequests(current => ({ ...current, [documentId]: (current[documentId] ?? 0) + 1 }));
   }, [binaryDocumentRecords, binaryUiState, saveActiveDocumentToGitHub, workingTreeCommitting]);
 
-  const { renameTreeNode, moveTreeNode, deleteTreeNode, createOfficeDocument, importBinaryDocument, saveBinaryDocument, deleteActiveBinaryDocument } = applicationController;
+  const { createFolder, renameTreeNode, moveTreeNode, deleteTreeNode, createOfficeDocument, importBinaryDocument, saveBinaryDocument, deleteActiveBinaryDocument } = applicationController;
 
   const openBinaryDocument = useCallback(async (id: string) => {
     remoteOpen.invalidate();
