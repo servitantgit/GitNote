@@ -63,11 +63,11 @@ export function AppHeader({ navigation, repository, activity, search, account }:
                     <button className="icon-button" aria-label="Пошук у робочому просторі" title="Пошук по всіх локальних нотатках і документах" onClick={() => search.onOpen()} disabled={search.disabled}><Search size={18} /></button>
                     <div className="account-menu" ref={menuRef}>
                       <button type="button" className="account-menu-trigger" aria-label="Обліковий запис" title="Обліковий запис" aria-haspopup="menu" aria-expanded={open} onClick={() => onToggle()}>
-                        {avatarUrl ? <img src={githubUser.avatar_url} alt="" /> : <UserRound size={19} />}
+                        {avatarUrl ? <img src={avatarUrl} alt="" /> : <UserRound size={19} />}
                       </button>
                       {open && <div className="account-menu-popover" role="menu" aria-label="Меню облікового запису">
                         <div className="account-menu-identity">
-                          {avatarUrl ? <img src={githubUser.avatar_url} alt="" /> : <UserRound size={20} />}
+                          {avatarUrl ? <img src={avatarUrl} alt="" /> : <UserRound size={20} />}
                           <div><strong>{login ?? (hasGitHubToken ? 'GitHub' : 'Локальний режим')}</strong><span>{hasGitHubToken ? 'GitHub account' : 'Без підключеного акаунта'}</span></div>
                         </div>
                         <div className="account-menu-divider" />
@@ -75,7 +75,7 @@ export function AppHeader({ navigation, repository, activity, search, account }:
                         <button type="button" role="menuitem" onClick={() => { onSettings(); }}><Settings size={16} />Налаштування</button>
                         {hasGitHubToken && <>
                           <div className="account-menu-divider" />
-                          <button type="button" role="menuitem" className="account-menu-logout" aria-label={logoutLabel} disabled={logoutInProgress || busy || pickerOpen || Object.values(binaryUiState).some(state => state.saveState === 'saving')} onClick={() => { onLogout() }}><LogOut size={16} />Вийти з акаунта</button>
+                          <button type="button" role="menuitem" className="account-menu-logout" aria-label={logoutLabel} disabled={logoutDisabled} onClick={() => { onLogout() }}><LogOut size={16} />Вийти з акаунта</button>
                         </>}
                       </div>}
                     </div>
