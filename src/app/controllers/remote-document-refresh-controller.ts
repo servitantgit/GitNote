@@ -28,6 +28,7 @@ export interface RemoteDocumentRefreshDependencies {
   createClient(token: string, owner: string, repository: string): GitHubClient;
   readNote(documentId: string): Promise<DocumentRecord | null>;
   readBinaryDocument(documentId: string): Promise<BinaryDocumentRecord>;
+  readBinaryDocumentIfPresent(documentId: string): Promise<BinaryDocumentRecord | null>;
   getBaseline(documentId: string): Promise<RemoteFileBaseline | undefined>;
   downloadRemoteFile(client: GitHubClient, snapshot: Awaited<ReturnType<GitHubClient['getRepositorySnapshot']>>, path: string): Promise<RemoteWorkspaceImportFile | null>;
   resolveConflict(repositoryId: string, change: RemoteRepositoryChange, remoteFile: RemoteWorkspaceImportFile | null, resolution: RemoteConflictResolution): Promise<{ updatedDocumentIds: string[]; removedDocumentIds: string[]; createdDocumentIds: string[] }>;
@@ -55,7 +56,7 @@ export function createRemoteDocumentRefreshController(dependencies: RemoteDocume
     const {
       getWorkspace, getNotes, getBinaryDocuments, getBinaryUiState,
       dirtyNoteIds, dirtyTitleNoteIds, editorStates, scrollPositions, commands,
-      getAccessToken, createClient, readNote, readBinaryDocument, getBaseline,
+      getAccessToken, createClient, readNote, readBinaryDocument, readBinaryDocumentIfPresent, getBaseline,
       downloadRemoteFile, resolveConflict, requestVersionChoice, flushPendingNoteSaves,
       persistWorkspace, refreshFileNodes, isLatest, setNotes, setBinaryDocuments,
       setBinaryUiState, setStorageError,
