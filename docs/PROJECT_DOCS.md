@@ -5,7 +5,7 @@ Authoritative branch: main
 Repository: https://github.com/servitantgit/GitNote
 Deployment: https://gitnotes.pages.dev/
 
-**Master product roadmap:** [docs/ROADMAP.md](ROADMAP.md). The approved Zustand/Application Shell audit and staged implementation plan is [docs/ZUSTAND-AND-APP-SHELL-PLAN.md](ZUSTAND-AND-APP-SHELL-PLAN.md). Use it for product direction, chronological decisions, milestone ordering and unresolved user decisions. This document remains the implementation reference; `docs/Remote-first-workspace.md` remains the detailed remote-first migration plan, and `docs/Workspace-file-storage.md` records the separate workspace file-storage and Markdown asset research/implementation plan.
+**Master product roadmap:** [docs/ROADMAP.md](ROADMAP.md). The approved Zustand/Application Shell audit and staged implementation plan is [docs/ZUSTAND-AND-APP-SHELL-PLAN.md](ZUSTAND-AND-APP-SHELL-PLAN.md). Stage 4 verification evidence is recorded in [docs/ZUSTAND-AND-APP-SHELL-STAGE4.md](ZUSTAND-AND-APP-SHELL-STAGE4.md). Use it for product direction, chronological decisions, milestone ordering and unresolved user decisions. This document remains the implementation reference; `docs/Remote-first-workspace.md` remains the detailed remote-first migration plan, and `docs/Workspace-file-storage.md` records the separate workspace file-storage and Markdown asset research/implementation plan.
 
 **GitHub synchronization research and execution plan:** [docs/GITHUB-SYNC-RESEARCH.md](GITHUB-SYNC-RESEARCH.md). For any GitHub Save/Commit, synchronization, conflict, concurrency, caching or request-count task, read and maintain this document before changing code. It records the MD-Editor comparison, verified findings, open hypotheses, ordered steps and working log.
 
