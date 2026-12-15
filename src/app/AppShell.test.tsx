@@ -19,12 +19,12 @@ describe('AppShell', () => {
 
     const shell = container.querySelector('main.app-shell');
     expect(shell).not.toBeNull();
-    expect(shell).not.toHaveClass('density-compact');
-    expect(screen.getByText('Header slot')).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent('Notice slot');
-    expect(screen.getByText('Sidebar slot').parentElement).toHaveClass('workspace');
-    expect(screen.getByText('Workspace slot').parentElement).toHaveClass('workspace');
-    expect(screen.getByRole('dialog')).toHaveTextContent('Overlay slot');
+    expect(shell?.classList.contains('density-compact')).toBe(false);
+    expect(screen.getByText('Header slot').textContent).toBe('Header slot');
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe('Notice slot');
+    expect(screen.getByText('Sidebar slot').parentElement?.classList.contains('workspace')).toBe(true);
+    expect(screen.getByText('Workspace slot').parentElement?.classList.contains('workspace')).toBe(true);
+    expect(container.querySelector('[role="dialog"]')?.textContent).toBe('Overlay slot');
     expect(Array.from(shell!.children).map(element => element.tagName)).toEqual([
       'HEADER', 'DIV', 'DIV', 'DIV',
     ]);
@@ -44,8 +44,8 @@ describe('AppShell', () => {
       />,
     );
 
-    expect(screen.getByText('Header').closest('main')).toHaveClass('density-compact');
-    expect(screen.getByText('Sidebar')).toBeInTheDocument();
-    expect(screen.getByText('Content')).toBeInTheDocument();
+    expect(screen.getByText('Header').closest('main')?.classList.contains('density-compact')).toBe(true);
+    expect(screen.getByText('Sidebar').textContent).toBe('Sidebar');
+    expect(screen.getByText('Content').textContent).toBe('Content');
   });
 });
