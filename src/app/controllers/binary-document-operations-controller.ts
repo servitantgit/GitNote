@@ -31,7 +31,7 @@ export interface BinaryDocumentOperationsDependencies {
   validateName(name: string): string;
   canImport(name: string, mediaType: string): boolean;
   listFolder(repositoryId: string, path: string): Promise<Array<{ name: string }>>;
-  createBinaryDocument(document: BinaryDocumentRecord, path: string): Promise<void>;
+  createBinaryDocument(document: BinaryDocumentRecord, path: string): Promise<unknown>;
   readBinaryDocument(id: string): Promise<BinaryDocumentRecord>;
   writeBinaryDocument(id: string, content: Blob): Promise<void>;
   removeWorkspaceFile(repositoryId: string, path: string): Promise<void>;
