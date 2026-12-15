@@ -266,7 +266,7 @@ Suspense обробляє очікування завантаження, а не
 - [x] Додати Firefox/WebKit smoke projects для відкриття документа, IndexedDB, Save, reload/restore та базового layout.
 - [x] Зберігати HTML reports, traces і screenshots для browser failures.
 
-**Реалізація підготовлена; Stage 2 вважається завершеним лише після зеленого CI всіх п'яти job на його HEAD.**
+**Реалізація та перевірка завершені.** Playwright `pressSequentially()` використовується для вводу в CodeMirror у Firefox smoke; тест перевіряє вміст редактора до Save, а потім IndexedDB persistence та reload/restore. CI run #877 (`49619870864`) на commit `d27f580ad88b670a58efc7b67ca80de9ed31fc36` завершив усі п'ять job успішно: Unit tests, Production build, Chromium E2E, Firefox smoke і WebKit smoke.
 
 ### Stage 3 — Account isolation (A-02)
 
@@ -347,9 +347,9 @@ Suspense обробляє очікування завантаження, а не
 
 ## 7. Поточний статус
 
-**Stage 1 завершено; Stage 2 реалізовано в коді та очікує повного CI підтвердження.**
+**Stage 1 і Stage 2 завершено. Наступний за планом — Stage 3 (Account isolation); він ще не розпочатий.**
 
 - Початковий HEAD аудиту: `cfa2eee5e47fdff46cb812274fc14e549d3a784a`.
 - Stage 1: `d6e82eb` + `c675311`; CI run #873 (`49612206280`) — усі три jobs success.
-- Stage 2 змінює package manifest/lockfile, Playwright projects, browser smoke spec та CI workflow.
-- Наступний етап не починати, доки Unit tests, Chromium E2E, Firefox smoke, WebKit smoke і Production build не завершаться успішно на одному й тому самому HEAD.
+- Stage 2: `b823585` (Playwright dependencies та cross-browser jobs), `24d0a82` (route/selector correction), `6a6e801` (Firefox keyboard input attempt), `d27f580` (CodeMirror `pressSequentially`); CI run #877 (`49619870864`) — усі п'ять jobs success на одному HEAD.
+- Stage 3 не починати без окремого узгодження продуктового рішення щодо single-account-per-origin або account-scoped storage, як зазначено в Stage 0 та Stage 3.
