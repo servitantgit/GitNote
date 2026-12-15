@@ -127,7 +127,7 @@ describe('initializeApplicationWorkspace', () => {
       activeTabId: null,
     });
     const dependencies = createDependencies();
-    const result = await initializeApplicationWorkspace(commands, dependencies, () => true);
+    const result = await initializeApplicationWorkspace(commands, dependencies, { isCancelled: () => true });
 
     expect(result).toBeNull();
     expect(commands.getSnapshot().repositories).toEqual([]);
@@ -153,4 +153,30 @@ describe('initializeApplicationWorkspace', () => {
     expect(result?.notes).toEqual([note]);
     expect(commands.getSnapshot().activeTabId).toBe('note:note-1');
   });
+  it('publishes loaded workspace data before reporting a persistence failure', async () => {
+    const commands = createCommands({
+      repositories: [],
+      tabs: [],
+      activeRepositoryId: null,
+      activeTabId: null,
+    });
+    const persistenceError = new Error('Workspace persistence failed');
+    const onPreferencesLoaded = vi.fn();
+    const onWorkspaceLoaded = vi.fn();
+    const dependencies = createDependencies({
+      saveWorkspace: vi.fn().mockRejectedValue(persistenceError),
+    });
+
+    await expect(initializeApplicationWorkspace(commands, dependencies, {
+      onPreferencesLoaded,
+      onWorkspaceLoaded,
+    })).rejects.toBe(persistenceError);
+
+    expect(onPreferencesLoaded).toHaveBeenCalledWith(DEFAULT_PREFERENCES);
+    expect(onWorkspaceLoaded).toHaveBeenCalledWith(expect.objectContaining({
+      notes: [note],
+      fileNodes: [],
+    }));
+  });
+
 });
