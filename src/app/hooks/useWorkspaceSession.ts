@@ -42,7 +42,6 @@ export function useWorkspaceSession() {
   }, []);
 
   const workspace = useWorkspaceSessionStore(state => state.workspace);
-  const setWorkspace = useWorkspaceSessionStore(state => state.setWorkspace);
   const commands = useMemo(() => new WorkspaceSessionCommands(
     () => useWorkspaceSessionStore.getState().workspace,
     snapshot => useWorkspaceSessionStore.getState().setWorkspace(snapshot),
@@ -61,7 +60,7 @@ export function useWorkspaceSession() {
   ), [workspace, activeRepositoryId]);
 
   return {
-    workspace, setWorkspace, activeTab, activeRepositoryId, activeRepository, inactiveTabIds,
+    workspace, activeTab, activeRepositoryId, activeRepository, inactiveTabIds,
     persistCurrentWorkspace, commands,
   };
 }
