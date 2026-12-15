@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createAccountDatabase, createAccountDatabaseSession, LEGACY_DATABASE_NAME } from './database';
 
 describe('account database factory', () => {
