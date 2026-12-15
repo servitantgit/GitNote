@@ -1363,7 +1363,7 @@ export function App() {
             : error instanceof Error ? error.message : 'Не вдалося створити коміт.',
       });
     } catch (error) {
-      if (error instanceof GitHubConflictError) await checkRemoteRepository();
+      if (error instanceof GitHubConflictError) await inspectRemoteRepository();
     }
   };
 
