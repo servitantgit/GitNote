@@ -54,7 +54,7 @@ export function useApplicationController({
   inspectRemoteRepository: ReturnType<typeof createRemoteWorkspaceSyncController>['inspectRemoteRepository'];
   refreshRemoteRepository: ReturnType<typeof createRemoteWorkspaceSyncController>['refreshRemoteRepository'];
   resolveRemoteConflict: ReturnType<typeof createRemoteWorkspaceSyncController>['resolveRemoteConflict'];
-} & ReturnType<typeof createWorkspaceTreeOperationsController> {
+} & ReturnType<typeof createWorkspaceTreeOperationsController> & ReturnType<typeof createBinaryDocumentOperationsController> {
   useEffect(() => {
     let cancelled = false;
     void initializeApplicationWorkspace(commands, startup, {
