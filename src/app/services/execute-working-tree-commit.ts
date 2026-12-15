@@ -23,8 +23,9 @@ export async function executeWorkingTreeCommit(
   repository: WorkspaceRepository,
   expectedHead: string,
   message: string,
-  dependencies: ExecuteWorkingTreeCommitDependencies = defaultDependencies,
+  overrides: Partial<ExecuteWorkingTreeCommitDependencies> = {},
 ): Promise<CommitResult> {
+  const dependencies = { ...defaultDependencies, ...overrides };
   await dependencies.flushPendingNoteSaves();
 
   const token = dependencies.readAccessToken();
