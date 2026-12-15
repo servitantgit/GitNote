@@ -1,14 +1,13 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppShell } from './AppShell';
 import { AppHeader } from './AppHeader';
 import { AppSidebar } from './AppSidebar';
 import { AppOverlays } from './AppOverlays';
 import { AppWorkspace } from './AppWorkspace';
-import { Paperclip, Trash2, X, LockKeyhole, FilePlus2, Plus, Copy, RotateCcw, Save } from 'lucide-react';
+import { Copy } from 'lucide-react';
 import type { EditorState } from '@codemirror/state';
 import type { DocumentScrollPosition } from '../modules/editor/navigation/scroll-position';
 import { createOfficeDocumentBlob } from '../modules/documents/create-office-document';
-import { EditorWorkspace } from '../modules/editor/EditorWorkspace';
 import { findBacklinks } from '../modules/editor/backlinks';
 import type { EditorMode } from '../modules/editor/types';
 import type { SearchMatchRange } from '../modules/search/search-query';
@@ -29,7 +28,6 @@ import { isWorkspaceSystemFile, parentWorkspacePath, resolveWorkspaceLinkPath, v
 import { readWorkingTree } from '../infrastructure/storage/local-working-tree';
 import type { RemoteRepositoryInspection } from '../core/domain/remote-repository';
 import { getImportableDocumentExtensions, canImportDocument, resolveDocumentOpenTarget } from '../core/domain/document-opening';
-import { DocumentActions } from '../modules/documents/DocumentActions';
 import { noteAttachmentStore } from '../infrastructure/storage/local-note-attachment-store';
 import { compressImage } from '../modules/attachments/image-compress';
 import { downloadDocument } from '../modules/documents/document-download';
@@ -72,10 +70,6 @@ async function ensureWorkspaceFolder(repositoryId: string, name: string): Promis
   }
 }
 
-const OfficeDocumentViewer = lazy(() => import('../modules/documents/OfficeDocumentViewer').then(module => ({ default: module.OfficeDocumentViewer })));
-const HtmlDocumentViewer = lazy(() => import('../modules/documents/html/HtmlDocumentViewer').then(module => ({ default: module.HtmlDocumentViewer })));
-const PdfDocumentViewer = lazy(() => import('../modules/documents/PdfDocumentViewer').then(module => ({ default: module.PdfDocumentViewer })));
-const ImageDocumentViewer = lazy(() => import('../modules/documents/ImageDocumentViewer').then(module => ({ default: module.ImageDocumentViewer })));
 const IMPORT_ACCEPT = getImportableDocumentExtensions().map(extension => `.${extension}`).join(',');
 
 type SaveState = 'loading' | 'saved' | 'pending' | 'saving' | 'error';
@@ -1294,7 +1288,7 @@ export function App() {
           minimapOpenByDefault: preferences.minimapOpenByDefault,
           backlinks: activeBacklinks,
           linkSuggestions: workspaceLinkSuggestions,
-          searchNavigation,
+          searchNavigation: searchNavigation ?? undefined,
           onScrollPositionChange: handleScrollPositionChange,
           onModeChange: setMode,
           onOpenBacklink: openBacklink,
