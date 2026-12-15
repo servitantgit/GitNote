@@ -79,6 +79,8 @@ Before choosing the migration mechanism, inventory every direct database access 
 
 ### Stage 3.2 — Persistence partitioning and migration
 
+**Implementation plan:** [ACCOUNT-ISOLATION-STAGE-3-2-PLAN.md](./ACCOUNT-ISOLATION-STAGE-3-2-PLAN.md). The post-gate source review confirmed that identity verification is not yet connected to the Dexie handle: `main.tsx` still imports the shared `database` singleton, and the authenticated `accountId` is not passed into storage. The unauthenticated `/app` route also still mounts `App`, so it must not be allowed to access account data or the legacy unassigned database.
+
 - [ ] Apply account scope consistently to notes, drafts, binary Blobs, attachments, search index, VFS, manifests, baselines and workspace snapshots.
 - [ ] Ensure repository IDs and compound indexes cannot collide across account partitions.
 - [ ] Keep account-neutral preferences global only after field-level review.
