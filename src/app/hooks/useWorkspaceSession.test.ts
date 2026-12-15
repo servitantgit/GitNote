@@ -28,7 +28,7 @@ describe('useWorkspaceSession', () => {
 
   it('updates repository and tab context together when the active repository changes', () => {
     const { result } = renderHook(() => useWorkspaceSession());
-    act(() => result.current.setWorkspace(snapshot));
+    act(() => result.current.commands.replaceWorkspace(snapshot));
     act(() => {
       result.current.commands.activateRepository('repo-b');
       result.current.commands.selectTab('b-note');
@@ -45,6 +45,21 @@ describe('useWorkspaceSession', () => {
     expect(result.current.activeRepository.id).toBe('local-workspace');
     expect(result.current.activeTab).toBeNull();
     expect(result.current.inactiveTabIds.size).toBe(0);
+  });
+
+  it('initializes an empty snapshot before registering the local repository on first launch', () => {
+    const { result } = renderHook(() => useWorkspaceSession());
+    act(() => {
+      result.current.commands.replaceWorkspace({
+        repositories: [], tabs: [], activeRepositoryId: null, activeTabId: null,
+      });
+      result.current.commands.registerRepository({
+        id: 'local-workspace', owner: 'local', name: 'Local workspace', defaultBranch: 'main',
+      });
+    });
+
+    expect(result.current.workspace?.repositories.map(repository => repository.id)).toEqual(['local-workspace']);
+    expect(result.current.activeRepository.id).toBe('local-workspace');
   });
 
   it('applies all workspace commands to the latest Zustand snapshot', () => {
