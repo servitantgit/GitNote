@@ -21,6 +21,11 @@ async function seedGitNotesStorage(page: import('@playwright/test').Page) {
         }
         : { id: 'logout-test-' + name });
     }
+    transaction.objectStore('settings').put({
+      id: 'obsolete-workspace-setting',
+      value: { restoreTabs: true },
+      updatedAt: 1,
+    });
     await new Promise<void>((resolve, reject) => {
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error);

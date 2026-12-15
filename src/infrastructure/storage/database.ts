@@ -39,7 +39,7 @@ export interface LocalSearchDocument {
   sourceUpdatedAt: number;
 }
 
-export const LEGACY_DATABASE_NAME = 'gitnote-local';
+export const DATABASE_NAME = 'gitnote-local';
 
 export class GitNotesDatabase extends Dexie {
   private writesLocked = false;
@@ -220,6 +220,7 @@ export class GitNotesDatabase extends Dexie {
       try {
         await Promise.all(workspaceTables.map(table => table.clear()));
         const storedPreferences = await this.settings.get('default');
+        await this.settings.clear();
         if (storedPreferences) {
           await this.settings.put({
             ...storedPreferences,
@@ -241,7 +242,7 @@ export class GitNotesDatabase extends Dexie {
 }
 
 /** Single shared workspace database; account changes are serialized by the logout lifecycle. */
-export const database = new GitNotesDatabase(LEGACY_DATABASE_NAME);
+export const database = new GitNotesDatabase(DATABASE_NAME);
 
 export const draftStore = {
   async save(draft: LocalDraft): Promise<void> { await database.drafts.put(draft); },

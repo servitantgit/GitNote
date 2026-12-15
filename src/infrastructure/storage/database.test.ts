@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { GitNotesDatabase, LEGACY_DATABASE_NAME } from './database';
+import { GitNotesDatabase, DATABASE_NAME } from './database';
 
 describe('single active workspace database', () => {
   it('uses one shared workspace database namespace', () => {
-    expect(LEGACY_DATABASE_NAME).toBe('gitnote-local');
+    expect(DATABASE_NAME).toBe('gitnote-local');
   });
 });
 
@@ -52,7 +52,7 @@ describe('logout workspace cleanup', () => {
         value: { ...preferences, restoreTabs: false },
         updatedAt: expect.any(Number),
       });
-      expect(settingsClear).not.toHaveBeenCalled();
+      expect(settingsClear).toHaveBeenCalledOnce();
     } finally {
       database.close();
     }
