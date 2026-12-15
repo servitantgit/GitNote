@@ -1,9 +1,11 @@
 # Zustand and Application Shell: audit and implementation plan
 
-**Status:** architecture audit complete; plan recorded; implementation not started.
+**Status:** Stage 0 and Stage 1 complete; Stage 2 not started.
 **Baseline branch:** `main`
 **Baseline commit:** `e22b697eebb7fab850ba41c4de54f6c06ed25868`
 **Baseline CI:** GitHub Actions run #710 completed successfully for this commit.
+
+**Latest verified Stage 1 commit:** `689f4a405b4225f643d40aaf46ab32be6c0cea59` — GitHub Actions CI run #738 completed successfully (Unit tests, Chromium browser tests, Production build).
 
 ## 1. Audit findings
 
@@ -95,6 +97,8 @@ The shell extraction must not change user-visible layout, responsive behavior, a
 6. Add tests for every store action, persistence failure, hydration, and concurrent/re-entrant command ordering where relevant.
 
 **Exit gate:** no long-lived mutable `WorkspaceManager` in the React application; all repository/tab state changes go through Zustand actions; full unit, browser and build CI is green.
+
+**Completion evidence (2026-12-15):** `useWorkspaceSessionStore` now owns the serializable snapshot and typed repository/tab actions. Each action creates a fresh `WorkspaceManager` from the current Zustand snapshot, applies the existing domain invariant, and publishes the resulting snapshot atomically; no mutable manager instance is retained. `App.tsx` uses the session command/query API rather than direct manager calls. IndexedDB persistence reads the current store snapshot and exposes failures through the existing callback boundary. The hook tests cover the command set, hydration/normalization, cross-repository selection and persistence failure. CI run #738 for `689f4a4` passed all required jobs.
 
 ### Stage 2 — Extract application workflow controller from presentation
 
