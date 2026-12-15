@@ -27,7 +27,7 @@ export interface ApplicationStartupDependencies {
   createDocument(note: DocumentRecord): Promise<void>;
   listWorkspaceTree(repositoryId: string): Promise<WorkspaceFileNode[]>;
   readBinaryDocument(documentId: string): Promise<BinaryDocumentRecord>;
-  saveWorkspace(snapshot: WorkspaceSnapshot): Promise<void>;
+  persistWorkspace(): Promise<void>;
 }
 
 export interface ApplicationStartupCallbacks {
@@ -120,6 +120,6 @@ export async function initializeApplicationWorkspace(
     binaryDocumentRecords: Object.fromEntries(openedBinary.map(document => [document.id, document])),
   };
   callbacks.onWorkspaceLoaded?.(result);
-  await dependencies.saveWorkspace(current);
+  await dependencies.persistWorkspace();
   return result;
 }
