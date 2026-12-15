@@ -1,5 +1,6 @@
 import type { SetStateAction } from 'react';
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
+import { workspaceTabDocumentId } from '../../core/domain/workspace';
 import type { WorkspaceSnapshot } from '../../core/domain/workspace';
 import {
   parentWorkspacePath,
@@ -178,7 +179,7 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
         dependencies.deleteScrollPosition(note.id);
       }
       for (const tab of [...(context.workspace?.tabs ?? [])]) {
-        if (removedIds.has(tab.documentId ?? tab.id.replace(/^(note|binary):/, ''))) {
+        if (removedIds.has(workspaceTabDocumentId(tab))) {
           dependencies.commands.closeTab(tab.id);
         }
       }
