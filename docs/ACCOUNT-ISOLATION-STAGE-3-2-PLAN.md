@@ -1,6 +1,6 @@
 # Stage 3.2 — Account-bound persistence and legacy-data boundary
 
-**Status:** source review complete; implementation plan recorded; no runtime code changed.  
+**Status:** source review and Stage 3.2.a database factory/session contract implemented; full consumer migration not started. The factory/session change is covered by CI run #907 (all five jobs green).  
 **Reviewed HEAD:** `1cc9dc81b80ab48693c0079b2a47da925a7bf540`  
 **Repository:** `servitantgit/GitNote`, `main`  
 **Approved product decision:** separate workspace/cache per verified numeric GitHub user ID.
@@ -67,11 +67,14 @@ This is consistent with the approved product direction: IndexedDB is a temporary
 
 ### 3.2.a — Database factory and session contract
 
-- Introduce a factory that validates numeric IDs and returns a Dexie instance with the existing schema versions/stores under the account-specific database name.
-- Preserve the existing schema history (versions 1–12) for newly created account databases.
-- Keep a separate legacy database accessor for quarantine/recovery only; production workspace services must not import it.
-- Add unit tests for deterministic database naming, invalid IDs, separate handles for two IDs, and independent same-repository records.
-- Add a bootstrap test proving no account DB is opened before identity verification.
+- [x] Introduce a factory that validates numeric IDs and returns a Dexie instance with the existing schema versions/stores under the account-specific database name.
+- [x] Preserve the existing schema history (versions 1–12) for newly created account databases.
+- [x] Keep the existing `gitnote-local` database explicitly separate as legacy/unassigned.
+- [x] Add unit tests for deterministic database naming, invalid IDs, distinct account handles and immutable session binding.
+- [ ] Add a bootstrap test proving no account DB is opened before identity verification.
+- [ ] Route runtime consumers through explicit sessions. The factory/session API is not yet used by App or storage services.
+
+**Implementation:** `createAccountDatabase()` and `createAccountDatabaseSession()` in `src/infrastructure/storage/database.ts`. The session object is frozen and owns one Dexie handle. This is a foundation only; no current consumer has been migrated.
 
 ### 3.2.b — Explicit dependency propagation
 

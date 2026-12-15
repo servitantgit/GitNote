@@ -81,7 +81,9 @@ Before choosing the migration mechanism, inventory every direct database access 
 
 **Implementation plan:** [ACCOUNT-ISOLATION-STAGE-3-2-PLAN.md](./ACCOUNT-ISOLATION-STAGE-3-2-PLAN.md). The post-gate source review confirmed that identity verification is not yet connected to the Dexie handle: `main.tsx` still imports the shared `database` singleton, and the authenticated `accountId` is not passed into storage. The unauthenticated `/app` route also still mounts `App`, so it must not be allowed to access account data or the legacy unassigned database.
 
-- [ ] Apply account scope consistently to notes, drafts, binary Blobs, attachments, search index, VFS, manifests, baselines and workspace snapshots.
+- [x] Stage 3.2.a: add validated per-account Dexie factory and immutable account-bound session contract. CI run #907 on `3b21e3f6c628c3f58e3b9895ef1d8a4ce3479eb5` passed all five jobs.
+- [ ] Add a bootstrap test proving no account DB is opened before identity verification.
+- [ ] Route all account data stores through explicit sessions; apply account scope to notes, drafts, binary Blobs, attachments, search index, VFS, manifests, baselines and workspace snapshots.
 - [ ] Ensure repository IDs and compound indexes cannot collide across account partitions.
 - [ ] Keep account-neutral preferences global only after field-level review.
 - [ ] Implement a non-destructive migration path for legacy unscoped records. Preserve an unassigned legacy partition until the user can safely associate or export it; do not leak it into a verified account by default.

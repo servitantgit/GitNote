@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAccountDatabase, LEGACY_DATABASE_NAME } from './database';
+import { createAccountDatabase, createAccountDatabaseSession, LEGACY_DATABASE_NAME } from './database';
 
 describe('account database factory', () => {
   it('creates a database namespace from a verified positive numeric account ID', () => {
@@ -33,6 +33,36 @@ describe('account database factory', () => {
       );
     },
   );
+
+  it('creates a frozen session bound to exactly one account database', () => {
+    const session = createAccountDatabaseSession(101);
+    const close = vi.spyOn(session.database, 'close');
+
+    expect(Object.isFrozen(session)).toBe(true);
+    expect(session.accountId).toBe(101);
+    expect(session.databaseName).toBe('gitnote-account-101');
+    expect(session.database.name).toBe(session.databaseName);
+
+    session.close();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('creates independent session handles for different accounts', () => {
+    const first = createAccountDatabaseSession(101);
+    const second = createAccountDatabaseSession(202);
+
+    expect(first.database).not.toBe(second.database);
+    expect(first.databaseName).not.toBe(second.databaseName);
+    first.close();
+    expect(second.database.isOpen()).toBe(false);
+    second.close();
+  });
+
+  it('rejects invalid IDs before creating an account session', () => {
+    expect(() => createAccountDatabaseSession(0)).toThrow(
+      'A verified positive GitHub account ID is required.',
+    );
+  });
 
   it('keeps the existing unscoped database name explicitly separate', () => {
     expect(LEGACY_DATABASE_NAME).toBe('gitnote-local');

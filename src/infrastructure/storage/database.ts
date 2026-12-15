@@ -41,7 +41,7 @@ export interface LocalSearchDocument {
 
 export const LEGACY_DATABASE_NAME = 'gitnote-local';
 
-class GitNotesDatabase extends Dexie {
+export class GitNotesDatabase extends Dexie {
   drafts!: EntityTable<LocalDraft, 'id'>;
   notes!: EntityTable<LocalNote, 'id'>;
   workspaces!: EntityTable<StoredWorkspace, 'id'>;
@@ -206,6 +206,28 @@ export function createAccountDatabase(accountId: number): GitNotesDatabase {
     throw new RangeError('A verified positive GitHub account ID is required.');
   }
   return new GitNotesDatabase(`gitnote-account-${accountId}`);
+}
+
+/**
+ * Immutable account-bound handle passed explicitly to storage consumers.
+ * Closing this session closes only its own Dexie instance.
+ */
+export interface AccountDatabaseSession {
+  readonly accountId: number;
+  readonly databaseName: string;
+  readonly database: GitNotesDatabase;
+  close(): void;
+}
+
+/** Create a session only after the account ID has been verified against GitHub /user. */
+export function createAccountDatabaseSession(accountId: number): AccountDatabaseSession {
+  const accountDatabase = createAccountDatabase(accountId);
+  return Object.freeze({
+    accountId,
+    databaseName: accountDatabase.name,
+    database: accountDatabase,
+    close: () => accountDatabase.close(),
+  });
 }
 
 /** Legacy unassigned database. Keep for compatibility/quarantine only during migration. */
