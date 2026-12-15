@@ -32,7 +32,9 @@ test('refreshes an open GitHub note from the branch and offers local or remote c
     const body = route.request().postDataJSON() as Record<string, unknown> | null;
     if (['POST', 'PATCH'].includes(method)) writes.push({ method, path: url.pathname, body: body ?? {} });
 
-    if (url.pathname === '/user/repos') {
+    if (url.pathname === '/user') {
+      await fulfillJson({ id: 12345, login: 'owner', name: 'Test Owner', avatar_url: 'https://avatars.githubusercontent.com/u/12345' });
+    } else if (url.pathname === '/user/repos') {
       await fulfillJson([{
         id: 42, name: 'notes', full_name: 'owner/notes', private: true,
         description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' },
