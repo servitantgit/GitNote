@@ -242,7 +242,7 @@ Suspense обробляє очікування завантаження, а не
 ### Stage 0 — Baseline і продуктові/security рішення
 
 - [ ] Зафіксувати reproduction harness для A-01, A-02, A-03, A-04 та A-05.
-- [ ] Визначити single-account-per-origin чи account-scoped storage.
+- [x] Визначити single-account-per-origin чи account-scoped storage. **Затверджено 2026-12-15: account-scoped workspace/cache для кожного GitHub account; стабільний ключ — numeric GitHub user ID.** Детальний дизайн і послідовність: [ACCOUNT-ISOLATION-STAGE-3.md](./ACCOUNT-ISOLATION-STAGE-3.md).
 - [ ] Визначити default trust/network policy для HTML preview.
 - [ ] Перевірити, які browser targets є обов'язковими для GitNotes.
 - [ ] Зафіксувати expected behavior для remote-only file rename/move/delete.
@@ -270,7 +270,9 @@ Suspense обробляє очікування завантаження, а не
 
 ### Stage 3 — Account isolation (A-02)
 
-- [ ] Реалізувати затверджену single-account або account-scoped data model.
+**Продуктове рішення затверджено:** окремі workspace і кеш для кожного GitHub акаунта, ключ — незмінний numeric GitHub user ID. Звичайний logout зберігає кеш акаунта для наступного входу; сигнал logout має бути account-scoped. Детальний implementation plan, invariants і acceptance scenarios: [docs/ACCOUNT-ISOLATION-STAGE-3.md](./ACCOUNT-ISOLATION-STAGE-3.md).
+
+- [ ] Реалізувати затверджену account-scoped data model.
 - [ ] Ізолювати/перевірити notes, binary Blobs, attachments, search index, manifests, baselines, VFS та workspace state.
 - [ ] Додати two-account/two-tab browser tests.
 - [ ] Перевірити login, account switch, logout, повторний login тим самим та іншим акаунтом.
@@ -347,9 +349,9 @@ Suspense обробляє очікування завантаження, а не
 
 ## 7. Поточний статус
 
-**Stage 1 і Stage 2 завершено. Наступний за планом — Stage 3 (Account isolation); він ще не розпочатий.**
+**Stage 1 і Stage 2 завершено. Stage 3: продуктове рішення затверджено, детальний план зафіксовано; runtime implementation ще не розпочата.**
 
 - Початковий HEAD аудиту: `cfa2eee5e47fdff46cb812274fc14e549d3a784a`.
 - Stage 1: `d6e82eb` + `c675311`; CI run #873 (`49612206280`) — усі три jobs success.
 - Stage 2: `b823585` (Playwright dependencies та cross-browser jobs), `24d0a82` (route/selector correction), `6a6e801` (Firefox keyboard input attempt), `d27f580` (CodeMirror `pressSequentially`); CI run #877 (`49619870864`) — усі п'ять jobs success на одному HEAD.
-- Stage 3 не починати без окремого узгодження продуктового рішення щодо single-account-per-origin або account-scoped storage, як зазначено в Stage 0 та Stage 3.
+- Stage 3 може починатися: account-scoped модель затверджена користувачем 2026-12-15. Перед runtime змінами виконати Stage 3.0 investigation/design із `docs/ACCOUNT-ISOLATION-STAGE-3.md`.
