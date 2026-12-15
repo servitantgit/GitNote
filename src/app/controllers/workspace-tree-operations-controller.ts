@@ -48,7 +48,7 @@ export interface WorkspaceTreeOperationsDependencies {
   }): Promise<boolean>;
   flushPendingNoteSaves(): Promise<void>;
   invalidatePendingSave(): void;
-  createFolder(repositoryId: string, parentPath: string, name: string): Promise<void>;
+  createFolder(repositoryId: string, parentPath: string, name: string): Promise<WorkspaceFileNode>;
   rename(repositoryId: string, path: string, name: string): Promise<void>;
   move(repositoryId: string, path: string, targetParentPath: string): Promise<void>;
   remove(repositoryId: string, path: string): Promise<void>;
