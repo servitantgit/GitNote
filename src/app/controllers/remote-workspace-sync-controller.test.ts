@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { DocumentRecord } from '../../core/domain/document-source';
+import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import type { WorkspaceRepository, WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { RemoteRepositoryChange, RemoteRepositoryInspection } from '../../core/domain/remote-repository';
 import type { GitHubClient } from '../../infrastructure/github/github-client';
@@ -100,6 +100,53 @@ function createHarness(overrides: Partial<RemoteWorkspaceSyncDependencies> = {})
 }
 
 describe('createRemoteWorkspaceSyncController', () => {
+  it('inspects the selected branch after flushing note saves and includes unsaved binary changes', async () => {
+    const binary = {
+      id: 'binary-1', repositoryId: repository.id, path: 'report.xlsx', title: 'report.xlsx',
+      content: new Blob(), mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      size: 0, baseSha: 'binary-sha', syncState: 'clean', createdAt: 1, updatedAt: 1,
+    } as BinaryDocumentRecord;
+    const harness = createHarness({
+      getContext: () => ({
+        ...createHarness().dependencies.getContext(),
+        binaryDocuments: { [binary.id]: binary },
+        binaryUiState: { [binary.id]: { dirty: true, saveState: 'saved' as const, printRequest: 0, downloadRequest: 0 } },
+      }),
+    });
+
+    await createRemoteWorkspaceSyncController(harness.dependencies).inspectRemoteRepository();
+
+    expect(harness.dependencies.flushPendingNoteSaves).toHaveBeenCalledOnce();
+    expect(harness.inspect).toHaveBeenCalledWith(
+      expect.anything(), repository.id, 'main', 'head-1',
+      [expect.objectContaining({ documentId: binary.id, documentKind: 'binary', path: 'report.xlsx', baseSha: 'binary-sha' })],
+    );
+    expect(harness.setRemoteInspection).toHaveBeenCalledWith(expect.objectContaining({ headSha: 'head-2' }));
+    expect(harness.setRemoteChecking).toHaveBeenLastCalledWith(false);
+  });
+
+  it('reports a missing GitHub token and always clears the checking state', async () => {
+    const harness = createHarness({ getAccessToken: () => null });
+
+    await createRemoteWorkspaceSyncController(harness.dependencies).inspectRemoteRepository();
+
+    expect(harness.inspect).not.toHaveBeenCalled();
+    expect(harness.setRemoteCheckError).toHaveBeenCalledWith(expect.stringContaining('Авторизація GitHub відсутня'));
+    expect(harness.setRemoteChecking).toHaveBeenLastCalledWith(false);
+  });
+
+  it('does not inspect the local workspace', async () => {
+    const harness = createHarness({
+      getContext: () => ({ ...createHarness().dependencies.getContext(), activeRepositoryId: 'local-workspace' }),
+    });
+
+    await createRemoteWorkspaceSyncController(harness.dependencies).inspectRemoteRepository();
+
+    expect(harness.dependencies.flushPendingNoteSaves).not.toHaveBeenCalled();
+    expect(harness.inspect).not.toHaveBeenCalled();
+    expect(harness.setRemoteChecking).not.toHaveBeenCalled();
+  });
+
   it('refreshes the repository, publishes the next inspection and advances the known head', async () => {
     const harness = createHarness();
     const controller = createRemoteWorkspaceSyncController(harness.dependencies);
