@@ -1,4 +1,5 @@
-import { lazy, Suspense, type ComponentProps } from 'react';
+import { lazy, Suspense, type ComponentProps, type RefObject } from 'react';
+import type { EditorState } from '@codemirror/state';
 import { LockKeyhole, Paperclip, Plus, RotateCcw, Save, Trash2, X, FilePlus2 } from 'lucide-react';
 import type { WorkspaceSnapshot, WorkspaceTab } from '../core/domain/workspace';
 import { workspaceTabDocumentId, workspaceTabDocumentType } from '../core/domain/workspace';
@@ -6,7 +7,7 @@ import type { BinaryDocumentRecord, DocumentRecord } from '../core/domain/docume
 import type { SearchMatchRange } from '../modules/search/search-query';
 import type { EditorMode } from '../modules/editor/types';
 import { EditorWorkspace } from '../modules/editor/EditorWorkspace';
-import { findBacklinks, type BacklinkItem } from '../modules/editor/backlinks';
+import type { BacklinkItem } from '../modules/editor/backlinks';
 import type { DocumentScrollPosition } from '../modules/editor/navigation/scroll-position';
 import type { WorkspaceLinkTarget } from '../modules/editor/wiki-links';
 import { DocumentActions } from '../modules/documents/DocumentActions';
@@ -33,9 +34,9 @@ export interface AppWorkspaceProps {
   activeBinaryDocument: BinaryDocumentRecord | null;
   activeBinaryUi: BinaryUiState | null;
   activeTab: WorkspaceTab | null;
-  activeTabElementRef: ComponentProps<'div'>['ref'];
+  activeTabElementRef: RefObject<HTMLDivElement | null>;
   editor: {
-    editorStates: Map<string, Parameters<ComponentProps<typeof EditorWorkspace>['onScrollPositionChange']>[1] extends never ? never : import('@codemirror/state').EditorState>;
+    editorStates: Map<string, EditorState>;
     scrollPosition?: DocumentScrollPosition;
     mode: EditorMode;
     lineWrapping: boolean;
@@ -80,7 +81,9 @@ export interface AppWorkspaceProps {
     workingTreeCommitting: boolean;
     saveState: SaveState;
     activeRepositoryId: string;
+    noteCanDiscard: boolean;
   };
+  documentTheme: 'light' | 'dark' | 'auto';
 }
 
 export function AppWorkspace(props: AppWorkspaceProps) {
@@ -159,7 +162,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
               : <>
                   <button type="button" className="document-save-button" aria-label="Save" title="Зберегти цей файл на GitHub" disabled={activeNote.syncState === 'clean' || status.workingTreeCommitting || status.saveState === 'saving' || activeTab?.repositoryId !== status.activeRepositoryId} onClick={actions.onSaveNote}><Save size={15} />Save</button>
                   <button type="button" className="document-save-button document-discard-button" aria-label="Discard локальні зміни" title="Відкинути локальні зміни й завантажити версію з GitHub"
-                    disabled={(activeNote.syncState === 'clean') || !activeNote.baseSha || status.workingTreeCommitting || status.saveState === 'saving' || activeTab?.repositoryId !== status.activeRepositoryId}
+                    disabled={!status.noteCanDiscard || !activeNote.baseSha || status.workingTreeCommitting || status.saveState === 'saving' || activeTab?.repositoryId !== status.activeRepositoryId}
                     onClick={() => actions.onDiscardNote(activeNote.id)}><RotateCcw size={15} />Discard</button>
                 </>}
             <DocumentActions onDownload={() => actions.onDownloadNote(activeNote)} onPrint={() => actions.onPrintNote(activeNote)} />
@@ -185,7 +188,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
               {viewer === 'image' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження переглядача зображень…</div>}><ImageDocumentViewer document={document} /></Suspense>
                 : viewer === 'pdf' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження переглядача PDF…</div>}><PdfDocumentViewer document={document} printRequest={ui.printRequest} /></Suspense>
                   : viewer === 'html' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження редактора HTML…</div>}>
-                    <HtmlDocumentViewer document={document} editable={capabilities.edit} theme={propsThemePlaceholder} onSave={save} onDirtyChange={dirty} onError={error} printRequest={ui.printRequest} downloadRequest={ui.downloadRequest} saveRequest={binarySaveRequests[documentId] ?? 0} onSaveRequestHandled={() => actions.onBinarySaveRequestHandled(documentId)} />
+                    <HtmlDocumentViewer document={document} editable={capabilities.edit} theme={props.documentTheme} onSave={save} onDirtyChange={dirty} onError={error} printRequest={ui.printRequest} downloadRequest={ui.downloadRequest} saveRequest={binarySaveRequests[documentId] ?? 0} onSaveRequestHandled={() => actions.onBinarySaveRequestHandled(documentId)} />
                   </Suspense>
                     : viewer === 'office' ? <Suspense fallback={<div className="office-viewer-loading">Завантаження редактора документа…</div>}>
                       <OfficeDocumentViewer document={document} editable={capabilities.edit} onSave={save} onDirtyChange={dirty} onError={error} printRequest={ui.printRequest} downloadRequest={ui.downloadRequest} saveRequest={binarySaveRequests[documentId] ?? 0} onSaveRequestHandled={() => actions.onBinarySaveRequestHandled(documentId)} />
