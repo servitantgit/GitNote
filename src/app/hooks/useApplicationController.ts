@@ -51,13 +51,19 @@ export function useApplicationController({
   onStartupLoaded,
   onStartupError,
   onStartupComplete,
-}: ApplicationControllerOptions): ApplicationRepositoryController & {
+}: ApplicationControllerOptions): {
+  repository: ApplicationRepositoryController;
   logout(): Promise<void>;
-  refreshRemoteDocument: ReturnType<typeof createRemoteDocumentRefreshController>;
-  inspectRemoteRepository: ReturnType<typeof createRemoteWorkspaceSyncController>['inspectRemoteRepository'];
-  refreshRemoteRepository: ReturnType<typeof createRemoteWorkspaceSyncController>['refreshRemoteRepository'];
-  resolveRemoteConflict: ReturnType<typeof createRemoteWorkspaceSyncController>['resolveRemoteConflict'];
-} & ReturnType<typeof createWorkspaceTreeOperationsController> & ReturnType<typeof createBinaryDocumentOperationsController> & ReturnType<typeof createGitHubCommitWorkflowController> {
+  remote: {
+    refreshDocument: ReturnType<typeof createRemoteDocumentRefreshController>;
+    inspectRemoteRepository: ReturnType<typeof createRemoteWorkspaceSyncController>['inspectRemoteRepository'];
+    refreshRemoteRepository: ReturnType<typeof createRemoteWorkspaceSyncController>['refreshRemoteRepository'];
+    resolveRemoteConflict: ReturnType<typeof createRemoteWorkspaceSyncController>['resolveRemoteConflict'];
+  };
+  tree: ReturnType<typeof createWorkspaceTreeOperationsController>;
+  binaryDocuments: ReturnType<typeof createBinaryDocumentOperationsController>;
+  githubCommits: ReturnType<typeof createGitHubCommitWorkflowController>;
+} {
   useEffect(() => {
     let cancelled = false;
     void initializeApplicationWorkspace(commands, startup, {
@@ -109,13 +115,15 @@ export function useApplicationController({
 
   return useMemo(
     () => ({
-      ...repositoryController,
+      repository: repositoryController,
       logout: logoutController.logout,
-      refreshRemoteDocument: remoteDocumentRefreshController,
-      ...remoteWorkspaceSyncController,
-      ...treeOperationsController,
-      ...binaryDocumentOperationsController,
-      ...githubCommitWorkflowController,
+      remote: {
+        refreshDocument: remoteDocumentRefreshController,
+        ...remoteWorkspaceSyncController,
+      },
+      tree: treeOperationsController,
+      binaryDocuments: binaryDocumentOperationsController,
+      githubCommits: githubCommitWorkflowController,
     }),
     [repositoryController, logoutController, remoteDocumentRefreshController, remoteWorkspaceSyncController, treeOperationsController, binaryDocumentOperationsController, githubCommitWorkflowController],
   );
