@@ -249,6 +249,10 @@ export function App() {
   const activeBinaryDocument = activeTab && workspaceTabDocumentType(activeTab) === 'binary'
     ? binaryDocumentRecords[workspaceTabDocumentId(activeTab)] ?? null
     : null;
+  const binaryHandlers = useMemo(() => Object.fromEntries(
+    Object.values(binaryDocumentRecords).map(document => [document.id, resolveDocumentOpenTarget(document.title, document.mediaType).handler]),
+  ), [binaryDocumentRecords]);
+  const activeBinaryHandler = activeBinaryDocument ? binaryHandlers[activeBinaryDocument.id] ?? null : null;
   const activeBinaryUi = activeBinaryDocument
     ? binaryUiState[activeBinaryDocument.id] ?? { dirty: false, saveState: 'saved' as SaveState, printRequest: 0, downloadRequest: 0 }
     : null;
@@ -1271,6 +1275,8 @@ export function App() {
         activeNote={activeNote}
         activeBinaryDocument={activeBinaryDocument}
         activeBinaryUi={activeBinaryUi}
+        activeBinaryHandler={activeBinaryHandler}
+        binaryHandlers={binaryHandlers}
         activeTab={activeTab}
         activeTabElementRef={activeTabElementRef}
         editor={{
