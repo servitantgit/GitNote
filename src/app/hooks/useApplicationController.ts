@@ -1,29 +1,36 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import {
   initializeApplicationWorkspace,
   type ApplicationStartupDependencies,
   type ApplicationStartupResult,
-  type ApplicationWorkspaceCommands,
 } from '../controllers/application-startup';
+import {
+  createApplicationRepositoryController,
+  type ApplicationRepositoryCommands,
+  type ApplicationRepositoryController,
+  type ApplicationRepositoryControllerDependencies,
+} from '../controllers/application-repository-controller';
 
 export interface ApplicationControllerOptions {
-  commands: ApplicationWorkspaceCommands;
+  commands: ApplicationRepositoryCommands;
   startup: ApplicationStartupDependencies;
+  repository: Omit<ApplicationRepositoryControllerDependencies, 'commands'>;
   onStartupPreferencesLoaded(preferences: ApplicationStartupResult['preferences']): void;
   onStartupLoaded(result: ApplicationStartupResult): void;
   onStartupError(error: unknown): void;
   onStartupComplete(): void;
 }
 
-/** Coordinates application startup while keeping hydration logic outside the rendering component. */
+/** Coordinates startup and repository use cases outside the rendering component. */
 export function useApplicationController({
   commands,
   startup,
+  repository,
   onStartupPreferencesLoaded,
   onStartupLoaded,
   onStartupError,
   onStartupComplete,
-}: ApplicationControllerOptions): void {
+}: ApplicationControllerOptions): ApplicationRepositoryController {
   useEffect(() => {
     let cancelled = false;
     void initializeApplicationWorkspace(commands, startup, {
@@ -43,4 +50,9 @@ export function useApplicationController({
       cancelled = true;
     };
   }, [commands, startup, onStartupComplete, onStartupError, onStartupLoaded, onStartupPreferencesLoaded]);
+
+  return useMemo(
+    () => createApplicationRepositoryController({ commands, ...repository }),
+    [commands, repository],
+  );
 }
