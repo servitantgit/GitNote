@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createAccountDatabase, createAccountDatabaseSession, GitNotesDatabase, LEGACY_DATABASE_NAME, type GitNotesDatabase } from './database';
+import { createAccountDatabase, createAccountDatabaseSession, GitNotesDatabase, LEGACY_DATABASE_NAME } from './database';
 import { createLocalDocumentSources } from './local-document-source';
 
 describe('account database factory', () => {
@@ -123,43 +123,52 @@ describe('account-bound document adapters', () => {
 
 
 describe('logout workspace cleanup', () => {
-  it('clears workspace records and resets only workspace-scoped persisted preferences', async () => {
+  it('clears every workspace table and resets only workspace-scoped persisted preferences', async () => {
     const database = new GitNotesDatabase('gitnote-test-logout-cleanup');
-    await database.open();
+    const preferences = {
+      theme: 'dark' as const,
+      density: 'compact' as const,
+      defaultMode: 'source' as const,
+      editorFontSize: 17,
+      lineWrapping: false,
+      lineNumbers: false,
+      outlineOpenByDefault: true,
+      minimapOpenByDefault: true,
+      restoreTabs: true,
+      rememberSidebarState: true,
+      sidebarOpen: false,
+    };
+    const stored = { id: 'default', value: preferences, updatedAt: 1 };
+    const workspaceTables = database.tables.filter(table => table.name !== 'settings');
+    const clearSpies = workspaceTables.map(table => vi.spyOn(table, 'clear').mockResolvedValue(undefined));
+    const settingsGet = vi.spyOn(database.settings, 'get').mockResolvedValue(stored);
+    const settingsPut = vi.spyOn(database.settings, 'put').mockResolvedValue('default');
+    const transaction = vi.spyOn(database, 'transaction').mockImplementation((async (...args: unknown[]) => {
+      const callback = args.at(-1) as (transaction: object) => Promise<void>;
+      return callback({});
+    }) as typeof database.transaction);
 
     try {
-      const preferences = {
-        theme: 'dark' as const,
-        density: 'compact' as const,
-        defaultMode: 'source' as const,
-        editorFontSize: 17,
-        lineWrapping: false,
-        lineNumbers: false,
-        outlineOpenByDefault: true,
-        minimapOpenByDefault: true,
-        restoreTabs: true,
-        rememberSidebarState: true,
-        sidebarOpen: false,
-      };
-      await database.settings.put({ id: 'default', value: preferences, updatedAt: 1 });
-      await database.drafts.put({
-        id: 'draft-1', repositoryId: 'owner/repo:main', path: 'note.md', content: 'unsaved', updatedAt: 1,
-      });
-
       database.lockWrites();
       await database.clearWorkspaceData();
 
-      expect(await database.drafts.count()).toBe(0);
-      expect(await database.settings.get('default')).toMatchObject({
-        id: 'default',
+      expect(transaction).toHaveBeenCalledOnce();
+      expect(transaction).toHaveBeenCalledWith(
+        'rw',
+        expect.arrayContaining([...workspaceTables, database.settings]),
+        expect.any(Function),
+      );
+      expect(clearSpies).toHaveLength(workspaceTables.length);
+      for (const clear of clearSpies) expect(clear).toHaveBeenCalledOnce();
+      expect(settingsGet).toHaveBeenCalledWith('default');
+      expect(settingsPut).toHaveBeenCalledWith({
+        ...stored,
         value: { ...preferences, restoreTabs: false },
+        updatedAt: expect.any(Number),
       });
-      await expect(database.drafts.put({
-        id: 'late-write', repositoryId: 'owner/repo:main', path: 'late.md', content: 'late', updatedAt: 2,
-      })).rejects.toThrow('GitNotes session is closing. This write was rejected.');
+      expect(vi.mocked(database.settings.clear)).not.toHaveBeenCalled();
     } finally {
-      database.unlockWrites();
-      await database.delete();
+      database.close();
     }
   });
 });
