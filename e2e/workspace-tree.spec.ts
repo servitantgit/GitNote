@@ -1,3 +1,8 @@
+import { authenticateTestUser } from './authenticated-workspace';
+test.beforeEach(async ({ page }) => {
+  await authenticateTestUser(page);
+});
+
 test('hides .gitkeep files from the workspace tree without deleting them', async ({ page }) => {
   await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
