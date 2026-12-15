@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import { App } from './app/App';
+import { shouldRenderAuthenticatedWorkspace } from './app/route-access';
 import { LandingPage } from './modules/landing/LandingPage';
 import './shared/styles/global.css';
 import { clearGitHubAccessToken, GITHUB_ACCOUNT_ID_STORAGE_KEY, GITHUB_REPOSITORY_PICKER_PENDING_KEY, GITHUB_TOKEN_STORAGE_KEY, readGitHubAccessToken, subscribeToGitNotesLogout } from './infrastructure/github/github-session';
@@ -60,6 +61,7 @@ function AppEntry() {
 
   const isWorkspaceRoute = pathname === '/app' || pathname === '/app/';
   const token = isWorkspaceRoute ? readGitHubAccessToken() : null;
+  const hasAuthenticatedWorkspaceAccess = shouldRenderAuthenticatedWorkspace(pathname, token);
 
   useEffect(() => {
     if (!isWorkspaceRoute || !token) {
@@ -97,7 +99,7 @@ function AppEntry() {
     };
   }, [isWorkspaceRoute, token]);
 
-  if (isWorkspaceRoute && token) {
+  if (hasAuthenticatedWorkspaceAccess) {
     // A token is only a credential. Never mount App (and therefore never start
     // workspace hydration) until GitHub has verified its stable numeric user ID.
     if (!identity || identity.token !== token || identity.status === 'loading') {
@@ -115,9 +117,9 @@ function AppEntry() {
     }
   }
 
-  return isWorkspaceRoute
+  return hasAuthenticatedWorkspaceAccess
     ? <App />
-    : <LandingPage githubAuthorized={githubAuthorized} />;
+    : <LandingPage githubAuthorized={githubAuthorized && Boolean(token)} />;
 }
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
