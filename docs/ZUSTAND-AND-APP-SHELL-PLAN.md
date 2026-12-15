@@ -1,6 +1,6 @@
 # Zustand and Application Shell: audit and implementation plan
 
-**Status:** Stage 0 and Stage 1 complete; Stage 2 not started.
+**Status:** Stage 0, Stage 1 and Stage 2 complete; Stage 3 not started.
 **Baseline branch:** `main`
 **Baseline commit:** `e22b697eebb7fab850ba41c4de54f6c06ed25868`
 **Baseline CI:** GitHub Actions run #710 completed successfully for this commit.
@@ -108,6 +108,8 @@ The shell extraction must not change user-visible layout, responsive behavior, a
 4. Keep document collections in their existing owner unless the extraction exposes a specific ownership defect; do not expand scope into a document-store rewrite.
 
 **Exit gate:** the controller can be tested independently at its service boundaries, and all existing workflows remain covered.
+
+**Completion evidence (2026-12-15):** Application use-case orchestration is composed by `useApplicationController`; startup hydration and repository selection/connection, logout and unsaved-data gating, remote document refresh, remote workspace inspection/refresh/conflict resolution, workspace tree operations, binary document create/import/save/delete, and GitHub single-document/Working Tree commits are implemented in focused controller modules with dependency-injected service boundaries and dedicated unit tests. The existing feature hooks remain the owners of save, Working Tree and remote-open lifecycles. `App.tsx` now wires those controllers to React state and retains presentation interaction adapters, editor/runtime state and document collections; those were intentionally not migrated into Zustand or rewritten as a document store. Existing browser workflows remain in the CI suite. The latest verified commit `29687321f169779456babb4ca938f4ded5c5213e` passed CI run #825 (Unit tests, Chromium browser tests, Production build). No UX changes were introduced by the controller extraction.
 
 ### Stage 3 — Extract presentation-only AppShell
 
