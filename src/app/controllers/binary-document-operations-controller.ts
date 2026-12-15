@@ -33,7 +33,7 @@ export interface BinaryDocumentOperationsDependencies {
   listFolder(repositoryId: string, path: string): Promise<Array<{ name: string }>>;
   createBinaryDocument(document: BinaryDocumentRecord, path: string): Promise<unknown>;
   readBinaryDocument(id: string): Promise<BinaryDocumentRecord>;
-  writeBinaryDocument(id: string, content: Blob): Promise<void>;
+  writeBinaryDocument(id: string, content: Blob): Promise<unknown>;
   removeWorkspaceFile(repositoryId: string, path: string): Promise<void>;
   removeBinaryDocument(id: string): Promise<void>;
   refreshFileNodes(): Promise<void>;
