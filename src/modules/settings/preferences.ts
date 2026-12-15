@@ -28,5 +28,5 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
  * repository tab restoration state into the next authenticated session.
  */
 export function retainDevicePreferencesAfterLogout(value: AppPreferences): AppPreferences {
-  return { ...value, restoreTabs: DEFAULT_PREFERENCES.restoreTabs };
+  return { ...value, restoreTabs: false };
 }
