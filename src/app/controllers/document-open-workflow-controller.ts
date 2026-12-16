@@ -1,9 +1,9 @@
 import type { SetStateAction } from 'react';
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import type { RemoteRepositoryManifest } from '../../core/domain/remote-manifest';
-import type { WorkspaceSnapshot } from '../../core/domain/workspace';
+import { workspaceTabDocumentId, workspaceTabDocumentType, type WorkspaceRepository, type WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { WorkspaceFileNode } from '../../core/domain/workspace-file-system';
-import { parentWorkspacePath, workspacePathName, type WorkspaceRepository } from '../../core/domain/workspace-file-system';
+import { parentWorkspacePath, workspacePathName } from '../../core/domain/workspace-file-system';
 import { GitHubApiError, type GitHubClient } from '../../infrastructure/github/github-client';
 import type { RemoteFileOpenRequest } from '../services/open-remote-workspace-file';
 
@@ -76,7 +76,7 @@ export function createDocumentOpenWorkflowController(dependencies: DocumentOpenW
       const snapshot = dependencies.getWorkspace();
       if (!snapshot) return;
       const repository = snapshot.repositories.find(item => item.id === document!.repositoryId);
-      const existing = snapshot.tabs.find(tab => tab.documentType === 'binary' && (tab.documentId ?? tab.noteId) === id);
+      const existing = snapshot.tabs.find(tab => workspaceTabDocumentType(tab) === 'binary' && workspaceTabDocumentId(tab) === id);
       const branch = existing?.branch ?? repository?.selectedBranch ?? repository?.defaultBranch ?? 'main';
       dependencies.openTab(binaryTab(document, branch));
       dependencies.persistWorkspace();
@@ -209,7 +209,7 @@ export function createDocumentOpenWorkflowController(dependencies: DocumentOpenW
       };
       await dependencies.remoteOpen.openRemoteFile({
         node: remoteNode,
-        repository: { ...repository, selectedBranch: branch } as WorkspaceRepository,
+        repository: { ...repository, selectedBranch: branch },
         onProgress: (stage, detail) => { diagnostic[stage] = detail; },
         requireActiveRepository: false,
         confirmLargeFile: dependencies.requestConfirmation,
