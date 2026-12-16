@@ -151,6 +151,8 @@ test('logout warns about local-only data, clears account data and preserves devi
   // A subsequent login with the same account starts from the cleared cache.
   await page.goto('/?oauth=1#gh_token=same-account-token');
   await expect(page).toHaveURL('/app');
+  await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
+  await page.getByRole('button', { name: 'Закрити репозиторії GitHub' }).click();
   const sameAccountLogoutButton = await openAccountMenu(page);
   await expect(sameAccountLogoutButton).toBeVisible();
   const cachedNoteIds = await page.evaluate(async () => {
