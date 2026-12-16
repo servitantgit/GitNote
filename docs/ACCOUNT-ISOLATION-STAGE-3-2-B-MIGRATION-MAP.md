@@ -1,7 +1,7 @@
 # Stage 3.2.b — Single-active-account session lifecycle
 
-**Status:** revised scope approved; implementation audit in progress.  
-**Reviewed main HEAD:** `1d52d1cf9bb5c867ec9f12e79f2403398375c999`  
+**Status:** revised scope approved; Stage 3.2.b.1 complete; Stage 3.2.b.2 session-generation fence implemented and awaiting CI.  
+**Reviewed main HEAD:** `ee3cf1e601a9d0843fd7b91cb89a61a5cd533333` (before the current session-fence change)  
 **Product decision:** GitNotes supports one active GitHub account per browser session. To use another account, the user logs out, the current session is safely closed and its account workspace cache is cleared, then the user logs in again. There is no account switcher, account registry, or simultaneous account workspace.
 
 > This document supersedes the earlier multi-account isolation target and migration sequence. Do not continue implementing per-account database partitioning merely to complete the previous plan.
@@ -36,24 +36,24 @@ Confirmed on reviewed `main`:
 - `application-logout-controller.ts` checks unsaved state, blocks certain active operations, invalidates pending saves and remote opens, broadcasts logout, clears browser data, clears credentials, closes the database and redirects.
 - `logout-cleanup.ts` clears all database tables except `settings`, and app-owned Cache Storage entries.
 - `github-session.ts` broadcasts a global logout to other tabs and provides a storage-event fallback.
-- `main.tsx` currently renders `<App />` for `/app` even when there is no token. This bypasses the intended authenticated route boundary and must be fixed.
+- `src/main.tsx` uses `shouldRenderAuthenticatedWorkspace()` to keep `<App />` unmounted on `/app` without a token, then verifies the numeric GitHub identity before mounting. The route boundary is implemented and covered by `src/app/route-access.test.ts`.
 - The database factory/session API and explicit adapter factories added during the superseded plan are not wired into the authenticated runtime. They currently add unused complexity and must be assessed for removal after reference/test inspection.
 
 ## 4. Minimal implementation sequence
 
 ### 3.2.b.1 — Enforce the authenticated route boundary
-- [ ] On `/app` with no token, render the sign-in/landing surface or redirect to it; never mount `App`.
-- [ ] Preserve the existing identity verification gate for tokens.
-- [ ] Add tests for no-token, invalid-token and verified-token route behavior.
-- [ ] Verify no storage-dependent App effects run before identity verification.
+- [x] On `/app` with no token, render the sign-in/landing surface; never mount `App`.
+- [x] Preserve the existing identity verification gate for tokens.
+- [x] Add route-access and account-identity tests for no-token and verified-token behavior; invalid identity fails closed.
+- [x] The App component is not mounted until identity verification succeeds, so its storage-dependent effects do not run before the gate.
 
 ### 3.2.b.2 — Make logout a hard session boundary
 - [ ] Audit every asynchronous workflow that can write to IndexedDB or Cache Storage after a network await.
-- [ ] Add a simple session lifecycle generation/cancellation boundary where needed; capture the originating generation when work starts and reject writes after logout invalidates it.
-- [ ] Ensure logout invalidates all relevant work, not only document autosave and remote-open requests.
-- [ ] Ensure other open tabs stop using the shared database before/while the initiating tab clears it. Preserve the existing global logout behavior.
+- [x] Dexie instances capture an origin-wide session generation. Logout advances it synchronously; every Dexie write hook and every GitHub API request rejects work from an older generation.
+- [x] Session-generation validation now covers all Dexie write paths and GitHub requests, in addition to the existing autosave and remote-open invalidation.
+- [x] The shared generation is stored in origin-scoped localStorage, so another tab's stale database handle is fenced even before its BroadcastChannel/storage logout notification is processed.
 - [ ] Keep the existing unsaved-work confirmation and error handling. A cleanup failure must not silently clear credentials or claim logout succeeded.
-- [ ] Add regression tests proving an old deferred operation cannot repopulate the cache after logout and a subsequent login.
+- [x] Added unit and Chromium E2E regression tests for stale database handles and a deferred write from another tab with logout notifications deliberately suppressed.
 
 ### 3.2.b.3 — Verify cleanup and preference boundaries
 - [ ] Enumerate every Dexie table and app-owned browser cache; verify all account/workspace data is cleared.
@@ -88,4 +88,4 @@ Confirmed on reviewed `main`:
 - Last commit at review: `1d52d1cf9bb5c867ec9f12e79f2403398375c999`.
 - GitHub Actions CI run `#918` for that commit: completed successfully.
 - The image-resolver test added in the last slice tests an injected fake database handle; it is a unit test, not a real IndexedDB integration test.
-- No implementation work for this revised plan is claimed complete yet.
+- Stage 3.2.b.1 is complete. Stage 3.2.b.2 code and regression coverage are implemented in the current change; it is not marked complete until all CI jobs are green for its commit.

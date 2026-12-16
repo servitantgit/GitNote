@@ -1,4 +1,5 @@
 import { withCrossTabLock } from './github-mutation-lock';
+import { database } from '../storage/database';
 
 export interface GitHubUser {
   login: string;
@@ -170,6 +171,7 @@ export class GitHubClient {
   }
 
   private async request(path: string, init: RequestInit = {}): Promise<Response> {
+    database.assertSessionOpen();
     const method = (init.method ?? 'GET').toUpperCase();
     const isMutation = method === 'POST' || method === 'PATCH' || method === 'PUT' || method === 'DELETE';
     const executeRequest = async (): Promise<Response> => {

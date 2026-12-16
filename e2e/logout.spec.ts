@@ -149,8 +149,8 @@ test('logout warns about local-only data, clears account data and preserves devi
   expect(githubWrites).toEqual([]);
 
   // A subsequent login with the same account starts from the cleared cache.
-  await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'same-account-token'));
-  await page.goto('/app');
+  await page.goto('/#gh_token=same-account-token');
+  await expect(page).toHaveURL('/app');
   const sameAccountLogoutButton = await openAccountMenu(page);
   await expect(sameAccountLogoutButton).toBeVisible();
   const cachedNoteIds = await page.evaluate(async () => {
@@ -175,8 +175,8 @@ test('logout warns about local-only data, clears account data and preserves devi
   await expect(page).toHaveURL('/');
 
   // A different account must not inherit the previous account's local workspace.
-  await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'different-account-token'));
-  await page.goto('/app');
+  await page.goto('/#gh_token=different-account-token');
+  await expect(page).toHaveURL('/app');
   const differentAccountLogoutButton = await openAccountMenu(page);
   await expect(differentAccountLogoutButton).toBeVisible();
   const differentAccountNoteIds = await page.evaluate(async () => {
@@ -251,4 +251,78 @@ test('rejects writes that resume after logout starts while allowing the cleanup 
   });
 
   expect(result).toEqual({ writeResult: 'blocked', remainingNotes: 0 });
+});
+
+test('rejects a deferred write from another tab even before its logout notification is delivered', async ({ page, context }) => {
+  await page.goto('/');
+  await page.route('https://api.github.com/user', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ id: 1, login: 'test-user', name: 'Test User', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' }),
+  }));
+  await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'generation-fence-first-tab'));
+  await page.goto('/app');
+  await expect(page.getByRole('button', { name: 'Обліковий запис' })).toBeVisible();
+
+  const second = await context.newPage();
+  await second.addInitScript(() => {
+    Object.defineProperty(window, 'BroadcastChannel', { configurable: true, value: undefined });
+    const nativeAddEventListener = window.addEventListener.bind(window);
+    window.addEventListener = ((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => {
+      if (type === 'storage') return;
+      nativeAddEventListener(type, listener, options);
+    }) as typeof window.addEventListener;
+  });
+  await second.route('https://api.github.com/user', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ id: 1, login: 'test-user', name: 'Test User', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' }),
+  }));
+  await second.goto('/');
+  await second.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'generation-fence-second-tab'));
+  await second.goto('/app');
+  await expect(second.getByRole('button', { name: 'Обліковий запис' })).toBeVisible();
+  await expect(second.getByLabel('Назва нотатки')).toBeVisible();
+
+  await second.evaluate(async () => {
+    const { database, WORKSPACE_SESSION_GENERATION_STORAGE_KEY } = await import('/src/infrastructure/storage/database.ts');
+    const originalGeneration = localStorage.getItem(WORKSPACE_SESSION_GENERATION_STORAGE_KEY);
+    (window as Window & { __lateSessionWrite?: Promise<string> }).__lateSessionWrite = new Promise<string>(resolve => {
+      const attemptWrite = () => {
+        if (localStorage.getItem(WORKSPACE_SESSION_GENERATION_STORAGE_KEY) !== originalGeneration) {
+          void database.notes.put({
+            id: 'cross-tab-late-session-write',
+            repositoryId: 'github:old-account/notes#main',
+            title: 'Late write from stale tab',
+            content: 'Must be rejected after the shared generation changes',
+            path: 'late-cross-tab.md',
+            syncState: 'local',
+            createdAt: 1,
+            updatedAt: 1,
+          }).then(() => resolve('written'), () => resolve('blocked'));
+          return;
+        }
+        window.setTimeout(attemptWrite, 10);
+      };
+      attemptWrite();
+    });
+  });
+
+  const logoutButton = await openAccountMenu(page);
+  await logoutButton.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити дані' }).click();
+  await expect(page).toHaveURL('/');
+
+  const result = await second.evaluate(async () => {
+    const { database, WORKSPACE_SESSION_GENERATION_STORAGE_KEY } = await import('/src/infrastructure/storage/database.ts');
+    const writeResult = await (window as Window & { __lateSessionWrite?: Promise<string> }).__lateSessionWrite;
+    const remainingNotes = await database.notes.count();
+    return {
+      writeResult,
+      remainingNotes,
+      generation: localStorage.getItem(WORKSPACE_SESSION_GENERATION_STORAGE_KEY),
+    };
+  });
+  expect(result).toMatchObject({ writeResult: 'blocked', remainingNotes: 0 });
+  await second.close();
 });

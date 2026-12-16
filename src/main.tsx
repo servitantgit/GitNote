@@ -4,28 +4,56 @@ import { App } from './app/App';
 import { shouldRenderAuthenticatedWorkspace } from './app/route-access';
 import { LandingPage } from './modules/landing/LandingPage';
 import './shared/styles/global.css';
-import { clearGitHubAccessToken, GITHUB_ACCOUNT_ID_STORAGE_KEY, GITHUB_REPOSITORY_PICKER_PENDING_KEY, GITHUB_TOKEN_STORAGE_KEY, readGitHubAccessToken, subscribeToGitNotesLogout } from './infrastructure/github/github-session';
+import { clearGitHubAccessToken, GITHUB_ACCOUNT_ID_STORAGE_KEY, GITHUB_REPOSITORY_PICKER_PENDING_KEY, GITHUB_SESSION_GENERATION_STORAGE_KEY, GITHUB_TOKEN_STORAGE_KEY, readGitHubAccessToken, subscribeToGitNotesLogout } from './infrastructure/github/github-session';
 import { resolveGitHubAccountIdentity } from './infrastructure/github/github-account-identity';
 import { database } from './infrastructure/storage/database';
+
+function readCurrentTabSessionGeneration(): number | null {
+  const generation = database.getSessionGeneration();
+  if (generation === null || !database.isSessionCurrent(generation)) return null;
+  try {
+    const stored = window.sessionStorage.getItem(GITHUB_SESSION_GENERATION_STORAGE_KEY);
+    if (stored === null) {
+      // Existing sessions from before the generation fence are accepted only
+      // before the first logout has invalidated the origin-wide generation.
+      if (generation !== 0) return null;
+      window.sessionStorage.setItem(GITHUB_SESSION_GENERATION_STORAGE_KEY, String(generation));
+      return generation;
+    }
+    const parsed = Number(stored);
+    return Number.isSafeInteger(parsed) && parsed === generation ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 
 function consumeGitHubOAuthCallback(): boolean {
   const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
   const token = params.get('gh_token');
   if (token) {
     try {
+      const generation = database.getSessionGeneration();
+      if (generation === null || !database.isSessionCurrent(generation)) {
+        throw new Error('The previous GitNotes session is no longer valid.');
+      }
       window.sessionStorage.setItem(GITHUB_TOKEN_STORAGE_KEY, token);
       window.sessionStorage.setItem(GITHUB_REPOSITORY_PICKER_PENDING_KEY, 'true');
+      window.sessionStorage.setItem(GITHUB_SESSION_GENERATION_STORAGE_KEY, String(generation));
     } catch {
-      // Keep the landing page usable if browser storage is unavailable.
+      clearGitHubAccessToken();
+      window.history.replaceState(null, '', '/');
+      return false;
     }
     window.history.replaceState(null, '', '/');
     return true;
   }
-  try {
-    return Boolean(window.sessionStorage.getItem(GITHUB_TOKEN_STORAGE_KEY));
-  } catch {
+
+  if (!readGitHubAccessToken()) return false;
+  if (readCurrentTabSessionGeneration() === null) {
+    clearGitHubAccessToken();
     return false;
   }
+  return true;
 }
 
 const githubAuthorized = consumeGitHubOAuthCallback();
@@ -75,6 +103,15 @@ function AppEntry() {
     void resolveGitHubAccountIdentity(token)
       .then(account => {
         if (cancelled) return;
+        if (readCurrentTabSessionGeneration() === null) {
+          clearGitHubAccessToken();
+          setIdentity({
+            token,
+            status: 'error',
+            message: 'Сесію GitNotes завершено в іншій вкладці. Увійдіть знову.',
+          });
+          return;
+        }
         try {
           window.sessionStorage.setItem(GITHUB_ACCOUNT_ID_STORAGE_KEY, String(account.id));
         } catch {

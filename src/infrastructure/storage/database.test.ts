@@ -1,5 +1,13 @@
-import { describe, expect, it, vi } from 'vitest';
-import { GitNotesDatabase, DATABASE_NAME } from './database';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GitNotesDatabase, DATABASE_NAME, WORKSPACE_SESSION_GENERATION_STORAGE_KEY } from './database';
+
+beforeEach(() => {
+  localStorage.removeItem(WORKSPACE_SESSION_GENERATION_STORAGE_KEY);
+});
+
+afterEach(() => {
+  localStorage.removeItem(WORKSPACE_SESSION_GENERATION_STORAGE_KEY);
+});
 
 describe('single active workspace database', () => {
   it('uses one shared workspace database namespace', () => {
@@ -10,8 +18,59 @@ describe('single active workspace database', () => {
     database.lockWrites();
     expect(() => database.assertSessionOpen()).toThrow('GitNotes session is closing.');
     database.unlockWrites();
-    expect(() => database.assertSessionOpen()).not.toThrow();
+    expect(() => database.assertSessionOpen()).toThrow('GitNotes session is closing.');
+    const freshSession = new GitNotesDatabase(DATABASE_NAME);
+    expect(() => freshSession.assertSessionOpen()).not.toThrow();
+    freshSession.close();
     database.close();
+  });
+});
+
+describe('logout session generation fence', () => {
+  it('rejects writes from another database handle after logout invalidates the shared generation', async () => {
+    const name = 'gitnote-test-session-generation';
+    const currentSession = new GitNotesDatabase(name);
+    const staleSession = new GitNotesDatabase(name);
+    await currentSession.open();
+    await staleSession.open();
+
+    try {
+      await staleSession.notes.put({
+        id: 'before-logout',
+        repositoryId: 'github:owner/repo#main',
+        title: 'Before logout',
+        content: 'Existing content',
+        path: 'before.md',
+        syncState: 'clean',
+        createdAt: 1,
+        updatedAt: 1,
+      });
+
+      currentSession.lockWrites();
+
+      expect(() => staleSession.assertSessionOpen()).toThrow('GitNotes session is closing.');
+      await expect(staleSession.notes.put({
+        id: 'after-logout',
+        repositoryId: 'github:owner/repo#main',
+        title: 'Late write',
+        content: 'Must be rejected',
+        path: 'late.md',
+        syncState: 'local',
+        createdAt: 2,
+        updatedAt: 2,
+      })).rejects.toThrow('GitNotes session is closing.');
+
+      currentSession.unlockWrites();
+      expect(() => currentSession.assertSessionOpen()).toThrow('GitNotes session is closing.');
+
+      const nextSession = new GitNotesDatabase(name);
+      expect(() => nextSession.assertSessionOpen()).not.toThrow();
+      nextSession.close();
+    } finally {
+      currentSession.close();
+      staleSession.close();
+      await currentSession.delete();
+    }
   });
 });
 

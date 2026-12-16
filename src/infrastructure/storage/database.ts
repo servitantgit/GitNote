@@ -42,9 +42,32 @@ export interface LocalSearchDocument {
 }
 
 export const DATABASE_NAME = 'gitnote-local';
+export const WORKSPACE_SESSION_GENERATION_STORAGE_KEY = 'gitnotes:workspace-session-generation';
+
+function readWorkspaceSessionGeneration(): number | null {
+  try {
+    if (typeof window === 'undefined') return 0;
+    const stored = window.localStorage.getItem(WORKSPACE_SESSION_GENERATION_STORAGE_KEY);
+    if (stored === null) return 0;
+    const generation = Number(stored);
+    return Number.isSafeInteger(generation) && generation >= 0 ? generation : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeWorkspaceSessionGeneration(generation: number): void {
+  try {
+    if (typeof window === 'undefined') throw new Error('Browser storage is unavailable.');
+    window.localStorage.setItem(WORKSPACE_SESSION_GENERATION_STORAGE_KEY, String(generation));
+  } catch {
+    throw new Error('GitNotes could not invalidate the previous browser session safely.');
+  }
+}
 
 export class GitNotesDatabase extends Dexie {
   private writesLocked = false;
+  private readonly sessionGeneration: number | null;
   private readonly cleanupTransactions = new WeakSet<object>();
   drafts!: EntityTable<LocalDraft, 'id'>;
   notes!: EntityTable<LocalNote, 'id'>;
@@ -60,6 +83,7 @@ export class GitNotesDatabase extends Dexie {
 
   constructor(databaseName: string) {
     super(databaseName);
+    this.sessionGeneration = readWorkspaceSessionGeneration();
     this.version(1).stores({ drafts: 'id, repositoryId, path, updatedAt' });
     this.version(2).stores({
       drafts: 'id, repositoryId, path, updatedAt',
@@ -216,15 +240,35 @@ export class GitNotesDatabase extends Dexie {
   }
 
   lockWrites(): void {
+    if (this.writesLocked) return;
     this.writesLocked = true;
+    const currentGeneration = readWorkspaceSessionGeneration();
+    if (currentGeneration === null) {
+      throw new Error('GitNotes cannot verify the browser session generation.');
+    }
+    // A different tab may already have advanced the shared generation.
+    if (this.sessionGeneration !== currentGeneration) return;
+    writeWorkspaceSessionGeneration(currentGeneration + 1);
   }
 
   unlockWrites(): void {
+    // Unlocking the local flag must not revive a session invalidated in another tab.
     this.writesLocked = false;
   }
 
+  getSessionGeneration(): number | null {
+    return this.sessionGeneration;
+  }
+
+  isSessionCurrent(generation: number | null = this.sessionGeneration): boolean {
+    const currentGeneration = readWorkspaceSessionGeneration();
+    return generation !== null && currentGeneration !== null && generation === currentGeneration;
+  }
+
   assertSessionOpen(): void {
-    if (this.writesLocked) throw new Error('GitNotes session is closing. This operation was rejected.');
+    if (this.writesLocked || !this.isSessionCurrent()) {
+      throw new Error('GitNotes session is closing. This operation was rejected.');
+    }
   }
 
   async clearWorkspaceData(): Promise<void> {
@@ -249,9 +293,8 @@ export class GitNotesDatabase extends Dexie {
   }
 
   private assertWriteAllowed(transaction: object): void {
-    if (this.writesLocked && !this.cleanupTransactions.has(transaction)) {
-      throw new Error('GitNotes session is closing. This write was rejected.');
-    }
+    if (this.cleanupTransactions.has(transaction)) return;
+    this.assertSessionOpen();
   }
 }
 

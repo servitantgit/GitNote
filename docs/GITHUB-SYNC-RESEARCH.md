@@ -239,6 +239,6 @@ The former fallback was not a mutex: its promise Map was scoped to one JavaScrip
 - Without Web Locks, a read/write IndexedDB transaction atomically acquires a lease in `mutationLocks`; the owner renews it while active and releases it only if the stored owner still matches.
 - Lease expiry recovers from a tab/process crash. If the IndexedDB lock store cannot be used, mutation fails closed rather than proceeding without coordination.
 - Commit-pipeline locks are scoped to normalized repository + branch. A separate origin-wide lock serializes each mutative HTTP request around the one-second pacing timestamp and rate-limit cooldown update.
-- Logout clears the lock table together with workspace data and its write lock prevents a closing session from acquiring or renewing a mutation lease.
+- Logout advances an origin-wide workspace-session generation before broadcasting. Dexie write hooks and every GitHub API request reject stale generations, including deferred work in tabs that have not yet processed the logout notification. The cleanup transaction is explicitly exempt so it can clear the cache while the session is fenced.
 
 Regression coverage includes concurrent fallback callers, expired-lease recovery, the native Web Locks path, and a Chromium two-tab test with `navigator.locks` deliberately disabled.
