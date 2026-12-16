@@ -17,20 +17,19 @@ export function PdfDocumentViewer({ document, printRequest, onViewerError }: Pro
   const [url, setUrl] = useState('');
 
   useEffect(() => {
-    const nextUrl = URL.createObjectURL(document.content);
+    let nextUrl: string;
+    try {
+      nextUrl = URL.createObjectURL(document.content);
+    } catch (error) {
+      setUrl('');
+      onViewerErrorRef.current?.(error instanceof Error ? error : new Error(String(error)));
+      return;
+    }
     setUrl(nextUrl);
     loadedRef.current = false;
     pendingPrintRef.current = false;
     return () => URL.revokeObjectURL(nextUrl);
   }, [document.id, document.content]);
-
-  useEffect(() => {
-    const frame = frameRef.current;
-    if (!frame) return;
-    const handleError = () => onViewerErrorRef.current?.(new Error('Не вдалося завантажити PDF-переглядач.'));
-    frame.addEventListener('error', handleError);
-    return () => frame.removeEventListener('error', handleError);
-  }, [url]);
 
   const print = () => {
     const target = frameRef.current?.contentWindow;

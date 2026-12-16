@@ -51,15 +51,14 @@ describe('asynchronous document viewer errors', () => {
     }));
   });
 
-  it('reports native PDF iframe load failures to the workspace', async () => {
+  it('reports PDF object URL creation failures to the workspace', async () => {
     const onError = vi.fn();
+    createObjectURL.mockImplementationOnce(() => { throw new Error('Blob URL unavailable'); });
     render(<PdfDocumentViewer document={createBinaryDocument('report.pdf', 'application/pdf')} printRequest={0} onViewerError={onError} />);
 
-    const frame = await screen.findByTitle('report.pdf');
-    fireEvent.error(frame);
-
-    expect(onError).toHaveBeenCalledWith(expect.objectContaining({
-      message: 'Не вдалося завантажити PDF-переглядач.',
-    }));
+    await vi.waitFor(() => {
+      expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'Blob URL unavailable' }));
+    });
+    expect(screen.queryByTitle('report.pdf')).toBeNull();
   });
 });
