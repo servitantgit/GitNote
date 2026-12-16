@@ -415,3 +415,8 @@ Coverage now includes:
 Residual boundary: if a fallback lease is lost while an HTTP mutation is already in flight, the request cannot be recalled. The lease loss is surfaced when the protected operation completes. Commit correctness remains guarded by expected-HEAD comparison, a second branch-head read before ref update and non-force ref updates; ambiguous results are not blindly retried.
 
 Verified on commit 2e367c4a70bdf53c4e8da7278514321f2d9e8876, CI run #994 (49711549000): all five jobs passed. Chromium E2E reported 107 passed; Firefox smoke, WebKit smoke, Unit tests and Production build passed.
+
+
+## Stage 7 approved link rewrite policy (2026-12-16)
+
+The user approved Option A: explicit Markdown rename/move must preserve MD-Editor link behavior by rewriting the moved file's own relative links and scanning repository Markdown files for inbound links. This is an explicit operation only; opening or refreshing a repository remains metadata-only. The implementation must disclose possible Markdown blob fetches, report progress and failures, write only changed files, and commit path plus content changes atomically. No partial sequence of per-file GitHub commits is acceptable.

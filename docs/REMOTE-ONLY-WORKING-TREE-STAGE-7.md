@@ -1,7 +1,8 @@
 # Stage 7 — Remote-only Working Tree contract
 
 **Audit finding:** A-07  
-**Status:** baseline complete; implementation not started  
+**Status:** baseline complete; implementation in progress
+**Approved link policy (2026-12-16):** Option A. On an explicit Markdown rename/move, GitNote must rewrite the moved file's own relative links and scan repository Markdown files to rewrite inbound links, matching MD-Editor. This scan is not part of repository open/refresh. The UI must disclose that unopened Markdown files may be fetched and show progress/results; failures must be reported and must not be presented as full success.  
 **Baseline HEAD:** fc6a16d06a8f2fd3be5f0e371b7a5fadac8a2cf1  
 **Scope:** complete remote-only Working Tree lifecycle without downloading unchanged repository blobs or creating fake local documents.
 
@@ -139,7 +140,7 @@ This is a product decision and a Stage 7 gate:
 
 **Option B — strict remote-first path operation:** do not fetch unopened Markdown bodies. Rewrite only already-materialized notes and warn that links in unopened notes may require manual correction. This is cheaper but is a documented behavior difference from MD-Editor.
 
-Do not silently choose either behavior during implementation.
+**Decision:** Option A is approved. Implement an explicit link-rewrite workflow for Markdown rename/move. Keep ordinary remote-only operations and repository open metadata-only. Do not silently downgrade to Option B when the scan fails.
 
 ## 9. Test sequence
 
@@ -172,3 +173,16 @@ Do not silently choose either behavior during implementation.
 - Do not redesign GitHub auth, account/session ownership or multi-tab workspace snapshot persistence here.
 - Do not change editor, search or document viewer architecture.
 - Do not introduce local-first storage semantics.
+
+
+## 12. Approved behavior details
+
+- Only an explicit Markdown rename/move invokes repository-wide link rewriting.
+- Fetch the moved Markdown blob by its original SHA, rewrite its own relative links from the old directory to the destination directory, and include the updated content in the same commit as the path move.
+- Enumerate Markdown candidates from the branch manifest/tree metadata. Fetch candidate blob bodies one at a time (or with bounded concurrency); do not fetch non-Markdown blobs.
+- Reuse the MD-Editor reference-rewriter semantics for Markdown links and wiki links, including skipping fenced code blocks and preserving link syntax.
+- Write only files whose contents actually change. Unchanged Markdown blobs are not rewritten.
+- Present an explicit pre-operation disclosure that repository Markdown files may be fetched. Show scan/update progress and a final summary including updated files and failures.
+- Do not claim complete link maintenance if any candidate could not be read or any required write could not be committed. Keep pending local operations recoverable; never partially push a sequence of per-file commits.
+- The path operation and all rewritten file contents must be committed atomically in one Git tree/commit/ref update. If scanning fails, abort before commit and retain the user's local pending operation.
+- Rename/move of non-Markdown files does not trigger a repository-wide scan unless Markdown references are known to be relevant; inbound references to any moved path still require the scan if the policy is to preserve MD-Editor behavior. (Implementation should determine this from candidate text rather than assume extension of moved file.)

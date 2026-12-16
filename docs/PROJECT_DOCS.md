@@ -494,3 +494,10 @@ The in-app GitHub repository picker uses one dialog for repository and branch se
 - Proposed branch-scoped remote path operation overlay and additive Dexie v14 migration are documented in docs/REMOTE-ONLY-WORKING-TREE-STAGE-7.md. No runtime code was changed in this baseline step.
 - Compared MD-Editor: moving Markdown files rewrites the moved file's own relative links and scans all Markdown files for inbound references. The cost/semantics of that scan must be decided before enabling remote-only Markdown move/rename.
 - Baseline HEAD: fc6a16d06a8f2fd3be5f0e371b7a5fadac8a2cf1. Documentation CI run #995 (49712332121) passed all five jobs.
+
+
+## Stage 7 decision — link rewriting
+
+- User approved Option A: on explicit rename/move, preserve MD-Editor behavior by updating the moved Markdown file's own relative links and scanning repository Markdown files for inbound links.
+- Repository open/refresh and ordinary remote-only operations remain metadata-only.
+- The operation must disclose possible Markdown downloads, report progress/failures, and commit all path/content changes atomically.
