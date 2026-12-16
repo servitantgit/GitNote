@@ -1,0 +1,162 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
+import type { WorkspaceSnapshot } from '../../core/domain/workspace';
+import type { WorkspaceFileNode } from '../../core/domain/workspace-file-system';
+import {
+  createWorkspaceTreeOperationsController,
+  type WorkspaceTreeOperationsContext,
+  type WorkspaceTreeOperationsDependencies,
+} from './workspace-tree-operations-controller';
+
+const note: DocumentRecord = {
+  id: 'note-1', repositoryId: 'repo-1', title: 'Note', content: 'text',
+  path: 'Folder/Note.md', syncState: 'local', createdAt: 1, updatedAt: 1,
+};
+const binary: BinaryDocumentRecord = {
+  id: 'binary-1', repositoryId: 'repo-1', title: 'Sheet.xlsx', path: 'Folder/Sheet.xlsx',
+  content: new Blob(['data']), mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  size: 4, syncState: 'local', createdAt: 1, updatedAt: 1,
+};
+const folder: WorkspaceFileNode = {
+  id: 'folder-1', repositoryId: 'repo-1', path: 'Folder', parentPath: '', name: 'Folder',
+  kind: 'folder', createdAt: 1, updatedAt: 1,
+};
+const noteNode: WorkspaceFileNode = {
+  id: 'node-note', repositoryId: 'repo-1', path: 'Folder/Note.md', parentPath: 'Folder',
+  name: 'Note.md', kind: 'file', documentId: note.id, createdAt: 1, updatedAt: 1,
+};
+const binaryNode: WorkspaceFileNode = {
+  id: 'node-binary', repositoryId: 'repo-1', path: 'Folder/Sheet.xlsx', parentPath: 'Folder',
+  name: 'Sheet.xlsx', kind: 'file', documentId: binary.id, createdAt: 1, updatedAt: 1,
+};
+const workspace: WorkspaceSnapshot = {
+  repositories: [{ id: 'repo-1', owner: 'owner', name: 'repo', defaultBranch: 'main' }],
+  tabs: [
+    { id: 'note:note-1', repositoryId: 'repo-1', branch: 'main', documentType: 'note', documentId: note.id, title: 'Note', openedAt: 1 },
+    { id: 'binary:binary-1', repositoryId: 'repo-1', branch: 'main', documentType: 'binary', documentId: binary.id, title: 'Sheet.xlsx', openedAt: 1 },
+  ],
+  activeRepositoryId: 'repo-1',
+  activeTabId: 'note:note-1',
+};
+
+function createHarness(overrides: Partial<WorkspaceTreeOperationsDependencies> = {}) {
+  const context: WorkspaceTreeOperationsContext = {
+    activeRepositoryId: 'repo-1',
+    fileNodes: [folder, noteNode, binaryNode],
+    notes: [note],
+    binaryDocuments: { [binary.id]: binary },
+    binaryUiState: { [binary.id]: { dirty: false, saveState: 'saved', printRequest: 0, downloadRequest: 0 } },
+    dirtyNoteIds: new Set<string>(),
+    dirtyTitleNoteIds: new Set<string>(),
+    saveState: 'saved',
+    workspace,
+    attachmentsNoteId: note.id,
+    selectedFolderPath: 'Folder',
+  };
+  const dependencies: WorkspaceTreeOperationsDependencies = {
+    getContext: vi.fn(() => context),
+    requestPrompt: vi.fn().mockResolvedValue('Renamed'),
+    requestConfirmation: vi.fn().mockResolvedValue(true),
+    flushPendingNoteSaves: vi.fn().mockResolvedValue(undefined),
+    invalidatePendingSave: vi.fn(),
+    createFolder: vi.fn().mockResolvedValue({ ...folder, path: 'Folder/Renamed', parentPath: 'Folder', name: 'Renamed' }),
+    rename: vi.fn().mockResolvedValue(undefined),
+    move: vi.fn().mockResolvedValue(undefined),
+    remove: vi.fn().mockResolvedValue(undefined),
+    readNotes: vi.fn().mockResolvedValue([{ ...note, path: 'Folder/Renamed.md', title: 'Renamed' }]),
+    commands: { closeTab: vi.fn(), updateTab: vi.fn(), getSnapshot: vi.fn(() => workspace) },
+    deleteEditorState: vi.fn(),
+    deleteScrollPosition: vi.fn(),
+    persistWorkspace: vi.fn(),
+    refreshFileNodes: vi.fn().mockResolvedValue(undefined),
+    setNotes: vi.fn(),
+    setBinaryDocuments: vi.fn(),
+    setBinaryUiState: vi.fn(),
+    setAttachmentsNoteId: vi.fn(),
+    setSelectedFolderPath: vi.fn(),
+    setStorageError: vi.fn(),
+    ...overrides,
+  };
+  return { controller: createWorkspaceTreeOperationsController(dependencies), dependencies, context };
+}
+
+describe('workspace tree operations controller', () => {
+  it('creates a folder in the selected directory and refreshes the tree', async () => {
+    const harness = createHarness();
+    await harness.controller.createFolder();
+
+    expect(harness.dependencies.requestPrompt).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Створити папку',
+      label: 'Назва папки',
+    }));
+    expect(harness.dependencies.createFolder).toHaveBeenCalledWith('repo-1', 'Folder', 'Renamed');
+    expect(harness.dependencies.refreshFileNodes).toHaveBeenCalledOnce();
+    expect(harness.dependencies.setStorageError).toHaveBeenCalledWith(null);
+  });
+
+  it('renames a Markdown note, preserving its extension and refreshing related document state', async () => {
+    const harness = createHarness();
+    await harness.controller.renameTreeNode(noteNode);
+
+    expect(harness.dependencies.flushPendingNoteSaves).toHaveBeenCalledOnce();
+    expect(harness.dependencies.rename).toHaveBeenCalledWith('repo-1', 'Folder/Note.md', 'Renamed.md');
+    expect(harness.dependencies.readNotes).toHaveBeenCalledOnce();
+    expect(harness.dependencies.setNotes).toHaveBeenCalledWith([{ ...note, path: 'Folder/Renamed.md', title: 'Renamed' }]);
+    expect(harness.dependencies.refreshFileNodes).toHaveBeenCalledOnce();
+    expect(harness.dependencies.persistWorkspace).toHaveBeenCalledOnce();
+    expect(harness.dependencies.setStorageError).toHaveBeenCalledWith(null);
+  });
+
+  it('moves a folder and updates selected-folder paths through the path-change map', async () => {
+    const harness = createHarness();
+    await harness.controller.moveTreeNode(folder, 'Archive');
+
+    expect(harness.dependencies.move).toHaveBeenCalledWith('repo-1', 'Folder', 'Archive');
+    expect(harness.dependencies.commands.updateTab).toHaveBeenCalledWith('binary:binary-1', { title: 'Sheet.xlsx' });
+    expect(harness.dependencies.setSelectedFolderPath).toHaveBeenCalledWith(expect.any(Function));
+    const update = vi.mocked(harness.dependencies.setSelectedFolderPath).mock.calls[0][0];
+    expect(typeof update).toBe('function');
+    expect((update as (value: string) => string)('Folder')).toBe('Archive/Folder');
+    expect(harness.dependencies.flushPendingNoteSaves).toHaveBeenCalledOnce();
+    expect(harness.dependencies.refreshFileNodes).toHaveBeenCalledOnce();
+  });
+
+  it('requires confirmation and cleans up all descendants when deleting a folder', async () => {
+    const harness = createHarness();
+    harness.context.dirtyNoteIds.add(note.id);
+    await harness.controller.deleteTreeNode(folder);
+
+    expect(harness.dependencies.requestConfirmation).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Видалити папку та весь її вміст?',
+      details: expect.stringContaining('Незбережені зміни буде втрачено.'),
+    }));
+    expect(harness.dependencies.invalidatePendingSave).toHaveBeenCalledOnce();
+    expect(harness.dependencies.remove).toHaveBeenCalledWith('repo-1', 'Folder');
+    expect(harness.context.dirtyNoteIds.has(note.id)).toBe(false);
+    expect(harness.dependencies.deleteEditorState).toHaveBeenCalledWith(note.id);
+    expect(harness.dependencies.deleteScrollPosition).toHaveBeenCalledWith(note.id);
+    expect(harness.dependencies.commands.closeTab).toHaveBeenCalledWith('note:note-1');
+    expect(harness.dependencies.commands.closeTab).toHaveBeenCalledWith('binary:binary-1');
+    expect(harness.dependencies.setAttachmentsNoteId).toHaveBeenCalledWith(null);
+    expect(harness.dependencies.setNotes).toHaveBeenCalledWith(expect.any(Function));
+    expect(harness.dependencies.setBinaryDocuments).toHaveBeenCalledWith(expect.any(Function));
+    expect(harness.dependencies.setBinaryUiState).toHaveBeenCalledWith(expect.any(Function));
+    expect(harness.dependencies.refreshFileNodes).toHaveBeenCalledOnce();
+  });
+
+  it('does not delete while a save is active and respects confirmation cancellation', async () => {
+    const savingContext = createHarness().context;
+    const saving = createHarness({
+      getContext: vi.fn(() => ({ ...savingContext, saveState: 'saving' as const })),
+    });
+    await saving.controller.deleteTreeNode(folder);
+    expect(saving.dependencies.requestConfirmation).not.toHaveBeenCalled();
+    expect(saving.dependencies.remove).not.toHaveBeenCalled();
+    expect(saving.dependencies.setStorageError).toHaveBeenCalledWith('Дочекайтеся завершення поточного збереження перед видаленням.');
+
+    const cancelled = createHarness({ requestConfirmation: vi.fn().mockResolvedValue(false) });
+    await cancelled.controller.deleteTreeNode(folder);
+    expect(cancelled.dependencies.remove).not.toHaveBeenCalled();
+    expect(cancelled.dependencies.invalidatePendingSave).not.toHaveBeenCalled();
+  });
+});

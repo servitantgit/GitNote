@@ -1,0 +1,373 @@
+import { expect, test } from '@playwright/test';
+
+async function seedGitNotesStorage(page: import('@playwright/test').Page) {
+  return page.evaluate(async () => {
+    const request = indexedDB.open('gitnote-local');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const storeNames = Array.from(db.objectStoreNames);
+    const transaction = db.transaction(storeNames, 'readwrite');
+    for (const name of storeNames) {
+      transaction.objectStore(name).put(name === 'settings'
+        ? {
+          id: 'default',
+          value: {
+            theme: 'dark', density: 'compact', defaultMode: 'source', editorFontSize: 17,
+            lineWrapping: false, lineNumbers: false, outlineOpenByDefault: true,
+            minimapOpenByDefault: true, restoreTabs: true, rememberSidebarState: true, sidebarOpen: false,
+          },
+        }
+        : { id: 'logout-test-' + name });
+    }
+    transaction.objectStore('settings').put({
+      id: 'obsolete-workspace-setting',
+      value: { restoreTabs: true },
+      updatedAt: 1,
+    });
+    await new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+    db.close();
+    await caches.open('gitnotes-test-cache');
+    localStorage.setItem('gitnotes:github-rate-limit-until', '123456789');
+    return storeNames;
+  });
+}
+
+async function readGitNotesPreferences(page: import('@playwright/test').Page) {
+  return page.evaluate(async () => {
+    const request = indexedDB.open('gitnote-local');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const transaction = db.transaction('settings', 'readonly');
+    const getRequest = transaction.objectStore('settings').get('default');
+    const record = await new Promise<{ value?: Record<string, unknown> } | undefined>((resolve, reject) => {
+      getRequest.onsuccess = () => resolve(getRequest.result);
+      getRequest.onerror = () => reject(getRequest.error);
+    });
+    db.close();
+    return record?.value ?? null;
+  });
+}
+
+async function openAccountMenu(page: import('@playwright/test').Page) {
+  await page.getByRole('button', { name: 'Обліковий запис' }).click();
+  return page.getByRole('menuitem', { name: 'Вийти з акаунта' });
+}
+
+async function readGitNotesStorage(page: import('@playwright/test').Page) {
+  return page.evaluate(async () => {
+    const request = indexedDB.open('gitnote-local');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const storeNames = Array.from(db.objectStoreNames);
+    const transaction = db.transaction(storeNames, 'readonly');
+    const counts: Record<string, number> = {};
+    await Promise.all(storeNames.map(async name => {
+      const countRequest = transaction.objectStore(name).count();
+      counts[name] = await new Promise<number>((resolve, reject) => {
+        countRequest.onsuccess = () => resolve(countRequest.result);
+        countRequest.onerror = () => reject(countRequest.error);
+      });
+    }));
+    db.close();
+    return counts;
+  });
+}
+
+test('logout warns about local-only data, clears account data and preserves device preferences', async ({ page }) => {
+  await page.goto('/');
+  await page.route('https://api.github.com/user', route => {
+    const authorization = route.request().headers().authorization ?? '';
+    const isDifferentAccount = authorization.includes('different-account-token');
+    const id = isDifferentAccount ? 2 : 1;
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id,
+        login: isDifferentAccount ? 'other-user' : 'test-user',
+        name: isDifferentAccount ? 'Other User' : 'Test User',
+        avatar_url: `https://avatars.githubusercontent.com/u/${id}?v=4`,
+      }),
+    });
+  });
+  await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-access-token'));
+  const githubWrites: string[] = [];
+  page.on('request', request => {
+    if (request.url().startsWith('https://api.github.com/') && request.method() !== 'GET') githubWrites.push(request.method() + ' ' + request.url());
+  });
+  await page.goto('/app');
+  const accountButton = page.getByRole('button', { name: 'Обліковий запис' });
+  await expect(accountButton).toBeVisible();
+  expect(await page.locator('.top-actions > button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))).toEqual(['Пошук у робочому просторі']);
+  const logoutButton = await openAccountMenu(page);
+  const accountMenu = page.getByRole('menu', { name: 'Меню облікового запису' });
+  await expect(accountMenu).toContainText('test-user');
+  await expect(page.getByRole('menuitem', { name: 'Довідка' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Налаштування' })).toBeVisible();
+  await expect(logoutButton).toBeVisible();
+  await expect(page.getByTestId('active-repository-label')).not.toContainText('servitantgit');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+
+  const storeNames = await seedGitNotesStorage(page);
+  await logoutButton.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('не збережені в GitHub');
+  await expect(dialog).toContainText('Вкладень, які зараз зберігаються лише в браузері: 1.');
+  await dialog.getByRole('button', { name: 'Скасувати' }).click();
+  await expect(page).toHaveURL(/\/app\/?$/);
+  const logoutButtonAfterCancel = await openAccountMenu(page);
+  await expect(logoutButtonAfterCancel).toBeVisible();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'))).toBe('test-access-token');
+
+  await logoutButtonAfterCancel.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити дані' }).click();
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('link', { name: 'Увійти через GitHub' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'))).toBeNull();
+
+  const counts = await readGitNotesStorage(page);
+  for (const name of storeNames.filter(name => name !== 'settings')) expect(counts[name]).toBe(0);
+  expect(counts.settings).toBe(1);
+  await expect(readGitNotesPreferences(page)).resolves.toMatchObject({
+    theme: 'dark',
+    editorFontSize: 17,
+    rememberSidebarState: true,
+    restoreTabs: false,
+  });
+  await expect.poll(() => page.evaluate(() => caches.keys())).not.toContain('gitnotes-test-cache');
+  expect(await page.evaluate(() => localStorage.getItem('gitnotes:github-rate-limit-until'))).toBe('123456789');
+  expect(githubWrites).toEqual([]);
+
+  // A subsequent login with the same account starts from the cleared cache.
+  await page.goto('/?oauth=1#gh_token=same-account-token');
+  await expect(page).toHaveURL('/app');
+  await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
+  await page.getByRole('button', { name: 'Закрити репозиторії GitHub' }).click();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Обліковий запис' })).toBeVisible();
+  // restoreTabs is deliberately false after logout, so the session returns with no document open.
+  await expect(page.getByText('Немає відкритого документа')).toBeVisible();
+  const sameAccountLogoutButton = await openAccountMenu(page);
+  await expect(sameAccountLogoutButton).toBeVisible();
+  const cachedNoteIds = await page.evaluate(async () => {
+    const request = indexedDB.open('gitnote-local');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const transaction = db.transaction('notes', 'readonly');
+    const records = await new Promise<Array<{ id: string }>>((resolve, reject) => {
+      const getAll = transaction.objectStore('notes').getAll();
+      getAll.onsuccess = () => resolve(getAll.result as Array<{ id: string }>);
+      getAll.onerror = () => reject(getAll.error);
+    });
+    db.close();
+    return records.map(record => record.id);
+  });
+  expect(cachedNoteIds).not.toContain('logout-test-notes');
+
+  await sameAccountLogoutButton.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити дані' }).click();
+  await expect(page).toHaveURL('/');
+
+  // A different account must not inherit the previous account's local workspace.
+  await page.goto('/?oauth=2#gh_token=different-account-token');
+  await expect(page).toHaveURL('/app');
+  await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
+  await page.getByRole('button', { name: 'Закрити репозиторії GitHub' }).click();
+  const differentAccountLogoutButton = await openAccountMenu(page);
+  await expect(differentAccountLogoutButton).toBeVisible();
+  const differentAccountNoteIds = await page.evaluate(async () => {
+    const request = indexedDB.open('gitnote-local');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const transaction = db.transaction('notes', 'readonly');
+    const records = await new Promise<Array<{ id: string }>>((resolve, reject) => {
+      const getAll = transaction.objectStore('notes').getAll();
+      getAll.onsuccess = () => resolve(getAll.result as Array<{ id: string }>);
+      getAll.onerror = () => reject(getAll.error);
+    });
+    db.close();
+    return records.map(record => record.id);
+  });
+  expect(differentAccountNoteIds).not.toContain('logout-test-notes');
+});
+
+test('logout in one tab ends the session and closes the workspace in other tabs', async ({ page, context }) => {
+  await page.goto('/');
+  await page.route('https://api.github.com/user', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 1, login: 'test-user', name: 'Test User', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' }) }));
+  await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'first-tab-token'));
+  await page.goto('/app');
+  const firstTabLogoutButton = await openAccountMenu(page);
+  await expect(firstTabLogoutButton).toBeVisible();
+
+  const second = await context.newPage();
+  await second.goto('/');
+  await second.route('https://api.github.com/user', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 1, login: 'test-user', name: 'Test User', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' }) }));
+  await second.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'second-tab-token'));
+  await second.goto('/app');
+  const secondTabLogoutButton = await openAccountMenu(second);
+  await expect(secondTabLogoutButton).toBeVisible();
+
+  await firstTabLogoutButton.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити дані' }).click();
+
+  await expect(page).toHaveURL('/');
+  await expect(second).toHaveURL('/');
+  await expect.poll(() => second.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'))).toBeNull();
+  await second.close();
+});
+test('rejects writes that resume after logout starts while allowing the cleanup transaction', async ({ page }) => {
+  await page.goto('/');
+  await page.route('https://api.github.com/user', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ id: 1, login: 'test-user', name: 'Test User', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' }),
+  }));
+  await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'late-write-test-token'));
+  await page.goto('/app');
+  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+
+  const result = await page.evaluate(async () => {
+    const { database } = await import('/src/infrastructure/storage/database.ts');
+    const { clearGitNotesBrowserData } = await import('/src/infrastructure/storage/logout-cleanup.ts');
+    const delayedWrite = new Promise(resolve => window.setTimeout(resolve, 30)).then(() => database.notes.put({
+      id: 'late-session-write',
+      repositoryId: 'github:old-account/notes#main',
+      title: 'Late write',
+      content: 'Must not survive logout',
+      createdAt: 1,
+      updatedAt: 1,
+    })).then(() => 'written').catch(() => 'blocked');
+
+    database.lockWrites();
+    await clearGitNotesBrowserData();
+    const writeResult = await delayedWrite;
+    return { writeResult, remainingNotes: await database.notes.count() };
+  });
+
+  expect(result).toEqual({ writeResult: 'blocked', remainingNotes: 0 });
+});
+
+test('rejects a deferred write from another tab even before its logout notification is delivered', async ({ page, context }) => {
+  await page.goto('/');
+  await page.route('https://api.github.com/user', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ id: 1, login: 'test-user', name: 'Test User', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' }),
+  }));
+  await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'generation-fence-first-tab'));
+  await page.goto('/app');
+  await expect(page.getByRole('button', { name: 'Обліковий запис' })).toBeVisible();
+
+  const second = await context.newPage();
+  await second.addInitScript(() => {
+    Object.defineProperty(window, 'BroadcastChannel', { configurable: true, value: undefined });
+    const nativeAddEventListener = window.addEventListener.bind(window);
+    window.addEventListener = ((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => {
+      if (type === 'storage') return;
+      nativeAddEventListener(type, listener, options);
+    }) as typeof window.addEventListener;
+  });
+  await second.route('https://api.github.com/user', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ id: 1, login: 'test-user', name: 'Test User', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' }),
+  }));
+  await second.goto('/');
+  await second.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'generation-fence-second-tab'));
+  await second.goto('/app');
+  await expect(second.getByRole('button', { name: 'Обліковий запис' })).toBeVisible();
+  await expect(second.getByLabel('Назва нотатки')).toBeVisible();
+
+  await second.evaluate(async () => {
+    const { database, WORKSPACE_SESSION_GENERATION_STORAGE_KEY } = await import('/src/infrastructure/storage/database.ts');
+    const originalGeneration = localStorage.getItem(WORKSPACE_SESSION_GENERATION_STORAGE_KEY);
+    (window as Window & { __lateSessionWrite?: Promise<string> }).__lateSessionWrite = new Promise<string>(resolve => {
+      const attemptWrite = () => {
+        if (localStorage.getItem(WORKSPACE_SESSION_GENERATION_STORAGE_KEY) !== originalGeneration) {
+          void database.notes.put({
+            id: 'cross-tab-late-session-write',
+            repositoryId: 'github:old-account/notes#main',
+            title: 'Late write from stale tab',
+            content: 'Must be rejected after the shared generation changes',
+            path: 'late-cross-tab.md',
+            syncState: 'local',
+            createdAt: 1,
+            updatedAt: 1,
+          }).then(() => resolve('written'), () => resolve('blocked'));
+          return;
+        }
+        window.setTimeout(attemptWrite, 10);
+      };
+      attemptWrite();
+    });
+  });
+
+  const logoutButton = await openAccountMenu(page);
+  await logoutButton.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити дані' }).click();
+  await expect(page).toHaveURL('/');
+
+  const result = await second.evaluate(async () => {
+    const { database, WORKSPACE_SESSION_GENERATION_STORAGE_KEY } = await import('/src/infrastructure/storage/database.ts');
+    const writeResult = await (window as Window & { __lateSessionWrite?: Promise<string> }).__lateSessionWrite;
+    const remainingNotes = await database.notes.count();
+    return {
+      writeResult,
+      remainingNotes,
+      generation: localStorage.getItem(WORKSPACE_SESSION_GENERATION_STORAGE_KEY),
+    };
+  });
+  expect(result).toMatchObject({ writeResult: 'blocked', remainingNotes: 0 });
+  await second.close();
+});
+
+test('prevents a different GitHub account from mounting the shared workspace in another tab', async ({ page, context }) => {
+  await page.goto('/');
+  await page.route('https://api.github.com/user', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ id: 1, login: 'first-user', name: 'First User', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' }),
+  }));
+  await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'first-account-token'));
+  await page.goto('/app');
+  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+
+  const second = await context.newPage();
+  await second.goto('/');
+  await second.route('https://api.github.com/user', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ id: 2, login: 'second-user', name: 'Second User', avatar_url: 'https://avatars.githubusercontent.com/u/2?v=4' }),
+  }));
+  await second.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'second-account-token'));
+  await second.goto('/app');
+  await expect(second.getByRole('alert')).toContainText('В іншій вкладці вже активний інший GitHub-акаунт');
+  await expect(second.getByLabel('Назва нотатки')).toHaveCount(0);
+
+  const firstLogoutButton = await openAccountMenu(page);
+  await firstLogoutButton.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити дані' }).click();
+  await expect(page).toHaveURL('/');
+  await expect(second).toHaveURL('/');
+  await expect.poll(() => second.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'))).toBeNull();
+
+  // A fresh OAuth session can claim the workspace after the previous logout cleared its owner.
+  await second.goto('/?oauth=1#gh_token=second-account-after-logout');
+  await expect(second).toHaveURL('/app');
+  await expect(second.getByLabel('Назва нотатки')).toBeVisible();
+  await second.close();
+});

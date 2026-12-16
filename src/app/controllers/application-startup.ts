@@ -1,0 +1,125 @@
+import type { AppPreferences } from '../../modules/settings/preferences';
+import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
+import type { WorkspaceFileNode } from '../../core/domain/workspace-file-system';
+import {
+  workspaceTabDocumentId,
+  workspaceTabDocumentType,
+  type WorkspaceRepository,
+  type WorkspaceSnapshot,
+  type WorkspaceTab,
+} from '../../core/domain/workspace';
+
+export interface ApplicationWorkspaceCommands {
+  replaceWorkspace(snapshot: WorkspaceSnapshot | null): void;
+  getSnapshot(): WorkspaceSnapshot;
+  registerRepository(repository: WorkspaceRepository): void;
+  closeTab(tabId: string): void;
+  openTab(tab: WorkspaceTab): void;
+}
+
+export interface ApplicationStartupDependencies {
+  ensureWorkspaceFolders(): Promise<void>;
+  loadNotes(): Promise<DocumentRecord[]>;
+  loadWorkspace(): Promise<WorkspaceSnapshot | undefined>;
+  loadBinaryMetadata(): Promise<Array<Pick<BinaryDocumentRecord, 'id'>>>;
+  loadPreferences(): Promise<AppPreferences>;
+  createWelcomeNote(): DocumentRecord;
+  createDocument(note: DocumentRecord): Promise<void>;
+  listWorkspaceTree(repositoryId: string): Promise<WorkspaceFileNode[]>;
+  readBinaryDocument(documentId: string): Promise<BinaryDocumentRecord>;
+  persistWorkspace(): Promise<void>;
+}
+
+export interface ApplicationStartupCallbacks {
+  isCancelled?(): boolean;
+  onPreferencesLoaded?(preferences: AppPreferences): void;
+  onWorkspaceLoaded?(result: ApplicationStartupResult): void;
+}
+
+export interface ApplicationStartupResult {
+  preferences: AppPreferences;
+  notes: DocumentRecord[];
+  fileNodes: WorkspaceFileNode[];
+  binaryDocumentRecords: Record<string, BinaryDocumentRecord>;
+}
+
+/** Runs the initial workspace hydration against the Zustand session command boundary. */
+export async function initializeApplicationWorkspace(
+  commands: ApplicationWorkspaceCommands,
+  dependencies: ApplicationStartupDependencies,
+  callbacks: ApplicationStartupCallbacks = {},
+): Promise<ApplicationStartupResult | null> {
+  const isCancelled = callbacks.isCancelled ?? (() => false);
+  await dependencies.ensureWorkspaceFolders();
+  const [documentMetas, savedWorkspace, binaryMetas, preferences] = await Promise.all([
+    dependencies.loadNotes(),
+    dependencies.loadWorkspace(),
+    dependencies.loadBinaryMetadata(),
+    dependencies.loadPreferences(),
+  ]);
+  callbacks.onPreferencesLoaded?.(preferences);
+  if (isCancelled()) return null;
+
+  let notes = documentMetas;
+  if (notes.length === 0) {
+    const welcomeNote = dependencies.createWelcomeNote();
+    await dependencies.createDocument(welcomeNote);
+    notes = [welcomeNote];
+  }
+
+  const workspaceToRestore = preferences.restoreTabs
+    ? savedWorkspace
+    : savedWorkspace ? { ...savedWorkspace, tabs: [], activeTabId: null } : undefined;
+  commands.replaceWorkspace(workspaceToRestore ?? {
+    repositories: [], tabs: [], activeRepositoryId: null, activeTabId: null,
+  });
+  if (!commands.getSnapshot().repositories.some(repository => repository.id === 'local-workspace')) {
+    commands.registerRepository({
+      id: 'local-workspace',
+      owner: 'local',
+      name: 'Локальний робочий простір',
+      defaultBranch: 'main',
+      selectedBranch: 'main',
+    });
+  }
+
+  const validNoteIds = new Set(notes.map(note => note.id));
+  const validBinaryIds = new Set(binaryMetas.map(document => document.id));
+  for (const tab of [...commands.getSnapshot().tabs]) {
+    if (tab.repositoryId !== 'local-workspace') continue;
+    const documentId = workspaceTabDocumentId(tab);
+    const valid = workspaceTabDocumentType(tab) === 'note'
+      ? validNoteIds.has(documentId)
+      : validBinaryIds.has(documentId);
+    if (!valid) commands.closeTab(tab.id);
+  }
+
+  const restoredSnapshot = commands.getSnapshot();
+  const activeExists = restoredSnapshot.tabs.some(tab => tab.id === restoredSnapshot.activeTabId);
+  if (!activeExists && !savedWorkspace && notes[0]) {
+    commands.openTab({
+      id: `note:${notes[0].id}`,
+      repositoryId: notes[0].repositoryId,
+      branch: 'main',
+      documentType: 'note',
+      documentId: notes[0].id,
+      noteId: notes[0].id,
+      title: notes[0].title || 'Без назви',
+      openedAt: Date.now(),
+    });
+  }
+
+  const current = commands.getSnapshot();
+  const openedBinary = await Promise.all(current.tabs
+    .filter(tab => workspaceTabDocumentType(tab) === 'binary')
+    .map(tab => dependencies.readBinaryDocument(workspaceTabDocumentId(tab))));
+  const result: ApplicationStartupResult = {
+    preferences,
+    notes,
+    fileNodes: await dependencies.listWorkspaceTree(current.activeRepositoryId ?? 'local-workspace'),
+    binaryDocumentRecords: Object.fromEntries(openedBinary.map(document => [document.id, document])),
+  };
+  callbacks.onWorkspaceLoaded?.(result);
+  await dependencies.persistWorkspace();
+  return result;
+}

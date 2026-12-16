@@ -1,0 +1,231 @@
+import { authenticateTestUser } from './authenticated-workspace';
+test.beforeEach(async ({ page }) => {
+  await authenticateTestUser(page);
+});
+
+test('hides .gitkeep files from the workspace tree without deleting them', async ({ page }) => {
+  await page.goto('/app');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+
+  await page.evaluate(async () => {
+    const request = indexedDB.open('gitnote-local');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction('fileNodes', 'readwrite');
+      transaction.objectStore('fileNodes').put({
+        id: 'test-gitkeep-marker',
+        repositoryId: 'local-workspace',
+        path: '.gitkeep',
+        parentPath: '',
+        name: '.gitkeep',
+        kind: 'file',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+    db.close();
+  });
+
+  await page.reload();
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+  await expect(page.getByRole('button', { name: '.gitkeep', exact: true })).toHaveCount(0);
+
+  const markerStillStored = await page.evaluate(async () => {
+    const request = indexedDB.open('gitnote-local');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const marker = await new Promise<unknown>((resolve, reject) => {
+      const transaction = db.transaction('fileNodes', 'readonly');
+      const get = transaction.objectStore('fileNodes').get('test-gitkeep-marker');
+      get.onsuccess = () => resolve(get.result);
+      get.onerror = () => reject(get.error);
+    });
+    db.close();
+    return Boolean(marker);
+  });
+  expect(markerStillStored).toBe(true);
+});
+
+import { expect, test } from '@playwright/test';
+
+test('renames, moves by drag and drop, and recursively deletes workspace tree entries', async ({ page }) => {
+  await page.goto('/app');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+
+  await page.getByLabel('Створити папку').click();
+  const createFolderDialog = page.getByRole('dialog', { name: 'Створити папку' });
+  const folderNameInput = createFolderDialog.getByLabel('Назва папки');
+  const closeDialog = createFolderDialog.getByRole('button', { name: 'Закрити діалог' });
+  const createFolder = createFolderDialog.getByRole('button', { name: 'Створити' });
+  await expect(folderNameInput).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(closeDialog).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(createFolder).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(closeDialog).toBeFocused();
+  await folderNameInput.fill('Tree A');
+  await createFolderDialog.getByRole('button', { name: 'Створити' }).click();
+  const treeA = page.getByRole('button', { name: 'Tree A', exact: true });
+  await expect(treeA).toBeVisible();
+  const treeAEntry = page.locator('.file-tree-entry').filter({ has: treeA });
+  await expect(treeAEntry.locator('.file-tree-more')).toHaveAttribute('aria-label', 'Дії: Tree A');
+  await expect(treeAEntry.locator('.file-tree-more')).toHaveCSS('opacity', '1');
+
+  await page.getByLabel('Створити папку').click();
+  const createSecondFolderDialog = page.getByRole('dialog', { name: 'Створити папку' });
+  await createSecondFolderDialog.getByLabel('Назва папки').fill('Tree B');
+  await createSecondFolderDialog.getByRole('button', { name: 'Створити' }).click();
+  const treeB = page.getByRole('button', { name: 'Tree B', exact: true });
+  await expect(treeB).toBeVisible();
+
+  await treeA.click();
+  await page.getByLabel('Файл для імпорту').setInputFiles({
+    name: 'sample.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf5sAAAAASUVORK5CYII=', 'base64'),
+  });
+  const sample = page.getByRole('button', { name: 'sample.png', exact: true });
+  await expect(sample).toBeVisible();
+  await sample.click();
+  await expect(sample).toHaveAttribute('aria-current', 'page');
+  await expect(sample).toHaveClass(/active-file/);
+  const sampleTab = page.getByRole('tab', { name: 'sample.png', exact: true });
+  await expect(sampleTab).toHaveAttribute('aria-selected', 'true');
+  await treeA.click();
+  await expect(sample).toBeHidden();
+  await page.getByRole('tab', { name: 'Моя перша нотатка', exact: true }).click();
+  await sampleTab.click();
+  await expect(sample).toBeVisible();
+  const activeFileBackground = await sample.evaluate(element => getComputedStyle(element).backgroundColor);
+  const selectedFolderBackground = await treeA.evaluate(element => getComputedStyle(element).backgroundColor);
+  expect(activeFileBackground).not.toBe(selectedFolderBackground);
+  await expect(sample).toHaveAttribute('aria-current', 'page');
+  const sampleEntry = page.locator('.file-tree-entry').filter({ has: sample });
+  await expect(sampleEntry.locator('.file-tree-more')).toHaveCSS('opacity', '1');
+
+  await sampleEntry.locator('.file-tree-more').click();
+  const sampleMenu = page.getByRole('menu', { name: 'Дії для sample.png' });
+  await expect(sampleMenu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sampleMenu).toHaveCount(0);
+
+  await sampleEntry.locator('.file-tree-more').click();
+  await page.locator('.document-tabs').click();
+  await expect(sampleMenu).toHaveCount(0);
+
+  await sampleEntry.locator('.file-tree-more').click();
+  await page.getByRole('menuitem', { name: 'Перейменувати' }).click();
+  const renameDialog = page.getByRole('dialog', { name: 'Перейменувати елемент' });
+  await renameDialog.getByLabel('Нова назва').fill('renamed.png');
+  await renameDialog.getByRole('button', { name: 'Зберегти' }).click();
+  const renamed = page.getByRole('button', { name: 'renamed.png', exact: true });
+  await expect(renamed).toBeVisible();
+
+  await page.locator('.file-tree-entry').filter({ has: page.getByRole('button', { name: 'renamed.png', exact: true }) }).locator('.file-tree-more').click();
+  await page.getByLabel('Перемістити renamed.png до папки').selectOption('Tree B');
+  await page.getByRole('button', { name: 'Перемістити', exact: true }).click();
+  await expect(treeB).toHaveAttribute('aria-expanded', 'true');
+  const moved = page.getByRole('button', { name: 'renamed.png', exact: true });
+  await expect(moved).toBeVisible();
+
+  await moved.dragTo(treeA);
+  await expect.poll(async () => page.evaluate(async () => {
+    const request = indexedDB.open('gitnote-local');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const nodes = await new Promise<Array<{ path: string }>>((resolve, reject) => {
+      const transaction = db.transaction('fileNodes', 'readonly');
+      const get = transaction.objectStore('fileNodes').getAll();
+      get.onsuccess = () => resolve(get.result);
+      get.onerror = () => reject(get.error);
+    });
+    db.close();
+    return nodes.some(node => node.path === 'Tree A/renamed.png');
+  })).toBe(true);
+
+  await treeA.locator('..').locator('.file-tree-more').click();
+  await page.getByRole('menuitem', { name: 'Видалити' }).click();
+  const deleteDialog = page.getByRole('dialog', { name: 'Видалити папку та весь її вміст?' });
+  await expect(deleteDialog).toBeVisible();
+  await expect(deleteDialog.getByRole('button', { name: 'Скасувати' })).toBeFocused();
+  await deleteDialog.getByRole('button', { name: 'Скасувати' }).click();
+  await expect(treeA).toBeVisible();
+
+  await treeA.locator('..').locator('.file-tree-more').click();
+  await page.getByRole('menuitem', { name: 'Видалити' }).click();
+  const confirmDeleteDialog = page.getByRole('dialog', { name: 'Видалити папку та весь її вміст?' });
+  await confirmDeleteDialog.getByRole('button', { name: 'Видалити' }).click();
+  await expect(treeA).toHaveCount(0);
+
+  const remaining = await page.evaluate(async () => {
+    const request = indexedDB.open('gitnote-local');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const transaction = db.transaction(['fileNodes', 'binaryDocuments'], 'readonly');
+    const nodesRequest = transaction.objectStore('fileNodes').getAll();
+    const binariesRequest = transaction.objectStore('binaryDocuments').getAll();
+    const result = await new Promise<{ paths: string[]; binaryCount: number }>((resolve, reject) => {
+      transaction.oncomplete = () => resolve({
+        paths: nodesRequest.result.map((node: { path: string }) => node.path),
+        binaryCount: binariesRequest.result.length,
+      });
+      transaction.onerror = () => reject(transaction.error);
+    });
+    db.close();
+    return result;
+  });
+  expect(remaining.paths.some(path => path === 'Tree A' || path.startsWith('Tree A/'))).toBe(false);
+  expect(remaining.binaryCount).toBe(0);
+});
+
+
+test('mobile file selection closes the navigation drawer for notes and binary documents', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/app');
+  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+
+  const sidebar = page.locator('.sidebar');
+  const welcomeNote = sidebar.locator('.workspace-file-tree .file-tree-row.file-row').first();
+  await expect(welcomeNote).toBeVisible();
+  await welcomeNote.click();
+  await expect(sidebar).toHaveCount(0);
+  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Перемкнути навігацію', exact: true }).click();
+  await expect(sidebar).toBeVisible();
+  await page.getByLabel('Файл для імпорту').setInputFiles({
+    name: 'mobile-sample.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf5sAAAAASUVORK5CYII=', 'base64'),
+  });
+  const imageFile = sidebar.getByRole('button', { name: 'mobile-sample.png', exact: true });
+  await expect(imageFile).toBeVisible();
+  await imageFile.click();
+  await expect(sidebar).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'mobile-sample.png', exact: true })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('desktop file selection keeps the navigation sidebar open', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/app');
+  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+
+  const sidebar = page.locator('.sidebar');
+  const welcomeNote = sidebar.locator('.workspace-file-tree .file-tree-row.file-row').first();
+  await expect(welcomeNote).toBeVisible();
+  await welcomeNote.click();
+  await expect(sidebar).toBeVisible();
+  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+});
