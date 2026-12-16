@@ -375,9 +375,6 @@ test('prevents a different GitHub account from mounting the shared workspace in 
 
 
 test('clears a GitHub draft created through the UI before a different account opens its workspace', async ({ page }) => {
-  await page.addInitScript(() => {
-    sessionStorage.setItem('gitnotes.github.access-token', 'account-a-token');
-  });
   const writes: string[] = [];
   await page.route('https://api.github.com/**', async route => {
     if (route.request().method() === 'OPTIONS') {
@@ -434,6 +431,8 @@ test('clears a GitHub draft created through the UI before a different account op
     }
   });
 
+  await page.goto('/');
+  await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'account-a-token'));
   await page.goto('/app');
   await expect(page.getByRole('button', { name: 'Обліковий запис' })).toBeVisible();
   await page.getByRole('button', { name: 'Активний репозиторій' }).click();
