@@ -79,6 +79,8 @@ export interface DocViewerProps {
   theme?: Theme
   onLoad?: (client: DocumentClient) => void
   onError?: (error: Error) => void
+  /** Reports document load/parse failures separately from save/download operation errors. */
+  onLoadError?: (error: Error) => void
   /** Start in edit mode. Default false (view). */
   editable?: boolean
   /** Show the Edit/View toggle. Default true. */
@@ -205,7 +207,7 @@ export function DocViewer(props: DocViewerProps) {
 function Viewer(props: DocViewerProps) {
   const t = useStrings()
   const fmtBytes = (n: number) => formatBytes(t, n)
-  const { src, name, className, style, toolbarExtra, zoom, thumbnails, headers, credentials, worker, styleTarget, theme, onLoad, onError } = props
+  const { src, name, className, style, toolbarExtra, zoom, thumbnails, headers, credentials, worker, styleTarget, theme, onLoad, onError, onLoadError } = props
   const headless = !!props.headless
   const toolbar = props.toolbar ?? !headless
   // without a controller from the host the viewer keeps its own: the view publishes to one either way
@@ -396,8 +398,8 @@ function Viewer(props: DocViewerProps) {
     if (client) onLoadRef.current?.(client)
   }, [client])
   useEffect(() => {
-    if (error) onError?.(error)
-  }, [error, onError])
+    if (error) onLoadError?.(error)
+  }, [error, onLoadError])
 
   // a converted file (CSV → xlsx…) starts unsaved
   const openedDirty = useRef(false)

@@ -197,7 +197,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
               {viewer === 'image' ? (
                 <RetryableDocumentViewer
                   loader={loadImageDocumentViewer}
-                  viewerProps={{ document, onError: error }}
+                  viewerProps={{ document, onViewerError: undefined }}
                   title={document.title}
                   onClose={() => actions.onCloseTab(tab.id)}
                   fallback={<div className="office-viewer-loading">Завантаження переглядача зображень…</div>}
@@ -205,7 +205,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
               ) : viewer === 'pdf' ? (
                 <RetryableDocumentViewer
                   loader={loadPdfDocumentViewer}
-                  viewerProps={{ document, printRequest: ui.printRequest, onError: error }}
+                  viewerProps={{ document, printRequest: ui.printRequest, onViewerError: undefined }}
                   title={document.title}
                   onClose={() => actions.onCloseTab(tab.id)}
                   fallback={<div className="office-viewer-loading">Завантаження переглядача PDF…</div>}
@@ -215,7 +215,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                   loader={loadHtmlDocumentViewer}
                   viewerProps={{
                     document, editable: capabilities.edit, theme: appearance.documentTheme,
-                    onSave: save, onDirtyChange: dirty, onError: error,
+                    onSave: save, onDirtyChange: dirty, onError: error, onViewerError: undefined,
                     printRequest: ui.printRequest, downloadRequest: ui.downloadRequest,
                     saveRequest: binarySaveRequests[documentId] ?? 0,
                     onSaveRequestHandled: () => actions.onBinarySaveRequestHandled(documentId),

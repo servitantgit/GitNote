@@ -10,13 +10,14 @@ interface Props {
   onSave: (content: Blob) => Promise<void>;
   onDirtyChange: (dirty: boolean) => void;
   onError: (error: Error) => void;
+  onViewerError?: (error: Error) => void;
   printRequest: number;
   downloadRequest: number;
   saveRequest: number;
   onSaveRequestHandled: () => void;
 }
 
-export function HtmlDocumentViewer({ document, editable = true, theme, onSave, onDirtyChange, onError, printRequest, downloadRequest, saveRequest, onSaveRequestHandled }: Props) {
+export function HtmlDocumentViewer({ document, editable = true, theme, onSave, onDirtyChange, onError, onViewerError, printRequest, downloadRequest, saveRequest, onSaveRequestHandled }: Props) {
   const controller = useMemo(() => createViewerController(), []);
   const viewerState = useViewerState(controller);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -85,6 +86,7 @@ export function HtmlDocumentViewer({ document, editable = true, theme, onSave, o
         }}
         onDirtyChange={onDirtyChange}
         onError={onError}
+        onLoadError={onViewerError}
         style={{ width: '100%', height: '100%' }}
       />
     </div>

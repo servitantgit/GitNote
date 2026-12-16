@@ -3,14 +3,14 @@ import type { BinaryDocumentRecord } from '../../core/domain/document-source';
 
 interface Props {
   document: BinaryDocumentRecord;
-  onError?: (error: Error) => void;
+  onViewerError?: (error: Error) => void;
 }
 
 /** Read-only viewer for image files stored as ordinary workspace documents. */
-export function ImageDocumentViewer({ document, onError }: Props) {
+export function ImageDocumentViewer({ document, onViewerError }: Props) {
   const [src, setSrc] = useState<string | null>(null);
-  const onErrorRef = useRef(onError);
-  onErrorRef.current = onError;
+  const onViewerErrorRef = useRef(onViewerError);
+  onViewerErrorRef.current = onViewerError;
 
   useEffect(() => {
     let url: string;
@@ -19,7 +19,7 @@ export function ImageDocumentViewer({ document, onError }: Props) {
       setSrc(url);
     } catch (error) {
       setSrc(null);
-      onErrorRef.current?.(error instanceof Error ? error : new Error(String(error)));
+      onViewerErrorRef.current?.(error instanceof Error ? error : new Error(String(error)));
       return;
     }
     return () => URL.revokeObjectURL(url);
