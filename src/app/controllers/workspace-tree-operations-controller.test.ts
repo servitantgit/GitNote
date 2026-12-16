@@ -63,6 +63,9 @@ function createHarness(overrides: Partial<WorkspaceTreeOperationsDependencies> =
     rename: vi.fn().mockResolvedValue(undefined),
     move: vi.fn().mockResolvedValue(undefined),
     remove: vi.fn().mockResolvedValue(undefined),
+    prepareRemoteMarkdownLinkRewrite: vi.fn().mockResolvedValue(null),
+    setLinkRewriteProgress: vi.fn(),
+    setStorageNotice: vi.fn(),
     readNotes: vi.fn().mockResolvedValue([{ ...note, path: 'Folder/Renamed.md', title: 'Renamed' }]),
     commands: { closeTab: vi.fn(), updateTab: vi.fn(), getSnapshot: vi.fn(() => workspace) },
     deleteEditorState: vi.fn(),
@@ -105,6 +108,52 @@ describe('workspace tree operations controller', () => {
     expect(harness.dependencies.refreshFileNodes).toHaveBeenCalledOnce();
     expect(harness.dependencies.persistWorkspace).toHaveBeenCalledOnce();
     expect(harness.dependencies.setStorageError).toHaveBeenCalledWith(null);
+  });
+
+  it('confirms, scans and applies remote Markdown link rewrites before completing a rename', async () => {
+    const rewrite = { sourcePath: 'Remote/guide.md', currentPath: 'Remote/guide.md', sha: 'remote-sha', mode: '100644' as const, size: 12, content: '[Target](../Archive/target.md)' };
+    const plan = {
+      candidateCount: 3,
+      scan: vi.fn(async (_changes: ReadonlyMap<string, string>, onProgress: (progress: { completed: number; total: number; path: string }) => void) => {
+        onProgress({ completed: 2, total: 3, path: 'Remote/guide.md' });
+        return [rewrite];
+      }),
+      apply: vi.fn().mockResolvedValue(undefined),
+    };
+    const harness = createHarness({ prepareRemoteMarkdownLinkRewrite: vi.fn().mockResolvedValue(plan) });
+    await harness.controller.renameTreeNode(noteNode);
+    expect(harness.dependencies.requestConfirmation).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Оновити посилання в Markdown-файлах?',
+      details: expect.stringContaining('3 ще не відкритих Markdown-файлів'),
+      confirmLabel: 'Перемістити й оновити посилання',
+    }));
+    expect(plan.scan).toHaveBeenCalledWith(new Map([[noteNode.path, 'Folder/Renamed.md']]), expect.any(Function));
+    expect(plan.apply).toHaveBeenCalledWith([rewrite]);
+    expect(harness.dependencies.rename.mock.invocationCallOrder[0]).toBeLessThan(plan.apply.mock.invocationCallOrder[0]);
+    expect(harness.dependencies.setLinkRewriteProgress).toHaveBeenNthCalledWith(1, { completed: 0, total: 3, path: '' });
+    expect(harness.dependencies.setLinkRewriteProgress).toHaveBeenLastCalledWith(null);
+    expect(harness.dependencies.setStorageNotice).toHaveBeenCalledWith('Перевірено 3 віддалених Markdown-файлів; посилання оновлено у 1 файлах.');
+  });
+
+  it('does not relocate a file when the user declines repository-wide link rewriting', async () => {
+    const plan = { candidateCount: 2, scan: vi.fn(), apply: vi.fn() };
+    const harness = createHarness({
+      prepareRemoteMarkdownLinkRewrite: vi.fn().mockResolvedValue(plan),
+      requestConfirmation: vi.fn().mockResolvedValue(false),
+    });
+    await harness.controller.renameTreeNode(noteNode);
+    expect(plan.scan).not.toHaveBeenCalled();
+    expect(harness.dependencies.rename).not.toHaveBeenCalled();
+    expect(harness.dependencies.refreshFileNodes).not.toHaveBeenCalled();
+  });
+
+  it('aborts relocation when scanning a remote Markdown file fails', async () => {
+    const plan = { candidateCount: 2, scan: vi.fn().mockRejectedValue(new Error('GitHub blob unavailable')), apply: vi.fn() };
+    const harness = createHarness({ prepareRemoteMarkdownLinkRewrite: vi.fn().mockResolvedValue(plan) });
+    await harness.controller.renameTreeNode(noteNode);
+    expect(harness.dependencies.rename).not.toHaveBeenCalled();
+    expect(harness.dependencies.setLinkRewriteProgress).toHaveBeenLastCalledWith(null);
+    expect(harness.dependencies.setStorageError).toHaveBeenCalledWith('GitHub blob unavailable');
   });
 
   it('moves a folder and updates selected-folder paths through the path-change map', async () => {

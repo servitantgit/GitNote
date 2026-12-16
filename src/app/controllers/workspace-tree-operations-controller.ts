@@ -2,6 +2,7 @@ import type { SetStateAction } from 'react';
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import { workspaceTabDocumentId } from '../../core/domain/workspace';
 import type { WorkspaceSnapshot } from '../../core/domain/workspace';
+import type { RemoteMarkdownLinkRewrite, RemoteMarkdownLinkRewriteProgress } from '../services/scan-remote-markdown-link-rewrites';
 import {
   parentWorkspacePath,
   validateWorkspaceName,
@@ -36,6 +37,12 @@ export interface WorkspaceTreeCommands {
   getSnapshot(): WorkspaceSnapshot;
 }
 
+export interface PreparedRemoteMarkdownLinkRewrite {
+  candidateCount: number;
+  scan(pathChanges: ReadonlyMap<string, string>, onProgress: (progress: RemoteMarkdownLinkRewriteProgress) => void): Promise<RemoteMarkdownLinkRewrite[]>;
+  apply(rewrites: RemoteMarkdownLinkRewrite[]): Promise<void>;
+}
+
 export interface WorkspaceTreeOperationsDependencies {
   getContext(): WorkspaceTreeOperationsContext;
   requestPrompt(options: { title: string; label: string; initialValue: string; confirmLabel: string }): Promise<string | null>;
@@ -52,6 +59,9 @@ export interface WorkspaceTreeOperationsDependencies {
   rename(repositoryId: string, path: string, name: string): Promise<void>;
   move(repositoryId: string, path: string, targetParentPath: string): Promise<void>;
   remove(repositoryId: string, path: string): Promise<void>;
+  prepareRemoteMarkdownLinkRewrite(repositoryId: string): Promise<PreparedRemoteMarkdownLinkRewrite | null>;
+  setLinkRewriteProgress(progress: RemoteMarkdownLinkRewriteProgress | null): void;
+  setStorageNotice(value: string | null): void;
   readNotes(): Promise<DocumentRecord[]>;
   commands: WorkspaceTreeCommands;
   deleteEditorState(documentId: string): void;
@@ -99,6 +109,46 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
     dependencies.persistWorkspace();
   };
 
+  const prepareLinkRewrites = async (
+    repositoryId: string,
+    pathChanges: Map<string, string>,
+  ): Promise<{ plan: PreparedRemoteMarkdownLinkRewrite; rewrites: RemoteMarkdownLinkRewrite[] } | null> => {
+    if (pathChanges.size === 0) return { plan: { candidateCount: 0, scan: async () => [], apply: async () => undefined }, rewrites: [] };
+    const plan = await dependencies.prepareRemoteMarkdownLinkRewrite(repositoryId);
+    if (!plan || plan.candidateCount === 0) {
+      return plan ? { plan, rewrites: [] } : {
+        plan: { candidateCount: 0, scan: async () => [], apply: async () => undefined },
+        rewrites: [],
+      };
+    }
+    const confirmed = await dependencies.requestConfirmation({
+      title: 'Оновити посилання в Markdown-файлах?',
+      message: 'Після переміщення GitNote перевірить посилання в інших Markdown-файлах репозиторію.',
+      details: `Буде перевірено ${plan.candidateCount} ще не відкритих Markdown-файлів. Їхній текст буде завантажено з GitHub; локально збережуться лише файли, у яких посилання справді зміняться.`,
+      confirmLabel: 'Перемістити й оновити посилання',
+      danger: false,
+    });
+    if (!confirmed) return null;
+    dependencies.setLinkRewriteProgress({ completed: 0, total: plan.candidateCount, path: '' });
+    try {
+      const rewrites = await plan.scan(pathChanges, progress => dependencies.setLinkRewriteProgress(progress));
+      return { plan, rewrites };
+    } finally {
+      dependencies.setLinkRewriteProgress(null);
+    }
+  };
+
+  const finishRelocation = async (
+    pathChanges: Map<string, string>,
+    prepared: { plan: PreparedRemoteMarkdownLinkRewrite; rewrites: RemoteMarkdownLinkRewrite[] },
+  ): Promise<void> => {
+    if (prepared.rewrites.length) await prepared.plan.apply(prepared.rewrites);
+    await refreshAfterRelocation(pathChanges);
+    if (prepared.plan.candidateCount > 0) {
+      dependencies.setStorageNotice(`Перевірено ${prepared.plan.candidateCount} віддалених Markdown-файлів; посилання оновлено у ${prepared.rewrites.length} файлах.`);
+    } else dependencies.setStorageNotice(null);
+  };
+
   const createFolder = async (): Promise<void> => {
     const context = dependencies.getContext();
     const name = await dependencies.requestPrompt({
@@ -139,8 +189,16 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       if (nextPath === node.path) return;
       await dependencies.flushPendingNoteSaves();
       const pathChanges = buildPathChanges(context.fileNodes, node.path, nextPath);
+      dependencies.setStorageNotice(null);
+      const prepared = await prepareLinkRewrites(context.activeRepositoryId, pathChanges);
+      if (!prepared) return;
       await dependencies.rename(context.activeRepositoryId, node.path, name);
-      await refreshAfterRelocation(pathChanges);
+      try {
+        await finishRelocation(pathChanges, prepared);
+      } catch (error) {
+        await refreshAfterRelocation(pathChanges).catch(() => undefined);
+        throw new Error(`Елемент переміщено, але оновлення посилань не завершено: ${error instanceof Error ? error.message : 'невідома помилка'}`);
+      }
       dependencies.setStorageError(null);
     } catch (error) {
       dependencies.setStorageError(error instanceof Error ? error.message : 'Не вдалося перейменувати елемент.');
@@ -154,8 +212,16 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       const context = dependencies.getContext();
       await dependencies.flushPendingNoteSaves();
       const pathChanges = buildPathChanges(context.fileNodes, node.path, target);
+      dependencies.setStorageNotice(null);
+      const prepared = await prepareLinkRewrites(context.activeRepositoryId, pathChanges);
+      if (!prepared) return;
       await dependencies.move(context.activeRepositoryId, node.path, targetParentPath);
-      await refreshAfterRelocation(pathChanges);
+      try {
+        await finishRelocation(pathChanges, prepared);
+      } catch (error) {
+        await refreshAfterRelocation(pathChanges).catch(() => undefined);
+        throw new Error(`Елемент переміщено, але оновлення посилань не завершено: ${error instanceof Error ? error.message : 'невідома помилка'}`);
+      }
       dependencies.setStorageError(null);
     } catch (error) {
       dependencies.setStorageError(error instanceof Error ? error.message : 'Не вдалося перемістити елемент.');

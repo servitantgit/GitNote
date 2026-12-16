@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react';
 import type { AppPreferences } from '../modules/settings/preferences';
 import type { DocumentRecord } from '../core/domain/document-source';
-import type { WorkspaceActionDialogRequest, WorkspaceActionDialogResult } from '../modules/workspace/WorkspaceActionDialog';
+import type { WorkspaceActionDialogRequest, WorkspaceActionDialogResult, WorkspaceActionDialogProgressRequest } from '../modules/workspace/WorkspaceActionDialog';
 import type { GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
 import type { WorkspaceSearchResult } from '../modules/search/search-service';
 import { GitHubConnectionDialog } from '../modules/github/GitHubConnectionDialog';
@@ -23,6 +23,7 @@ export interface AppOverlaysProps {
     request: WorkspaceActionDialogRequest | null;
     onResolve: (result: WorkspaceActionDialogResult) => void;
   };
+  linkRewriteProgress: WorkspaceActionDialogProgressRequest | null;
   help: {
     open: boolean;
     onClose: () => void;
@@ -46,11 +47,12 @@ export interface AppOverlaysProps {
   };
 }
 
-export function AppOverlays({ repository, workspaceAction, help, settings, attachments, search }: AppOverlaysProps) {
+export function AppOverlays({ repository, workspaceAction, linkRewriteProgress, help, settings, attachments, search }: AppOverlaysProps) {
   return (
     <>
       {repository.open && <GitHubConnectionDialog onConnect={repository.onConnect} onSelectLocal={repository.onSelectLocal} onClose={repository.onClose} />}
       {workspaceAction.request && <WorkspaceActionDialog key={workspaceAction.request.id} request={workspaceAction.request} onResolve={workspaceAction.onResolve} />}
+      {linkRewriteProgress && <WorkspaceActionDialog key={linkRewriteProgress.id} request={linkRewriteProgress} onResolve={() => undefined} />}
       {help.open && <HelpDialog onClose={help.onClose} />}
       {settings.open && <SettingsDialog preferences={settings.preferences} onChange={settings.onChange} onClose={settings.onClose} />}
       {attachments.open && attachments.note && <NoteAttachmentsDialog key={attachments.note.id} noteId={attachments.note.id} noteTitle={attachments.note.title} onClose={attachments.onClose} />}

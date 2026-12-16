@@ -13,14 +13,14 @@ import type { EditorMode } from '../modules/editor/types';
 import type { SearchMatchRange } from '../modules/search/search-query';
 import { database, settingsStore, workspaceStore } from '../infrastructure/storage/database';
 import { DEFAULT_PREFERENCES, type AppPreferences } from '../modules/settings/preferences';
-import type { WorkspaceActionDialogRequest, WorkspaceActionDialogResult } from '../modules/workspace/WorkspaceActionDialog';
+import type { WorkspaceActionDialogRequest, WorkspaceActionDialogResult, WorkspaceActionDialogProgressRequest } from '../modules/workspace/WorkspaceActionDialog';
 import type { GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
 import type { BinaryDocumentRecord, DocumentRecord } from '../core/domain/document-source';
 import type { WorkspaceSnapshot } from '../core/domain/workspace';
 import type { ApplicationStartupResult } from './controllers/application-startup';
 import { createRemoteRepositoryManifest } from '../core/domain/remote-manifest';
 import { binaryDocumentSource, documentSource } from '../infrastructure/storage/local-document-source';
-import { workspaceFileSystem } from '../infrastructure/storage/local-workspace-file-system';
+import { cacheRemoteMarkdownLinkRewrites, cacheRemoteWorkspaceFile, workspaceFileSystem } from '../infrastructure/storage/local-workspace-file-system';
 import { resolveRemoteWorkspaceConflict } from '../infrastructure/storage/remote-workspace-conflicts';
 import { resolveLocalWorkspaceImage } from '../infrastructure/storage/local-workspace-image-resolver';
 import { downloadRemoteWorkspaceImage } from '../infrastructure/github/remote-workspace-image-resolver';
@@ -34,7 +34,7 @@ import { downloadDocument } from '../modules/documents/document-download';
 import { printMarkdownDocument } from '../modules/documents/markdown-print';
 import { workspaceTabDocumentId, workspaceTabDocumentType } from '../core/domain/workspace';
 
-import { GitHubApiError, GitHubClient, type GitHubUser } from '../infrastructure/github/github-client';
+import { base64ToBytes, GitHubApiError, GitHubClient, type GitHubUser } from '../infrastructure/github/github-client';
 import { commitWorkspaceDocument } from '../infrastructure/github/commit-working-tree';
 import { executeWorkingTreeCommit } from './services/execute-working-tree-commit';
 import { createGitHubRepositoryManifest, downloadGitHubRepositoryFile, readGitHubRepositoryManifest } from '../infrastructure/github/github-repository-loader';
@@ -49,6 +49,7 @@ import { useWorkingTree } from './hooks/useWorkingTree';
 import { useWorkspaceSession } from './hooks/useWorkspaceSession';
 import { useDocumentSave } from './hooks/useDocumentSave';
 import { useApplicationController } from './hooks/useApplicationController';
+import { scanRemoteMarkdownLinkRewrites, isRemoteMarkdownPath, type RemoteMarkdownLinkRewriteProgress } from './services/scan-remote-markdown-link-rewrites';
 import './app.css';
 
 const LOCAL_REPOSITORY_ID = 'local-workspace';
@@ -100,6 +101,8 @@ export function App() {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const [workspaceDialog, setWorkspaceDialog] = useState<WorkspaceActionDialogRequest | null>(null);
+  const [linkRewriteProgress, setLinkRewriteProgressState] = useState<WorkspaceActionDialogProgressRequest | null>(null);
+  const linkRewriteProgressSequenceRef = useRef(0);
   const [attachmentsNoteId, setAttachmentsNoteId] = useState<string | null>(null);
   const [notes, setNotes] = useState<DocumentRecord[]>([]);
   const [fileNodes, setFileNodes] = useState<WorkspaceFileNode[]>([]);
@@ -154,6 +157,7 @@ export function App() {
     flushSave,
   } = documentSave;
   const [storageError, setStorageError] = useState<string | null>(null);
+  const [storageNotice, setStorageNotice] = useState<string | null>(null);
   const logoutInProgressRef = useRef(false);
   const activeNoteIdRef = useRef<string | null>(null);
   const editorStatesRef = useRef(new Map<string, EditorState>());
@@ -347,6 +351,22 @@ export function App() {
     workspaceDialogResolverRef.current = result => resolve(result === 'local' || result === 'remote' ? result : null);
     setWorkspaceDialog({ ...options, id: ++workspaceDialogSequenceRef.current, type: 'version-choice' });
   }), []);
+
+  const setLinkRewriteProgress = useCallback((progress: RemoteMarkdownLinkRewriteProgress | null) => {
+    if (!progress) {
+      setLinkRewriteProgressState(null);
+      return;
+    }
+    setLinkRewriteProgressState(current => ({
+      id: current?.id ?? ++linkRewriteProgressSequenceRef.current,
+      type: 'progress',
+      title: 'Перевірка посилань',
+      message: 'Перевіряю віддалені Markdown-файли. Переміщення ще не застосовано.',
+      completed: progress.completed,
+      total: progress.total,
+      currentPath: progress.path,
+    }));
+  }, []);
 
   const resolveWorkspaceDialog = useCallback((result: WorkspaceActionDialogResult) => {
     const resolve = workspaceDialogResolverRef.current;
@@ -685,6 +705,29 @@ export function App() {
     rename: (repositoryId: string, path: string, name: string) => workspaceFileSystem.rename(repositoryId, path, name),
     move: (repositoryId: string, path: string, targetParentPath: string) => workspaceFileSystem.move(repositoryId, path, targetParentPath),
     remove: (repositoryId: string, path: string) => workspaceFileSystem.remove(repositoryId, path),
+    prepareRemoteMarkdownLinkRewrite: async (repositoryId: string) => {
+      if (repositoryId === LOCAL_REPOSITORY_ID) return null;
+      if (!activeRepository || activeRepository.id !== repositoryId) throw new Error('Активний GitHub-репозиторій змінився. Повторіть переміщення.');
+      const branch = activeRepository.selectedBranch ?? activeRepository.defaultBranch;
+      const manifest = await remoteManifestStore.get(repositoryId, branch);
+      if (!manifest) throw new Error('Manifest гілки відсутній. Оновіть дерево GitHub перед переміщенням.');
+      const baselines = await database.remoteFiles.where('repositoryId').equals(repositoryId).toArray();
+      const materializedPaths = new Set(baselines.map(file => file.path));
+      const candidateCount = manifest.files.filter(file => file.kind === 'note' && isRemoteMarkdownPath(file.path) && !materializedPaths.has(file.path)).length;
+      const token = readGitHubAccessToken();
+      if (!token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
+      const client = new GitHubClient(token, activeRepository.owner, activeRepository.name);
+      return {
+        candidateCount,
+        scan: (pathChanges: ReadonlyMap<string, string>, onProgress: (progress: RemoteMarkdownLinkRewriteProgress) => void) =>
+          scanRemoteMarkdownLinkRewrites(manifest.files, materializedPaths, pathChanges, {
+            readTextBlob: async sha => new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes((await client.getBlobBase64(sha)).contentBase64)),
+          }, onProgress),
+        apply: rewrites => cacheRemoteMarkdownLinkRewrites(repositoryId, rewrites, manifest.files),
+      };
+    },
+    setLinkRewriteProgress,
+    setStorageNotice,
     readNotes: async () => {
       const metadata = await documentSource.list();
       return Promise.all(metadata.map(async meta => ({ ...meta, ...await documentSource.read(meta.id) })));
@@ -701,10 +744,11 @@ export function App() {
     setSelectedFolderPath,
     setStorageError,
   }), [
-    activeRepositoryId, fileNodes, notes, binaryDocumentRecords, binaryUiState,
+    activeRepositoryId, activeRepository, fileNodes, notes, binaryDocumentRecords, binaryUiState,
     dirtyNoteIds, dirtyTitleNoteIds, saveState, workspace, attachmentsNoteId, selectedFolderPath,
     requestWorkspacePrompt, requestWorkspaceConfirmation, flushPendingNoteSaves,
     documentSave.invalidatePendingSave, workspaceSession.commands, persistWorkspace, refreshFileNodes,
+    setLinkRewriteProgress, setStorageNotice,
   ]);
 
   const binaryDocumentOperationsDependencies = useMemo(() => ({
@@ -1179,7 +1223,7 @@ export function App() {
       />
     ),
     notice: (
-      storageError ? <div className="storage-error" role="alert"><pre>{storageError}</pre><button type="button" className="storage-error-copy" aria-label="Копіювати діагностику" onClick={() => { if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(storageError); }}><Copy size={14} />Копіювати</button></div> : null
+      storageError ? <div className="storage-error" role="alert"><pre>{storageError}</pre><button type="button" className="storage-error-copy" aria-label="Копіювати діагностику" onClick={() => { if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(storageError); }}><Copy size={14} />Копіювати</button></div> : storageNotice ? <div className="storage-notice" role="status">{storageNotice}</div> : null
     ),
     sidebar: (
       <AppSidebar
@@ -1393,6 +1437,7 @@ export function App() {
           onClose: () => setGithubConnectionOpen(false),
         }}
         workspaceAction={{ request: workspaceDialog, onResolve: resolveWorkspaceDialog }}
+        linkRewriteProgress={linkRewriteProgress}
         help={{ open: helpOpen, onClose: () => setHelpOpen(false) }}
         settings={{ open: settingsOpen, preferences, onChange: updatePreferences, onClose: () => setSettingsOpen(false) }}
         attachments={{
