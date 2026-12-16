@@ -183,6 +183,8 @@ test('logout warns about local-only data, clears account data and preserves devi
   // A different account must not inherit the previous account's local workspace.
   await page.goto('/?oauth=2#gh_token=different-account-token');
   await expect(page).toHaveURL('/app');
+  await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
+  await page.getByRole('button', { name: 'Закрити репозиторії GitHub' }).click();
   const differentAccountLogoutButton = await openAccountMenu(page);
   await expect(differentAccountLogoutButton).toBeVisible();
   const differentAccountNoteIds = await page.evaluate(async () => {
