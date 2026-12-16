@@ -1,6 +1,6 @@
 # App.tsx — завершення декомпозиції application workflows
 
-**Статус:** погоджений окремий план; виконання триває.
+**Статус:** завершено; зміни перевірені повним required CI.
 **Гілка виконання:** `refactor/finish-app-workflow-extraction`
 **Базовий main SHA:** `9cc7ba79ff0313a770da690e8d649687fbad1e7a`
 **Базова перевірка:** GitHub Actions run #1031 для цього SHA завершився зі статусом success.
@@ -68,3 +68,17 @@
 ## Журнал виконання
 
 - План створено на гілці `refactor/finish-app-workflow-extraction` від `main` SHA `9cc7ba79ff0313a770da690e8d649687fbad1e7a`; базовий push CI run #1031 — success.
+
+
+## Фактичний результат
+
+- Binary open orchestration перенесено до `document-open-workflow-controller.ts`. Наявний `binary-document-operations-controller.ts` і далі володіє створенням, імпортом, збереженням та видаленням binary-документів; React/UI binary viewer state залишається в App composition boundary.
+- `openFileNode` та `openWorkspaceLink` перенесено до `document-open-workflow-controller.ts`. Збережено remote lazy materialization, source-tab branch, manifest/tree lookup, logout guards і повний internal-link diagnostic payload.
+- `deleteActiveNote` перенесено до `note-document-operations-controller.ts` без зміни попередньої семантики підтвердження, видалення, replacement note, tab/workspace persistence та помилок.
+- `App.tsx` скорочено на 207 рядків чистого diff (70 additions / 277 deletions у файлі); залишилися hooks, React/runtime state, адаптери й composition props.
+- Додано controller unit tests: binary open, cached/remote file open, internal-link success/miss/logout guard, note delete confirm/cancel/storage error і шлях без workspace path.
+- На точному PR head SHA `7388ac30ee1c01707020e815a153cc826a0840db` успішний GitHub Actions run #1034: 443 unit tests, 110 Chromium E2E, Firefox smoke 1/1, WebKit smoke 1/1, production build та Cloudflare Pages deployment check.
+- PR: [#10](https://github.com/servitantgit/GitNote/pull/10). Перевірка run: [Actions #1034](https://github.com/servitantgit/GitNote/actions/runs/49828827897).
+- UI redesign, mobile UX та інші незавершені продуктові задачі не змінювалися й залишаються в `docs/ROADMAP.md`.
+
+**Критерії плану виконані на PR head SHA.** Злиття PR і перевірка merge commit виконуються окремо.
