@@ -258,3 +258,14 @@ Regression coverage includes concurrent fallback callers, expired-lease recovery
 - Preserved expected-HEAD revalidation and non-force branch update. Documented that an already-sent HTTP request cannot be cancelled if a fallback lease is lost.
 - Commit 2e367c4a70bdf53c4e8da7278514321f2d9e8876; CI run #994 (49711549000) passed all five jobs. Chromium reported 107 passed.
 - Stage 6 is closed. Next in the independent audit is Stage 7, remote-only Working Tree contract; other Git sync research steps (commit snapshot/response validation, uncertain-result recovery, stale-response isolation and request-count audit) remain separate pending work.
+
+
+### 2026-12-16 — Remote refresh and repeated-save baseline regressions
+
+- Regression window: CI #1018 failed on `8dbdb4379bc67dcf7bc78cda04693e5f43b58388`. The corrective work is on PR #8; final CI verification is pending.
+- First cause: the single-document remote refresh path updated the workspace repository's `lastKnownHead` and current document baseline from a fresh branch tree snapshot, but did not persist the complete metadata-only branch manifest. The single-document commit guard then rejected Save because the manifest HEAD lagged behind `lastKnownHead`. The missing commit-history entry was a downstream symptom.
+- Fix: persist/project the fetched branch manifest before advancing `lastKnownHead`, including when the opened document itself is unchanged but other remote paths changed. Controller coverage exercises the unchanged-open-file/changed-other-path case, and Chromium checks the manifest HEAD before Save.
+- Second cause: after a remote rename, conflict resolution retained the previous baseline record ID while updating its path. `commitWorkspaceDocument` then wrote a new canonical baseline ID but removed old records only when their path differed. Because the path already matched the new path, the old SHA record survived beside the new one. The next Save selected the stale duplicate and failed the manifest/baseline consistency check.
+- Fix: remove all previous baseline records for the document whose ID differs from the new canonical baseline ID, matching the existing Working Tree commit and conflict-resolution behavior. Chromium now checks that only one baseline remains and that its SHA equals the manifest SHA after the first Save, then performs a second Save.
+- Account-isolation coverage: a UI-level Chromium scenario edits a GitHub-backed note as account A, logs out, authenticates account B, and verifies A's note is absent from B's tree and IndexedDB after reload.
+- CI #1026 (`49756050509`) on `2f3ac20eaa5eb83d2d5b70a6a6de66bb43feb4ee` passed all five jobs: 433 unit tests, 109 Chromium E2E tests, Firefox smoke, WebKit smoke and production build.

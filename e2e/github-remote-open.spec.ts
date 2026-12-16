@@ -132,6 +132,23 @@ test('refreshes an open GitHub note from the branch and offers local or remote c
   await expect(discardDialog).toBeVisible();
   await discardDialog.getByRole('button', { name: 'Відкинути', exact: true }).click();
   await expect(page.locator('.cm-content')).toContainText('Remote version three');
+  const refreshedManifestHead = await page.evaluate(async () => {
+    const request = indexedDB.open('gitnote-local');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const head = await new Promise<string | null>((resolve, reject) => {
+      const transaction = db.transaction('remoteManifests', 'readonly');
+      const get = transaction.objectStore('remoteManifests').getAll();
+      transaction.oncomplete = () => resolve(get.result.find((item: { repositoryId: string; branch: string }) =>
+        item.repositoryId === 'github:owner/notes#main' && item.branch === 'main')?.headSha ?? null);
+      transaction.onerror = () => reject(transaction.error);
+    });
+    db.close();
+    return head;
+  });
+  expect(refreshedManifestHead).toBe('remote-head-3');
   await expect(save).toBeDisabled();
   await expect(discard).toBeDisabled();
   expect(writes).toHaveLength(0);
@@ -146,6 +163,35 @@ test('refreshes an open GitHub note from the branch and offers local or remote c
   await expect(history.locator('.commit-history-list li')).toHaveCount(1);
   await expect(history).toContainText('Update Work Notes/README.md');
   await expect(save).toBeDisabled();
+  const firstSaveManifestState = await page.evaluate(async () => {
+    const request = indexedDB.open('gitnote-local');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const state = await new Promise<{ baselineSha: string | null; manifestSha: string | null; manifestHead: string | null; baselineCount: number }>((resolve, reject) => {
+      const transaction = db.transaction(['remoteFiles', 'remoteManifests'], 'readonly');
+      const baselines = transaction.objectStore('remoteFiles').getAll();
+      const manifests = transaction.objectStore('remoteManifests').getAll();
+      transaction.oncomplete = () => {
+        const repositoryId = 'github:owner/notes#main';
+        const matchingBaselines = baselines.result.filter((item: { repositoryId: string; path: string }) =>
+          item.repositoryId === repositoryId && item.path === 'Work Notes/README.md');
+        const baseline = matchingBaselines[0];
+        const manifest = manifests.result.find((item: { repositoryId: string; branch: string }) =>
+          item.repositoryId === repositoryId && item.branch === 'main');
+        const file = manifest?.files.find((item: { path: string }) => item.path === 'Work Notes/README.md');
+        resolve({ baselineSha: baseline?.sha ?? null, manifestSha: file?.sha ?? null, manifestHead: manifest?.headSha ?? null, baselineCount: matchingBaselines.length });
+      };
+      transaction.onerror = () => reject(transaction.error);
+    });
+    db.close();
+    return state;
+  });
+  expect(firstSaveManifestState.baselineSha).toBe('saved-local-blob-1');
+  expect(firstSaveManifestState.manifestSha).toBe(firstSaveManifestState.baselineSha);
+  expect(firstSaveManifestState.manifestHead).toBe('saved-commit-1');
+  expect(firstSaveManifestState.baselineCount).toBe(1);
 
   // A second Save must use the newly committed branch HEAD, not a cached ref.
   await page.locator('.cm-content').fill('# Second local save');
@@ -153,6 +199,7 @@ test('refreshes an open GitHub note from the branch and offers local or remote c
   await expect(save).toBeEnabled();
   await save.click();
   await expect(history.locator('.commit-history-list li')).toHaveCount(2);
+  expect(savedCommits).toHaveLength(2);
   await expect(save).toBeDisabled();
 
   expect(savedCommits).toHaveLength(2);

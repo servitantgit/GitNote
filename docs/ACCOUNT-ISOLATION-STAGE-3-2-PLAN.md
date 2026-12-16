@@ -29,7 +29,7 @@ The account database factory/session API and adapter factories added during that
 - Logout checks unsaved documents, binary edits, attachments and active operations. After explicit confirmation it invalidates pending work, advances the shared session generation, broadcasts logout, clears workspace data and app-owned caches, removes credentials, releases the account claim, closes the database and redirects.
 - Every Dexie table has session-generation write guards. GitHub API requests reject stale sessions. Tests cover a deferred write from another tab even when logout notifications are suppressed.
 - Logout retains only classified device preferences: `theme`, `density`, `defaultMode`, `editorFontSize`, `lineWrapping`, `lineNumbers`, `outlineOpenByDefault`, `minimapOpenByDefault`, `rememberSidebarState`, and `sidebarOpen`. Workspace-scoped `restoreTabs` resets to `false`.
-- E2E coverage verifies account A → logout/cleanup → same-account re-login and refresh → different-account login without A data; a different account in a concurrent tab is blocked until logout.
+- E2E coverage verifies account A → logout/cleanup → same-account re-login and refresh → different-account login without A data; a different account in a concurrent tab is blocked until logout. An additional browser scenario edits an unsaved GitHub-backed note through the UI, verifies its tree entry, logs out, then verifies a different account cannot see the note in the tree or IndexedDB, including after reload.
 - The complete execution record and CI evidence are in [ACCOUNT-ISOLATION-STAGE-3-2-B-MIGRATION-MAP.md](./ACCOUNT-ISOLATION-STAGE-3-2-B-MIGRATION-MAP.md).
 
 ## 4. Scope and implementation order
@@ -54,7 +54,9 @@ All criteria are satisfied:
 - [x] Operations from the old session cannot write after logout, including delayed cross-tab work.
 - [x] Device preferences persist only when explicitly classified as device-level.
 - [x] Login A → logout → login B shows no data from A; concurrent different-account tabs are blocked.
+- [x] A note edited through the authenticated GitHub workspace UI is visible in A's tree, then absent from B's tree and IndexedDB after logout, login and reload.
 - [x] All five CI jobs are green on the implementation-validation commit. The final documentation-only commit also passed all five jobs.
 
 Implementation validation: commit `23ee62daec9cf2942df3ee7e2b7d34197aa08434`, CI #977.  
 Final documentation validation: commit `1c4f2b00099f540e6f92d940dec09b90641f3578`, CI #979.
+Supplemental UI-level account-isolation regression: code commit `2f3ac20eaa5eb83d2d5b70a6a6de66bb43feb4ee`, CI #1026 (`49756050509`), all five jobs successful; 433 unit tests and 109 Chromium E2E tests passed.

@@ -2,6 +2,7 @@ import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/doc
 import type { WorkspaceRepository, WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { RemoteConflictResolution, RemoteRepositoryChange } from '../../core/domain/remote-repository';
 import type { RemoteFileBaseline } from '../../core/domain/working-tree';
+import type { RemoteRepositoryManifest } from '../../core/domain/remote-manifest';
 import type { RemoteWorkspaceImportFile } from '../../infrastructure/storage/local-workspace-file-system';
 import { GitHubClient } from '../../infrastructure/github/github-client';
 
@@ -30,6 +31,8 @@ export interface RemoteDocumentRefreshDependencies {
   readBinaryDocumentIfPresent(documentId: string): Promise<BinaryDocumentRecord | null>;
   getBaseline(documentId: string): Promise<RemoteFileBaseline | undefined>;
   downloadRemoteFile(client: GitHubClient, snapshot: Awaited<ReturnType<GitHubClient['getRepositorySnapshot']>>, path: string): Promise<RemoteWorkspaceImportFile | null>;
+  createManifest(repositoryId: string, branch: string, snapshot: Awaited<ReturnType<GitHubClient['getRepositorySnapshot']>>): RemoteRepositoryManifest;
+  persistManifest(manifest: RemoteRepositoryManifest): Promise<void>;
   resolveConflict(repositoryId: string, change: RemoteRepositoryChange, remoteFile: RemoteWorkspaceImportFile | null, resolution: RemoteConflictResolution): Promise<{ updatedDocumentIds: string[]; removedDocumentIds: string[]; createdDocumentIds: string[] }>;
   requestVersionChoice(options: { title: string; message: string; details: string; localLabel: string; remoteLabel: string }): Promise<VersionChoice | null>;
   flushPendingNoteSaves(): Promise<void>;
@@ -56,7 +59,7 @@ export function createRemoteDocumentRefreshController(dependencies: RemoteDocume
       getWorkspace, getNotes, getBinaryDocuments, getBinaryUiState,
       dirtyNoteIds, dirtyTitleNoteIds, deleteEditorState, deleteScrollPosition, commands,
       getAccessToken, createClient, readNote, readBinaryDocumentIfPresent, getBaseline,
-      downloadRemoteFile, resolveConflict, requestVersionChoice, flushPendingNoteSaves,
+      downloadRemoteFile, createManifest, persistManifest, resolveConflict, requestVersionChoice, flushPendingNoteSaves,
       persistWorkspace, refreshFileNodes, isLatest, setNotes, setBinaryDocuments,
       setBinaryUiState, setStorageError,
     } = dependencies;
@@ -81,6 +84,7 @@ export function createRemoteDocumentRefreshController(dependencies: RemoteDocume
 
       const snapshot = await client.getRepositorySnapshot(branch);
       if (!isLatest(sequence)) return;
+      const persistSnapshotManifest = async () => persistManifest(createManifest(repositoryId, branch, snapshot));
       const baseline = await getBaseline(documentId);
       let remotePath = baseline?.path ?? record.path;
       let remoteFile = snapshot.files.find(file => file.path === remotePath);
@@ -118,8 +122,18 @@ export function createRemoteDocumentRefreshController(dependencies: RemoteDocume
           persistWorkspace();
         }
       };
-      if (!remoteChanged && !localDirtyAtOpen && !localDirty && preferredChoice !== 'remote') { updateKnownHead(); return; }
-      if (!remoteFile && !baseline && !baseSha) { updateKnownHead(); return; }
+      if (!remoteChanged && !localDirtyAtOpen && !localDirty && preferredChoice !== 'remote') {
+        await persistSnapshotManifest();
+        await refreshFileNodes(repositoryId);
+        updateKnownHead();
+        return;
+      }
+      if (!remoteFile && !baseline && !baseSha) {
+        await persistSnapshotManifest();
+        await refreshFileNodes(repositoryId);
+        updateKnownHead();
+        return;
+      }
 
       const change: RemoteRepositoryChange = {
         id: `${remoteFile ? (baseline || baseSha ? 'modified' : 'added') : 'deleted'}:${remotePath}`,
@@ -152,12 +166,15 @@ export function createRemoteDocumentRefreshController(dependencies: RemoteDocume
 
       if (documentType === 'binary' && choice === 'local' && getBinaryUiState()[documentId]?.dirty) {
         await resolveConflict(repositoryId, change, downloaded, 'keep-local');
+        await persistSnapshotManifest();
+        await refreshFileNodes(repositoryId);
         updateKnownHead();
         setStorageError(null);
         return;
       }
 
       const resolutionResult = await resolveConflict(repositoryId, change, downloaded, choice === 'remote' ? 'take-remote' : 'keep-local');
+      await persistSnapshotManifest();
       updateKnownHead();
       const changedIds = choice === 'remote'
         ? [...new Set([...resolutionResult.updatedDocumentIds, ...resolutionResult.createdDocumentIds])]

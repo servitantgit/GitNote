@@ -138,7 +138,7 @@ export async function commitWorkspaceDocument(
       if (!canReconcile) return;
 
       const removeIds = currentBaseline
-        .filter(file => deletedPaths.has(file.path) || (file.documentId === documentId && file.path !== snapshot.path))
+        .filter(file => deletedPaths.has(file.path) || (file.documentId === documentId && file.id !== updatedBaseline.id))
         .map(file => file.id);
       if (removeIds.length) await database.remoteFiles.bulkDelete(removeIds);
       await database.remoteFiles.put(updatedBaseline);
