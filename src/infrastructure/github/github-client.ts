@@ -1,3 +1,5 @@
+import { withCrossTabLock } from './github-mutation-lock';
+
 export interface GitHubUser {
   login: string;
   name: string | null;

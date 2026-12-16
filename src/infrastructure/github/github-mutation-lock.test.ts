@@ -38,6 +38,7 @@ import { withCrossTabLock } from './github-mutation-lock';
 describe('withCrossTabLock IndexedDB fallback', () => {
   beforeEach(() => {
     mocks.records.clear();
+    mocks.database.assertSessionOpen.mockReset();
     vi.stubGlobal('navigator', {});
   });
 
