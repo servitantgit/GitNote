@@ -77,11 +77,16 @@ export async function commitWorkspaceDocument(
   message: string,
 ): Promise<{ commit: GitHubCommitResult; document: PlannedCommitDocument & { baseSha: string } } | null> {
   if (!expectedHead) throw new Error('The imported Git branch head is unknown. Refresh the repository before saving.');
-  const [baseline, notes, binaries] = await Promise.all([
+  const [baseline, notes, binaries, manifests] = await Promise.all([
     database.remoteFiles.where('repositoryId').equals(repositoryId).toArray(),
     database.notes.where('repositoryId').equals(repositoryId).toArray(),
     database.binaryDocuments.where('repositoryId').equals(repositoryId).toArray(),
+    database.remoteManifests.where('repositoryId').equals(repositoryId).toArray(),
   ]);
+  const manifest = manifests.find(item => item.branch === branch);
+  if (manifest && manifest.headSha !== expectedHead) {
+    throw new Error('The remote branch manifest is stale. Refresh the repository before saving this document.');
+  }
   const documents: CommitDocument[] = [
     ...notes.map(note => ({ ...note, kind: 'note' as const })),
     ...binaries.map(document => ({ ...document, kind: 'binary' as const })),
@@ -89,6 +94,14 @@ export async function commitWorkspaceDocument(
   const target = documents.find(document => document.id === documentId);
   if (!target || !target.path) throw new Error('The document is no longer present in the local workspace.');
   if (target.syncState === 'conflict') throw new Error(`Resolve the conflict for "${target.path}" before saving.`);
+  const originalBaseline = baseline.find(file => file.documentId === documentId);
+  if (manifest && originalBaseline) {
+    const manifestSource = manifest.files.find(file => file.path === originalBaseline.path);
+    if (!manifestSource || manifestSource.sha !== originalBaseline.sha || manifestSource.mode !== originalBaseline.mode
+      || manifestSource.kind !== originalBaseline.kind) {
+      throw new Error(`The remote branch manifest no longer matches the saved document baseline for "${originalBaseline.path}". Refresh before saving.`);
+    }
+  }
   const plan = await buildDocumentCommitPlan(documentId, baseline, documents);
   if (!plan.changes.length || !plan.documents.length) return null;
 
@@ -102,31 +115,57 @@ export async function commitWorkspaceDocument(
     sha: baseSha, mode: snapshot.mode, documentId: snapshot.id, kind: snapshot.kind,
   };
   const deletedPaths = new Set(plan.changes.filter(change => change.action === 'delete').map(change => change.path));
-  await database.transaction('rw', database.remoteFiles, database.notes, database.binaryDocuments, async () => {
-    const currentBaseline = await database.remoteFiles.where('repositoryId').equals(repositoryId).toArray();
-    const removeIds = currentBaseline
-      .filter(file => deletedPaths.has(file.path) || (file.documentId === documentId && file.path !== snapshot.path))
-      .map(file => file.id);
-    if (removeIds.length) await database.remoteFiles.bulkDelete(removeIds);
-    await database.remoteFiles.put(updatedBaseline);
-    if (snapshot.kind === 'note') {
-      const record = await database.notes.get(documentId);
-      if (record) {
-        record.baseSha = baseSha;
-        record.baseMode = snapshot.mode;
-        record.syncState = record.updatedAt === snapshot.updatedAt && record.path === snapshot.path ? 'clean' : 'dirty';
-        await database.notes.put(record);
+  const nextManifest = manifest ? (() => {
+    const nextFiles = new Map(manifest.files.map(file => [file.path, file] as const));
+    for (const path of deletedPaths) nextFiles.delete(path);
+    if (originalBaseline) nextFiles.delete(originalBaseline.path);
+    nextFiles.set(snapshot.path, {
+      path: snapshot.path, sha: baseSha, size: snapshot.size, mode: snapshot.mode, kind: snapshot.kind,
+    });
+    return createRemoteRepositoryManifest(repositoryId, branch, commit.sha, [...nextFiles.values()], Date.now());
+  })() : undefined;
+
+  await database.transaction(
+    'rw', database.remoteFiles, database.notes, database.binaryDocuments, database.remoteManifests,
+    async () => {
+      const currentBaseline = await database.remoteFiles.where('repositoryId').equals(repositoryId).toArray();
+      const currentManifest = manifest
+        ? await database.remoteManifests.get(remoteManifestId(repositoryId, branch))
+        : undefined;
+      const manifestStillCurrent = !manifest || currentManifest?.headSha === expectedHead;
+      const manifestAlreadyUpdated = Boolean(manifest && currentManifest?.headSha === commit.sha);
+      const canReconcile = manifestStillCurrent || manifestAlreadyUpdated;
+      if (!canReconcile) return;
+
+      const removeIds = currentBaseline
+        .filter(file => deletedPaths.has(file.path) || (file.documentId === documentId && file.path !== snapshot.path))
+        .map(file => file.id);
+      if (removeIds.length) await database.remoteFiles.bulkDelete(removeIds);
+      await database.remoteFiles.put(updatedBaseline);
+      if (snapshot.kind === 'note') {
+        const record = await database.notes.get(documentId);
+        if (record) {
+          record.baseSha = baseSha;
+          record.baseMode = snapshot.mode;
+          record.syncState = record.updatedAt === snapshot.updatedAt && record.path === snapshot.path ? 'clean' : 'dirty';
+          await database.notes.put(record);
+        }
+      } else {
+        const record = await database.binaryDocuments.get(documentId);
+        if (record) {
+          record.baseSha = baseSha;
+          record.baseMode = snapshot.mode;
+          record.syncState = record.updatedAt === snapshot.updatedAt && record.path === snapshot.path ? 'clean' : 'dirty';
+          await database.binaryDocuments.put(record);
+        }
       }
-    } else {
-      const record = await database.binaryDocuments.get(documentId);
-      if (record) {
-        record.baseSha = baseSha;
-        record.baseMode = snapshot.mode;
-        record.syncState = record.updatedAt === snapshot.updatedAt && record.path === snapshot.path ? 'clean' : 'dirty';
-        await database.binaryDocuments.put(record);
+      if (manifest && nextManifest && manifestStillCurrent) {
+        await database.remoteManifests.put({
+          ...nextManifest, id: remoteManifestId(repositoryId, branch),
+        });
       }
-    }
-  });
+    },
+  );
   return { commit, document: { ...snapshot, baseSha } };
 }
 

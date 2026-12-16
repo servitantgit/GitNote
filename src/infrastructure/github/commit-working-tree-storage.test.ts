@@ -32,7 +32,7 @@ const { records, databaseMock } = vi.hoisted(() => {
 vi.mock('../storage/database', () => ({ database: databaseMock }));
 
 import type { GitHubClient } from './github-client';
-import { commitWorkingTree } from './commit-working-tree';
+import { commitWorkingTree, commitWorkspaceDocument } from './commit-working-tree';
 
 const repositoryId = 'github:owner/repo#main';
 const manifestId = 'remote-manifest:' + repositoryId + '#main';
@@ -99,6 +99,69 @@ describe('commitWorkingTree remote-only operations', () => {
     ], 'head-one');
     expect(records.remoteManifests.get(manifestId)).toMatchObject({ headSha: 'head-two', files: [] });
     expect(records.remotePathOperations.size).toBe(0);
+  });
+
+  it('reconciles the branch manifest when a moved materialized document is saved individually', async () => {
+    records.remotePathOperations.clear();
+    const movedNote = {
+      id: 'moved-note', repositoryId, title: 'README', path: 'Archive/README.md',
+      content: '# Rewritten links', syncState: 'dirty', baseSha: originalFile.sha,
+      baseMode: originalFile.mode, createdAt: 1, updatedAt: 5,
+    };
+    records.notes.set(movedNote.id, movedNote);
+    records.remoteFiles.set(repositoryId + ':' + originalFile.path, {
+      id: repositoryId + ':' + originalFile.path, repositoryId, path: originalFile.path,
+      sha: originalFile.sha, mode: originalFile.mode, documentId: movedNote.id, kind: 'note',
+    });
+    const client = {
+      commitChanges: vi.fn(async () => ({
+        sha: 'head-two', url: 'https://github.com/owner/repo/commit/head-two',
+        files: [
+          { path: 'Archive/README.md', sha: 'rewritten-blob' },
+          { path: 'docs/readme.md', sha: null },
+        ],
+      })),
+    } as unknown as GitHubClient;
+
+    const result = await commitWorkspaceDocument(client, repositoryId, 'main', 'head-one', movedNote.id, 'Save rewritten links');
+
+    expect(client.commitChanges).toHaveBeenCalledWith('main', 'Save rewritten links', [
+      { path: 'Archive/README.md', action: 'write', contentBase64: 'IyBSZXdyaXR0ZW4gbGlua3M=', mode: originalFile.mode },
+      { path: 'docs/readme.md', action: 'delete' },
+    ], 'head-one');
+    expect(result?.document).toMatchObject({ path: 'Archive/README.md', baseSha: 'rewritten-blob' });
+    expect(records.remoteManifests.get(manifestId)).toMatchObject({
+      headSha: 'head-two',
+      files: [{
+        path: 'Archive/README.md', sha: 'rewritten-blob',
+        size: Buffer.byteLength('# Rewritten links'), mode: originalFile.mode, kind: 'note',
+      }],
+    });
+    expect(records.remoteFiles.get(repositoryId + ':Archive/README.md')).toMatchObject({
+      path: 'Archive/README.md', sha: 'rewritten-blob', documentId: movedNote.id,
+    });
+    expect(records.remoteFiles.has(repositoryId + ':' + originalFile.path)).toBe(false);
+    expect(records.notes.get(movedNote.id)).toMatchObject({ baseSha: 'rewritten-blob', syncState: 'clean' });
+  });
+
+  it('rejects an individual Save when its branch manifest is stale', async () => {
+    records.remotePathOperations.clear();
+    const note = {
+      id: 'note-stale', repositoryId, title: 'README', path: originalFile.path,
+      content: '# Updated', syncState: 'dirty', baseSha: originalFile.sha,
+      baseMode: originalFile.mode, createdAt: 1, updatedAt: 5,
+    };
+    records.notes.set(note.id, note);
+    records.remoteFiles.set(repositoryId + ':' + originalFile.path, {
+      id: repositoryId + ':' + originalFile.path, repositoryId, path: originalFile.path,
+      sha: originalFile.sha, mode: originalFile.mode, documentId: note.id, kind: 'note',
+    });
+    records.remoteManifests.set(manifestId, { ...manifest, headSha: 'head-stale' });
+    const client = { commitChanges: vi.fn() } as unknown as GitHubClient;
+
+    await expect(commitWorkspaceDocument(client, repositoryId, 'main', 'head-one', note.id, 'Save'))
+      .rejects.toThrow('manifest is stale');
+    expect(client.commitChanges).not.toHaveBeenCalled();
   });
 
   it('refuses to commit when the branch manifest is stale', async () => {
