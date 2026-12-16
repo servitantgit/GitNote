@@ -1,6 +1,5 @@
 # Changelog
 
-- Add an explicit atomic Commit action to Git Working Tree, preserving binary blobs and reusing unchanged moved-file blobs.
 
 All notable changes to GitNotes are documented here.
 
@@ -39,6 +38,20 @@ All notable changes to GitNotes are documented here.
 - Add an HTML-specific bidirectional scroll adapter between the source pane and rendered document pane, isolated from Markdown navigation synchronization.
 - Add Chromium regression coverage for scrolling HTML source and rendered panes in both directions.
 
+- Add local import, listing, opening and deletion for DOCX, XLSX, PPTX, Markdown, HTML, SVG and PDF, with browser-local editing and Blob saves through the locally vendored office-engine source.
+- Add Chromium coverage for importing a document, verifying its Blob-backed VFS record and reopening it after reload.
+- Add DOCX and XLSX Chromium roundtrip tests for real editor changes, explicit save callbacks and reopening the edited files after reload.
+- Add PPTX Chromium roundtrip coverage for editing slide text, saving the presentation and reopening the edited file after reload.
+- Blob-preserving IndexedDB storage for binary workspace documents, separate from text notes, with transactional VFS registration and lifecycle updates.
+- Chromium regression coverage for binary Blob persistence, update, VFS rename and recursive deletion.
+- Optional Markdown Outline panel with Lezer-based ATX/Setext heading navigation, active-section tracking and synchronized scrolling in Source, Live and Preview.
+- Unit and Chromium regression coverage for Outline parsing, navigation and live updates.
+- Default line wrapping for long Markdown source lines in Source and Live modes, with Chromium regression coverage for horizontal overflow.
+- Desktop minimap for Markdown documents, with Lezer-based structure marks, cursor and viewport indicators, and click/drag navigation synchronized across Source, Live and Preview.
+- Chromium regression coverage for minimap navigation in all three editor modes.
+- Live mode with editable Source and rendered Preview panes side by side, using the existing bidirectional scroll coordinator.
+- Chromium regression coverage for Live layout, live rendering and bidirectional scroll synchronization.
+
 ### Fixed
 - Fix immediate Markdown dirty-marker updates: derive the file-tree M marker from the current note dirty state and subscribe the memoized status map to note changes, rather than relying only on the asynchronous Working Tree diff.
 - Fix mobile image zoom regression test viewport setup: synchronize Playwright's 390×844 viewport with Chromium two-touch emulation so tab clicks use the correct coordinates; retain all pinch/pan/reset assertions.
@@ -48,6 +61,10 @@ All notable changes to GitNotes are documented here.
 - Fix rendered Markdown internal navigation: same-origin GitNotes URLs and relative/root-relative file links open matching files in the current note's repository workspace, including URL-encoded nested paths. If the in-memory file tree is stale, refresh the repository-scoped VFS before reporting a missing file; do not let valid internal links fall through to the public sign-in route. Add a Chromium click-through regression scenario.
 - Fix Office toolbar button contrast in dark and Black themes by mapping foreground and active-control tokens to workspace colors; cover Word, Excel and PowerPoint in Chromium.
 - Fix compact-density mobile layout so the navigation drawer starts directly below the 58px top bar.
+
+- Wait for the current asynchronously highlighted Markdown Preview to render before registering its scroll surface, preserving cross-mode scroll restoration.
+- Preview scroll mapping now uses rendered paragraph boundaries as well as heading and image anchors, preventing drift in long heading-free Markdown documents.
+- CodeMirror scroll restoration now applies each synchronized position in one measured write, avoiding an intermediate scroll event that could cancel small Preview wheel movements.
 
 ### Changed
 - Document the workspace file-storage direction: reuse VFS/binary documents and the existing Git Working Tree for shared assets, while preserving compatibility and planning migration from browser-only note attachments. No product behavior changed.
@@ -91,29 +108,9 @@ All notable changes to GitNotes are documented here.
 - Constrain the HTML viewer to its host area so its source and rendered panes scroll internally instead of expanding the document layout.
 - Record verified clean baseline: `main` SHA `61c9a0fdd11d79d7aae090617db2f5a0d24286c7`, CI run [#1029](https://github.com/servitantgit/GitNote/actions/runs/49757631868); unit, Chromium E2E, production build, Firefox smoke and WebKit smoke all succeeded. One unrelated Chromium search-index test passed on retry.
 
-### Added
-- Add local import, listing, opening and deletion for DOCX, XLSX, PPTX, Markdown, HTML, SVG and PDF, with browser-local editing and Blob saves through the locally vendored office-engine source.
-- Add Chromium coverage for importing a document, verifying its Blob-backed VFS record and reopening it after reload.
-- Add DOCX and XLSX Chromium roundtrip tests for real editor changes, explicit save callbacks and reopening the edited files after reload.
-- Add PPTX Chromium roundtrip coverage for editing slide text, saving the presentation and reopening the edited file after reload.
-- Blob-preserving IndexedDB storage for binary workspace documents, separate from text notes, with transactional VFS registration and lifecycle updates.
-- Chromium regression coverage for binary Blob persistence, update, VFS rename and recursive deletion.
-- Optional Markdown Outline panel with Lezer-based ATX/Setext heading navigation, active-section tracking and synchronized scrolling in Source, Live and Preview.
-- Unit and Chromium regression coverage for Outline parsing, navigation and live updates.
-- Default line wrapping for long Markdown source lines in Source and Live modes, with Chromium regression coverage for horizontal overflow.
-- Desktop minimap for Markdown documents, with Lezer-based structure marks, cursor and viewport indicators, and click/drag navigation synchronized across Source, Live and Preview.
-- Chromium regression coverage for minimap navigation in all three editor modes.
-- Live mode with editable Source and rendered Preview panes side by side, using the existing bidirectional scroll coordinator.
-- Chromium regression coverage for Live layout, live rendering and bidirectional scroll synchronization.
-
-### Fixed
-- Wait for the current asynchronously highlighted Markdown Preview to render before registering its scroll surface, preserving cross-mode scroll restoration.
-- Preview scroll mapping now uses rendered paragraph boundaries as well as heading and image anchors, preventing drift in long heading-free Markdown documents.
-- CodeMirror scroll restoration now applies each synchronized position in one measured write, avoiding an intermediate scroll event that could cancel small Preview wheel movements.
-
-### Changed
 - Kept the existing scroll echo tolerance and added Chromium regression coverage for fractional wheel movement in Live mode.
 - Consolidated the editor to exactly three modes: Source, Live and Preview; removed the former inline-formatting Live Preview mode.
 - Updated editor architecture and project documentation for Live mode and its shared scroll-coordinator integration.
 
 - Correct the remote-image Chromium fixture to expand the nested `docs` folder before opening `docs/README.md`; preserve the parent-relative image-path coverage.
+
