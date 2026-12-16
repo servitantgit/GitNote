@@ -1,4 +1,5 @@
 import type { RemoteManifestFile } from './remote-manifest';
+import type { WorkingTreeChange } from './working-tree';
 import { normalizeWorkspacePath } from './workspace-file-system';
 
 /**
@@ -66,4 +67,30 @@ export function deleteRemotePathOperation(
 ): RemotePathOperation {
   if (!Number.isSafeInteger(updatedAt) || updatedAt < 0) throw new Error('A valid remote path operation timestamp is required.');
   return { ...operation, currentPath: null, updatedAt };
+}
+
+/** Projects pending remote-only path operations into ordinary Working Tree rows. */
+export function remotePathOperationsToWorkingTreeChanges(
+  operations: RemotePathOperation[],
+): WorkingTreeChange[] {
+  return operations.map(operation => operation.currentPath === null
+    ? {
+      id: 'remote-path:' + operation.id,
+      kind: 'deleted',
+      documentKind: operation.kind,
+      path: operation.sourcePath,
+      baseSha: operation.sha,
+      baseMode: operation.mode,
+      remoteOnly: true,
+    }
+    : {
+      id: 'remote-path:' + operation.id,
+      kind: 'renamed',
+      documentKind: operation.kind,
+      path: operation.currentPath,
+      previousPath: operation.sourcePath,
+      baseSha: operation.sha,
+      baseMode: operation.mode,
+      remoteOnly: true,
+    });
 }

@@ -1,10 +1,13 @@
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import { buildWorkingTree, type RemoteFileBaseline, type WorkingTreeChange } from '../../core/domain/working-tree';
+import { remotePathOperationsToWorkingTreeChanges } from '../../core/domain/remote-path-operations';
+import { createRemoteRepositoryManifest } from '../../core/domain/remote-manifest';
 import type { GitHubClient, GitHubCommitResult, GitHubTreeChange } from './github-client';
 import { blobToBase64, utf8ToBase64 } from './github-client';
 import { database } from '../storage/database';
+import { remoteManifestId } from '../storage/remote-manifest-store';
 type CommitDocument = (DocumentRecord & { kind: 'note' }) | (BinaryDocumentRecord & { kind: 'binary' });
-export interface PlannedCommitDocument { id: string; kind: 'note' | 'binary'; path: string; mode: '100644' | '100755'; updatedAt: number; contentSnapshot?: string; }
+export interface PlannedCommitDocument { id: string; kind: 'note' | 'binary'; path: string; mode: '100644' | '100755'; size: number; updatedAt: number; contentSnapshot?: string; }
 export interface WorkingTreeCommitPlan { changes: GitHubTreeChange[]; documents: PlannedCommitDocument[]; }
 export async function buildWorkingTreeCommitPlan(changes: WorkingTreeChange[], baseline: RemoteFileBaseline[], documents: CommitDocument[]): Promise<WorkingTreeCommitPlan> {
   const baselineById = new Map(baseline.map(file => [file.documentId, file]));
@@ -17,6 +20,14 @@ export async function buildWorkingTreeCommitPlan(changes: WorkingTreeChange[], b
     if (change.kind === 'deleted') {
       if (!change.baseSha) throw new Error(`Missing remote base SHA for deleted file "${change.path}".`);
       if (!destinationPaths.has(change.path)) operations.push({ path: change.path, action: 'delete' });
+      continue;
+    }
+    if (change.remoteOnly) {
+      if (change.kind !== 'renamed' || !change.previousPath || !change.baseSha || !change.baseMode) {
+        throw new Error(`Invalid remote-only path operation for "${change.path}".`);
+      }
+      operations.push({ path: change.path, action: 'reuse', blobSha: change.baseSha, mode: change.baseMode });
+      if (!destinationPaths.has(change.previousPath)) operations.push({ path: change.previousPath, action: 'delete' });
       continue;
     }
     const document = change.documentId ? documentsById.get(change.documentId) : undefined;
@@ -35,8 +46,12 @@ export async function buildWorkingTreeCommitPlan(changes: WorkingTreeChange[], b
       if (!change.previousPath) throw new Error(`Missing previous path for moved file "${change.path}".`);
       if (!destinationPaths.has(change.previousPath)) operations.push({ path: change.previousPath, action: 'delete' });
     }
-    committedDocuments.push({ id: document.id, kind: document.kind, path: change.path, mode, updatedAt: document.updatedAt,
-      ...(document.kind === 'note' ? { contentSnapshot: document.content } : {}) });
+    committedDocuments.push({
+      id: document.id, kind: document.kind, path: change.path, mode,
+      size: document.kind === 'note' ? new TextEncoder().encode(document.content).byteLength : document.content.size,
+      updatedAt: document.updatedAt,
+      ...(document.kind === 'note' ? { contentSnapshot: document.content } : {}),
+    });
   }
   return { changes: operations, documents: committedDocuments };
 }
@@ -115,59 +130,153 @@ export async function commitWorkspaceDocument(
   return { commit, document: { ...snapshot, baseSha } };
 }
 
-export async function commitWorkingTree(client: GitHubClient, repositoryId: string, branch: string, expectedHead: string, message: string): Promise<{ commit: GitHubCommitResult; changeCount: number; documents: Array<PlannedCommitDocument & { baseSha: string }> }> {
+export async function commitWorkingTree(
+  client: GitHubClient,
+  repositoryId: string,
+  branch: string,
+  expectedHead: string,
+  message: string,
+): Promise<{ commit: GitHubCommitResult; changeCount: number; documents: Array<PlannedCommitDocument & { baseSha: string }> }> {
   if (!expectedHead) throw new Error('The imported Git branch head is unknown. Refresh the repository before committing.');
-  const [baseline, notes, binaries] = await Promise.all([
+  const [baseline, notes, binaries, pathOperations, manifests] = await Promise.all([
     database.remoteFiles.where('repositoryId').equals(repositoryId).toArray(),
     database.notes.where('repositoryId').equals(repositoryId).toArray(),
     database.binaryDocuments.where('repositoryId').equals(repositoryId).toArray(),
+    database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray(),
+    database.remoteManifests.where('repositoryId').equals(repositoryId).toArray(),
   ]);
-  const documents: CommitDocument[] = [...notes.map(note => ({ ...note, kind: 'note' as const })), ...binaries.map(document => ({ ...document, kind: 'binary' as const }))];
+  const manifest = manifests.find(item => item.branch === branch);
+  if (pathOperations.length && !manifest) {
+    throw new Error('The remote branch manifest is missing. Refresh the repository before committing remote-only changes.');
+  }
+  if (pathOperations.length && manifest?.headSha !== expectedHead) {
+    throw new Error('The remote branch manifest is stale. Refresh the repository before committing remote-only changes.');
+  }
+  if (manifest) {
+    const filesByPath = new Map(manifest.files.map(file => [file.path, file] as const));
+    for (const operation of pathOperations) {
+      const source = filesByPath.get(operation.sourcePath);
+      if (!source || source.sha !== operation.sha || source.mode !== operation.mode
+        || source.size !== operation.size || source.kind !== operation.kind) {
+        throw new Error(`Remote-only source "${operation.sourcePath}" no longer matches the branch manifest. Refresh and resolve the conflict.`);
+      }
+    }
+  }
+
+  const documents: CommitDocument[] = [
+    ...notes.map(note => ({ ...note, kind: 'note' as const })),
+    ...binaries.map(document => ({ ...document, kind: 'binary' as const })),
+  ];
   const conflict = documents.find(document => document.syncState === 'conflict');
   if (conflict) throw new Error(`Resolve the conflict for "${conflict.path ?? conflict.title}" before committing.`);
-  const changes = buildWorkingTree(baseline, documents.map(document => ({
-    id: document.id, path: document.path ?? '', kind: document.kind, syncState: document.syncState, baseSha: document.baseSha,
+  const documentChanges = buildWorkingTree(baseline, documents.map(document => ({
+    id: document.id, path: document.path ?? '', kind: document.kind,
+    syncState: document.syncState, baseSha: document.baseSha,
   })).filter(document => document.path));
+  const changes = [
+    ...documentChanges,
+    ...remotePathOperationsToWorkingTreeChanges(pathOperations),
+  ].sort((a, b) => a.path.localeCompare(b.path) || a.kind.localeCompare(b.kind));
   if (!changes.length) throw new Error('There are no local changes to commit.');
   const plan = await buildWorkingTreeCommitPlan(changes, baseline, documents);
-  const commit = await client.commitChanges(branch, message, plan.changes, expectedHead);
-  const shaByPath = new Map(commit.files.map(file => [file.path, file.sha]));
+  const commitResult = await client.commitChanges(branch, message, plan.changes, expectedHead);
+  const shaByPath = new Map(commitResult.files.map(file => [file.path, file.sha]));
   const deletedPaths = new Set(plan.changes.filter(change => change.action === 'delete').map(change => change.path));
   const baselineUpdates: RemoteFileBaseline[] = plan.documents.map(document => {
     const sha = shaByPath.get(document.path);
     if (!sha) throw new Error(`GitHub did not return the committed blob SHA for "${document.path}".`);
-    return { id: `${repositoryId}:${document.path}`, repositoryId, path: document.path, sha, mode: document.mode, documentId: document.id, kind: document.kind };
+    return {
+      id: `${repositoryId}:${document.path}`, repositoryId, path: document.path,
+      sha, mode: document.mode, documentId: document.id, kind: document.kind,
+    };
   });
-  await database.transaction('rw', database.remoteFiles, database.notes, database.binaryDocuments, async () => {
-    const currentBaseline = await database.remoteFiles.where('repositoryId').equals(repositoryId).toArray();
-    const removeIds = currentBaseline.filter(file => deletedPaths.has(file.path)).map(file => file.id);
-    if (removeIds.length) await database.remoteFiles.bulkDelete(removeIds);
-    for (const update of baselineUpdates) {
-      const existing = currentBaseline.find(file => file.documentId === update.documentId);
-      if (existing && existing.id !== update.id) await database.remoteFiles.delete(existing.id);
+
+  let nextManifest: ReturnType<typeof createRemoteRepositoryManifest> | undefined;
+  if (manifest) {
+    const nextFiles = new Map(manifest.files.map(file => [file.path, file] as const));
+    for (const operation of pathOperations) {
+      const source = nextFiles.get(operation.sourcePath);
+      if (!source) throw new Error(`Remote-only source "${operation.sourcePath}" disappeared while building the commit snapshot.`);
+      nextFiles.delete(operation.sourcePath);
+      if (operation.currentPath) nextFiles.set(operation.currentPath, { ...source, path: operation.currentPath });
     }
-    await database.remoteFiles.bulkPut(baselineUpdates);
-    for (const snapshot of plan.documents) {
-      const baselineUpdate = baselineUpdates.find(file => file.documentId === snapshot.id);
-      if (!baselineUpdate) continue;
-      if (snapshot.kind === 'note') {
-        const record = await database.notes.get(snapshot.id);
-        if (!record) continue;
-        record.baseSha = baselineUpdate.sha; record.baseMode = baselineUpdate.mode;
-        record.syncState = record.updatedAt === snapshot.updatedAt && record.path === snapshot.path ? 'clean' : 'dirty';
-        await database.notes.put(record);
-      } else {
-        const record = await database.binaryDocuments.get(snapshot.id);
-        if (!record) continue;
-        record.baseSha = baselineUpdate.sha; record.baseMode = baselineUpdate.mode;
-        record.syncState = record.updatedAt === snapshot.updatedAt && record.path === snapshot.path ? 'clean' : 'dirty';
-        await database.binaryDocuments.put(record);
+    for (const change of changes) {
+      if (change.kind === 'deleted') nextFiles.delete(change.path);
+      if (change.kind === 'renamed' && change.previousPath) nextFiles.delete(change.previousPath);
+    }
+    for (const document of plan.documents) {
+      const original = baseline.find(file => file.documentId === document.id);
+      if (original) nextFiles.delete(original.path);
+      const sha = shaByPath.get(document.path);
+      if (!sha) throw new Error(`Missing committed SHA for "${document.path}".`);
+      nextFiles.set(document.path, {
+        path: document.path, sha, size: document.size, mode: document.mode, kind: document.kind,
+      });
+    }
+    nextManifest = createRemoteRepositoryManifest(
+      repositoryId, branch, commitResult.sha, [...nextFiles.values()], Date.now(),
+    );
+  }
+
+  await database.transaction(
+    'rw', database.remoteFiles, database.notes, database.binaryDocuments,
+    database.remoteManifests, database.remotePathOperations,
+    async () => {
+      const currentManifest = manifest
+        ? await database.remoteManifests.get(remoteManifestId(repositoryId, branch))
+        : undefined;
+      const manifestStillCurrent = !manifest || currentManifest?.headSha === expectedHead;
+      const manifestAlreadyUpdated = Boolean(manifest && currentManifest?.headSha === commitResult.sha);
+      const canReconcile = manifestStillCurrent || manifestAlreadyUpdated;
+
+      if (canReconcile) {
+        const currentBaseline = await database.remoteFiles.where('repositoryId').equals(repositoryId).toArray();
+        const removeIds = currentBaseline
+          .filter(file => deletedPaths.has(file.path)
+            || baselineUpdates.some(update => update.documentId === file.documentId && update.id !== file.id))
+          .map(file => file.id);
+        if (removeIds.length) await database.remoteFiles.bulkDelete(removeIds);
+        if (baselineUpdates.length) await database.remoteFiles.bulkPut(baselineUpdates);
+
+        for (const snapshot of plan.documents) {
+          const baselineUpdate = baselineUpdates.find(file => file.documentId === snapshot.id);
+          if (!baselineUpdate) continue;
+          if (snapshot.kind === 'note') {
+            const record = await database.notes.get(snapshot.id);
+            if (!record) continue;
+            record.baseSha = baselineUpdate.sha;
+            record.baseMode = baselineUpdate.mode;
+            record.syncState = record.updatedAt === snapshot.updatedAt && record.path === snapshot.path ? 'clean' : 'dirty';
+            await database.notes.put(record);
+          } else {
+            const record = await database.binaryDocuments.get(snapshot.id);
+            if (!record) continue;
+            record.baseSha = baselineUpdate.sha;
+            record.baseMode = baselineUpdate.mode;
+            record.syncState = record.updatedAt === snapshot.updatedAt && record.path === snapshot.path ? 'clean' : 'dirty';
+            await database.binaryDocuments.put(record);
+          }
+        }
+
+        if (manifest && nextManifest && manifestStillCurrent) {
+          await database.remoteManifests.put({
+            ...nextManifest, id: remoteManifestId(repositoryId, branch),
+          });
+        }
+        if (pathOperations.length) {
+          await database.remotePathOperations.bulkDelete(pathOperations.map(operation => operation.id));
+        }
       }
-    }
-  });
-  return { commit, changeCount: changes.length, documents: plan.documents.map(document => {
-    const baseSha = shaByPath.get(document.path);
-    if (!baseSha) throw new Error(`Missing committed SHA for "${document.path}".`);
-    return { ...document, baseSha };
-  }) };
+    },
+  );
+
+  return {
+    commit: commitResult,
+    changeCount: changes.length,
+    documents: plan.documents.map(document => {
+      const baseSha = shaByPath.get(document.path);
+      if (!baseSha) throw new Error(`Missing committed SHA for "${document.path}".`);
+      return { ...document, baseSha };
+    }),
+  };
 }

@@ -1,5 +1,6 @@
 import type { DocumentRecord } from '../../core/domain/document-source';
 import { buildWorkingTree, type WorkingTreeChange, type WorkingTreeDocument } from '../../core/domain/working-tree';
+import { remotePathOperationsToWorkingTreeChanges } from '../../core/domain/remote-path-operations';
 import { database } from './database';
 
 /**
@@ -12,12 +13,13 @@ export async function readWorkingTree(
   repositoryId: string,
   currentNotes?: DocumentRecord[],
 ): Promise<WorkingTreeChange[]> {
-  const [baseline, storedNotes, binaries] = await Promise.all([
+  const [baseline, storedNotes, binaries, pathOperations] = await Promise.all([
     database.remoteFiles.where('repositoryId').equals(repositoryId).toArray(),
     currentNotes
       ? Promise.resolve(currentNotes.filter(note => note.repositoryId === repositoryId))
       : database.notes.where('repositoryId').equals(repositoryId).toArray(),
     database.binaryDocuments.where('repositoryId').equals(repositoryId).toArray(),
+    database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray(),
   ]);
 
   const documents: WorkingTreeDocument[] = [
@@ -37,5 +39,6 @@ export async function readWorkingTree(
     }] : []),
   ];
 
-  return buildWorkingTree(baseline, documents);
+  return [...buildWorkingTree(baseline, documents), ...remotePathOperationsToWorkingTreeChanges(pathOperations)]
+    .sort((a, b) => a.path.localeCompare(b.path) || a.kind.localeCompare(b.kind));
 }

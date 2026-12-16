@@ -26,6 +26,8 @@ export interface WorkingTreeChange {
   path: string;
   previousPath?: string;
   baseSha?: string;
+  baseMode?: '100644' | '100755';
+  remoteOnly?: boolean;
   modifiedAfterRename?: boolean;
 }
 

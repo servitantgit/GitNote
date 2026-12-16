@@ -4,6 +4,7 @@ import {
   deleteRemotePathOperation,
   moveRemotePathOperation,
   remotePathOperationId,
+  remotePathOperationsToWorkingTreeChanges,
 } from './remote-path-operations';
 
 const file = {
@@ -47,5 +48,23 @@ describe('remote path operation domain contract', () => {
     expect(() => moveRemotePathOperation(
       createRemotePathOperation('repo', file, 'Archive/original.md', 1), 'Done.md', -1,
     )).toThrow('timestamp');
+  });
+
+  it('projects moves and tombstones into Working Tree rows without document IDs', () => {
+    const moved = createRemotePathOperation('repo#main', file, 'Archive/original.md', 1);
+    const deleted = deleteRemotePathOperation(createRemotePathOperation('repo#main', {
+      ...file, path: 'Notes/deleted.md', sha: 'deleted-sha',
+    }, 'Notes/deleted.md', 1), 2);
+    expect(remotePathOperationsToWorkingTreeChanges([moved, deleted])).toEqual([
+      {
+        id: 'remote-path:' + moved.id, kind: 'renamed', documentKind: 'note',
+        path: 'Archive/original.md', previousPath: 'Notes/original.md',
+        baseSha: 'blob-sha', baseMode: '100755', remoteOnly: true,
+      },
+      {
+        id: 'remote-path:' + deleted.id, kind: 'deleted', documentKind: 'note',
+        path: 'Notes/deleted.md', baseSha: 'deleted-sha', baseMode: '100755', remoteOnly: true,
+      },
+    ]);
   });
 });
