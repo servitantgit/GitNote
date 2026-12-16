@@ -1,0 +1,171 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { records, tables, databaseMock } = vi.hoisted(() => {
+  const names = ['fileNodes', 'notes', 'binaryDocuments', 'noteAttachments', 'remoteManifests', 'remotePathOperations'];
+  const records = Object.fromEntries(names.map(name => [name, new Map<string, Record<string, any>>()])) as
+    Record<string, Map<string, Record<string, any>>>;
+  const matches = (record: Record<string, any>, index: string, value: unknown): boolean => {
+    if (index === 'repositoryId') return record.repositoryId === value;
+    if (index === '[repositoryId+path]') return Array.isArray(value)
+      && record.repositoryId === value[0] && record.path === value[1];
+    if (index === 'noteId') return record.noteId === value;
+    return false;
+  };
+  const makeTable = (name: string) => {
+    const tableRecords = records[name];
+    return {
+      where: vi.fn((index: string) => ({
+        equals: vi.fn((value: unknown) => ({
+          toArray: vi.fn(async () => [...tableRecords.values()].filter(record => matches(record, index, value))),
+          first: vi.fn(async () => [...tableRecords.values()].find(record => matches(record, index, value))),
+          sortBy: vi.fn(async (field: string) => [...tableRecords.values()]
+            .filter(record => matches(record, index, value))
+            .sort((a, b) => String(a[field]).localeCompare(String(b[field])))),
+        })),
+        anyOf: vi.fn((values: string[]) => ({
+          primaryKeys: vi.fn(async () => [...tableRecords.values()]
+            .filter(record => values.includes(String(record.noteId)))
+            .map(record => String(record.id))),
+        })),
+      })),
+      add: vi.fn(async (record: Record<string, any>) => { tableRecords.set(String(record.id), record); }),
+      put: vi.fn(async (record: Record<string, any>) => { tableRecords.set(String(record.id), record); }),
+      get: vi.fn(async (id: string) => tableRecords.get(id)),
+      delete: vi.fn(async (id: string) => { tableRecords.delete(id); }),
+      bulkDelete: vi.fn(async (ids: string[]) => { ids.forEach(id => tableRecords.delete(id)); }),
+      bulkAdd: vi.fn(async (items: Record<string, any>[]) => { items.forEach(item => tableRecords.set(String(item.id), item)); }),
+      bulkPut: vi.fn(async (items: Record<string, any>[]) => { items.forEach(item => tableRecords.set(String(item.id), item)); }),
+    };
+  };
+  const tables = Object.fromEntries(names.map(name => [name, makeTable(name)]));
+  const databaseMock = {
+    ...tables,
+    transaction: vi.fn(async (_mode: string, ...args: unknown[]) => {
+      const callback = args.at(-1) as () => Promise<unknown>;
+      return callback();
+    }),
+  };
+  return { records, tables, databaseMock };
+});
+vi.mock('./database', () => ({ database: databaseMock }));
+
+import { LocalWorkspaceFileSystem } from './local-workspace-file-system';
+
+const repositoryId = 'github:owner/repo#main';
+const fileA = { path: 'docs/readme.md', sha: 'sha-a', size: 10, mode: '100644' as const, kind: 'note' as const };
+const fileB = { path: 'docs/sub/guide.md', sha: 'sha-b', size: 20, mode: '100755' as const, kind: 'note' as const };
+const manifest = {
+  id: 'manifest-main', repositoryId, branch: 'main', headSha: 'head-main', capturedAt: 1,
+  files: [fileA, fileB],
+};
+
+function folder(id: string, path: string) {
+  const parentPath = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+  return { id, repositoryId, path, parentPath, name: path.split('/').at(-1), kind: 'folder', createdAt: 1, updatedAt: 1 };
+}
+function remoteNode(id: string, path: string) {
+  const parentPath = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+  return { id, repositoryId, path, parentPath, name: path.split('/').at(-1), kind: 'file', createdAt: 1, updatedAt: 1 };
+}
+
+describe('remote-only workspace path operations', () => {
+  const fileSystem = new LocalWorkspaceFileSystem();
+
+  beforeEach(() => {
+    Object.values(records).forEach(table => table.clear());
+    vi.clearAllMocks();
+    records.remoteManifests.set(manifest.id, manifest);
+  });
+
+  it('moves a remote-only file and stores its immutable source metadata in the same transaction', async () => {
+    records.fileNodes.set('docs-folder', folder('docs-folder', 'docs'));
+    records.fileNodes.set('archive-folder', folder('archive-folder', 'Archive'));
+    records.fileNodes.set('remote-file', remoteNode('remote-file', fileA.path));
+
+    await fileSystem.move(repositoryId, fileA.path, 'Archive');
+
+    expect(records.fileNodes.get('remote-file')).toMatchObject({ path: 'Archive/readme.md', parentPath: 'Archive' });
+    expect([...records.remotePathOperations.values()]).toEqual([expect.objectContaining({
+      repositoryId, sourcePath: fileA.path, currentPath: 'Archive/readme.md',
+      sha: fileA.sha, mode: fileA.mode, size: fileA.size, kind: fileA.kind,
+    })]);
+    expect(records.notes.size).toBe(0);
+    expect(records.binaryDocuments.size).toBe(0);
+    expect(databaseMock.transaction).toHaveBeenCalledWith(
+      'rw', tables.fileNodes, tables.notes, tables.binaryDocuments,
+      tables.remoteManifests, tables.remotePathOperations, expect.any(Function),
+    );
+  });
+
+  it('composes folder moves for every remote-only descendant without materializing documents', async () => {
+    records.fileNodes.set('docs-folder', folder('docs-folder', 'docs'));
+    records.fileNodes.set('sub-folder', folder('sub-folder', 'docs/sub'));
+    records.fileNodes.set('archive-folder', folder('archive-folder', 'Archive'));
+    records.fileNodes.set('remote-a', remoteNode('remote-a', fileA.path));
+    records.fileNodes.set('remote-b', remoteNode('remote-b', fileB.path));
+
+    await fileSystem.move(repositoryId, 'docs', 'Archive');
+
+    expect(records.fileNodes.get('docs-folder')).toMatchObject({ path: 'Archive/docs' });
+    expect(records.fileNodes.get('remote-a')).toMatchObject({ path: 'Archive/docs/readme.md' });
+    expect(records.fileNodes.get('remote-b')).toMatchObject({ path: 'Archive/docs/sub/guide.md' });
+    expect([...records.remotePathOperations.values()].map(operation => ({
+      sourcePath: operation.sourcePath, currentPath: operation.currentPath, sha: operation.sha,
+    })).sort((a, b) => a.sourcePath.localeCompare(b.sourcePath))).toEqual([
+      { sourcePath: fileA.path, currentPath: 'Archive/docs/readme.md', sha: fileA.sha },
+      { sourcePath: fileB.path, currentPath: 'Archive/docs/sub/guide.md', sha: fileB.sha },
+    ]);
+    expect(records.notes.size).toBe(0);
+    expect(records.binaryDocuments.size).toBe(0);
+  });
+
+  it('cancels the overlay when a moved file is returned to its original path', async () => {
+    records.fileNodes.set('docs-folder', folder('docs-folder', 'docs'));
+    records.fileNodes.set('archive-folder', folder('archive-folder', 'Archive'));
+    records.fileNodes.set('remote-file', remoteNode('remote-file', fileA.path));
+
+    await fileSystem.move(repositoryId, fileA.path, 'Archive');
+    await fileSystem.move(repositoryId, 'Archive/readme.md', 'docs');
+
+    expect(records.fileNodes.get('remote-file')).toMatchObject({ path: fileA.path });
+    expect(records.remotePathOperations.size).toBe(0);
+  });
+
+  it('records a tombstone when a remote-only folder is deleted', async () => {
+    records.fileNodes.set('docs-folder', folder('docs-folder', 'docs'));
+    records.fileNodes.set('sub-folder', folder('sub-folder', 'docs/sub'));
+    records.fileNodes.set('remote-a', remoteNode('remote-a', fileA.path));
+    records.fileNodes.set('remote-b', remoteNode('remote-b', fileB.path));
+
+    await fileSystem.remove(repositoryId, 'docs');
+
+    expect(records.fileNodes.size).toBe(0);
+    expect([...records.remotePathOperations.values()].map(operation => ({
+      sourcePath: operation.sourcePath, currentPath: operation.currentPath, sha: operation.sha,
+    })).sort((a, b) => a.sourcePath.localeCompare(b.sourcePath))).toEqual([
+      { sourcePath: fileA.path, currentPath: null, sha: fileA.sha },
+      { sourcePath: fileB.path, currentPath: null, sha: fileB.sha },
+    ]);
+    expect(records.notes.size).toBe(0);
+    expect(records.binaryDocuments.size).toBe(0);
+    expect(databaseMock.transaction).toHaveBeenCalledWith(
+      'rw', expect.arrayContaining([tables.fileNodes, tables.remoteManifests, tables.remotePathOperations]),
+      expect.any(Function),
+    );
+  });
+
+  it('turns an already-moved file into a tombstone using its original source path', async () => {
+    records.fileNodes.set('docs-folder', folder('docs-folder', 'docs'));
+    records.fileNodes.set('archive-folder', folder('archive-folder', 'Archive'));
+    records.fileNodes.set('remote-file', remoteNode('remote-file', fileA.path));
+
+    await fileSystem.move(repositoryId, fileA.path, 'Archive');
+    await fileSystem.remove(repositoryId, 'Archive');
+
+    expect(records.remotePathOperations.get('remote-path:' + repositoryId + ':' + fileA.path)).toMatchObject({
+      sourcePath: fileA.path, currentPath: null, sha: fileA.sha,
+    });
+    expect(records.fileNodes.size).toBe(1);
+    expect(records.fileNodes.has('docs-folder')).toBe(true);
+  });
+});
