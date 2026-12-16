@@ -31,7 +31,6 @@ describe('logout session generation fence', () => {
     const name = 'gitnote-test-session-generation';
     const currentSession = new GitNotesDatabase(name);
     const staleSession = new GitNotesDatabase(name);
-    let nextSession: GitNotesDatabase | undefined;
 
     try {
       expect(() => currentSession.assertSessionOpen()).not.toThrow();
@@ -46,13 +45,16 @@ describe('logout session generation fence', () => {
       // Unlocking the local flag cannot revive the old generation.
       expect(() => currentSession.assertSessionOpen()).toThrow('GitNotes session is closing.');
 
-      nextSession = new GitNotesDatabase(name);
-      expect(() => nextSession.assertSessionOpen()).not.toThrow();
-      expect(() => staleSession.assertSessionOpen()).toThrow('GitNotes session is closing.');
+      const nextSession = new GitNotesDatabase(name);
+      try {
+        expect(() => nextSession.assertSessionOpen()).not.toThrow();
+        expect(() => staleSession.assertSessionOpen()).toThrow('GitNotes session is closing.');
+      } finally {
+        nextSession.close();
+      }
     } finally {
       currentSession.close();
       staleSession.close();
-      nextSession?.close();
     }
   });
 });
