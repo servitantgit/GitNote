@@ -194,4 +194,49 @@ describe('persistRemoteManifestWorkspace', () => {
 
     expect([...nodes.values()].filter(node => node.kind === 'file').map(node => node.path)).toEqual(['Archive/README.md', 'assets/logo.png']);
   });
+
+  it('does not apply a different branch workspace path operation to this manifest', async () => {
+    const featureRepositoryId = 'github:owner/repo#feature';
+    const featureOperation = {
+      id: 'remote-path:' + featureRepositoryId + ':docs/README.md',
+      repositoryId: featureRepositoryId, sourcePath: 'docs/README.md',
+      currentPath: 'Feature/README.md', sha: 'readme-sha', mode: '100644',
+      size: 12, kind: 'note', updatedAt: 2,
+    };
+    operations.set(featureOperation.id, featureOperation);
+
+    await persistRemoteManifestWorkspace(baseManifest);
+
+    expect([...nodes.values()].filter(node => node.kind === 'file').map(node => node.path).sort())
+      .toEqual(['assets/logo.png', 'docs/README.md']);
+    expect(operations.get(featureOperation.id)).toEqual(featureOperation);
+  });
+
+  it('projects a 10,000-file manifest with one path operation using metadata only', async () => {
+    const files = Array.from({ length: 10_000 }, (_, index) => ({
+      path: `notes/${String(index).padStart(5, '0')}.md`,
+      sha: `blob-${index}`, size: 100 + index, mode: '100644' as const, kind: 'note' as const,
+    }));
+    const movedSource = files[4_321];
+    const operation = {
+      id: 'remote-path:' + baseManifest.repositoryId + ':' + movedSource.path,
+      repositoryId: baseManifest.repositoryId, sourcePath: movedSource.path,
+      currentPath: 'Archive/moved.md', sha: movedSource.sha, mode: movedSource.mode,
+      size: movedSource.size, kind: movedSource.kind, updatedAt: 2,
+    };
+    operations.set(operation.id, operation);
+
+    await persistRemoteManifestWorkspace({
+      ...baseManifest, files, capturedAt: 456,
+    });
+
+    const fileNodes = [...nodes.values()].filter(node => node.kind === 'file');
+    expect(fileNodes).toHaveLength(10_000);
+    expect(fileNodes.some(node => node.path === movedSource.path)).toBe(false);
+    expect(fileNodes.some(node => node.path === 'Archive/moved.md')).toBe(true);
+    expect(manifests.get(remoteManifestId(baseManifest.repositoryId, 'main'))).toMatchObject({
+      headSha: 'head-one', files,
+    });
+  });
+
 });
