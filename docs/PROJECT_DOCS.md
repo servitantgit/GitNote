@@ -473,3 +473,14 @@ The in-app GitHub repository picker uses one dialog for repository and branch se
 - The remote-open service reports progress for blob download, local cache and document-open stages through an optional callback. The application owns the richer link-resolution context and renders it when an operation fails.
 - Regression cause: the refactor reused the remote-open hook but dropped the previous diagnostic context and detailed catch handler. The file-open behavior was shared correctly, but failure reporting regressed. The fix restored the diagnostic contract without weakening the existing Chromium assertion.
 - Verified on commit `717aa5c5c18e94eb61745b7e1f81ea6556642fa8`: CI run [49421242482](https://github.com/servitantgit/GitNote/actions/runs/49421242482), run number 698. Unit tests, Chromium browser tests and Production build all completed successfully.
+
+
+## GitHub mutation coordination — Stage 6 closed
+
+- Audited every client-side GitHub repository write path. All POST/PATCH/PUT/DELETE requests are centralized through GitHubClient.request(); the server-side OAuth code/token exchange is a separate authentication request.
+- Confirmed lock boundaries: one repository+branch lock protects the complete commit pipeline; a separate origin-wide lock serializes mutative HTTP requests for rate-limit pacing/cooldown. Independent branch/repository pipeline locks remain distinct.
+- The preferred mechanism is Web Locks. The fallback is an atomic IndexedDB lease with five-minute expiry, 60-second renewal, owner-checked release and fail-closed behavior when the lock store is unavailable. The localStorage timestamp is not used as a mutex.
+- Added deterministic two-tab Chromium coverage for both native Web Locks and the IndexedDB fallback, using explicit gates rather than fixed sleeps. Added unit coverage for independent lock keys; existing client tests verify same-branch serialization, branch-scoped keys, rate pacing and expected-HEAD conflict behavior.
+- Documented the in-flight request limitation on lease loss. Commit safety continues to rely on expected-HEAD checks, branch-head revalidation and non-force ref updates; no blind retry is introduced.
+- Verified commit 2e367c4a70bdf53c4e8da7278514321f2d9e8876, CI run #994 (49711549000): all five jobs passed. Chromium E2E: 107 passed; Firefox smoke, WebKit smoke, Unit tests and Production build passed.
+- Stage 6 is complete. Next planned audit stage: Stage 7, remote-only Working Tree contract (A-07).

@@ -302,14 +302,22 @@ Suspense обробляє очікування завантаження, а не
 
 **Обмеження:** браузери не гарантують `error` event для native PDF iframe load failure. Тому цей сигнал не вважається надійно спостережуваним; перевіряється помилка ініціалізації Blob URL, яка реально доступна застосунку. Це обмеження задокументоване, а не приховане фальшивим тестом.
 
-### Stage 6 — Надійна GitHub mutation coordination (A-05)
+### Stage 6 — Надійна GitHub mutation coordination (A-05) — завершено
 
-- [ ] Побудувати source map усіх GitHub write entry points.
-- [ ] Визначити lock key за repository+branch та окремий rate-limit pacing scope.
-- [ ] Вибрати атомарний cross-tab fallback; localStorage timestamp не вважати mutex.
-- [ ] Перевірити lock release, expiry/recovery, errors і stale commits.
-- [ ] Додати двовкладкові тести з Web Locks API і без нього.
-- [ ] Перевірити, що незалежні repositories/branches не блокуються без потреби.
+- [x] Побудувати source map усіх GitHub write entry points.
+- [x] Визначити lock key за repository+branch та окремий origin-wide rate-limit pacing scope.
+- [x] Замінити per-realm fallback на атомарний IndexedDB lease; localStorage timestamp не вважати mutex.
+- [x] Перевірити release, expiry/recovery, operation errors, втрату lease та stale commits.
+- [x] Додати двовкладкові тести з Web Locks API і без нього.
+- [x] Перевірити незалежні repository/branch lock keys та спільний origin-wide pacing lock.
+
+**Результат аудиту:** усі client-side Git repository writes проходять через GitHubClient.request(), який охоплює кожен mutative HTTP request origin-wide lock. Повний commitChanges() pipeline додатково використовує lock для нормалізованої пари repository + branch. Єдиний інший знайдений POST — server-side OAuth code/token exchange; це не Git repository mutation.
+
+Fallback атомарно читає/записує lease у Dexie mutationLocks в одній IndexedDB transaction. Lease має строк 5 хвилин і поновлюється кожні 60 секунд; release видаляє лише запис із власним owner ID. Якщо lock store недоступний, операція не продовжується без блокування. Rate-limit timestamp залишається в localStorage, але доступ до нього серіалізований origin-wide lock; якщо localStorage недоступний, mutex зберігається, однак міжзапитний інтервал не може бути гарантований.
+
+**Залишкове обмеження:** втрата IndexedDB lease виявляється після завершення захищеної операції, а не скасовує вже відправлений HTTP request. Для commit pipeline збережені expected-HEAD перевірка, повторна перевірка branch HEAD перед ref update та non-force update; конфлікт не перезаписується і не повторюється автоматично. Це обмеження зафіксоване, а не приховане твердженням про абсолютне fencing усіх in-flight запитів.
+
+Перевірка: commit 2e367c4a70bdf53c4e8da7278514321f2d9e8876, CI run #994 (49711549000) — усі п'ять jobs success. Chromium E2E: 107 passed; Firefox smoke, WebKit smoke, Unit tests і Production build також success.
 
 ### Stage 7 — Завершити remote-only Working Tree contract (A-07)
 
@@ -357,14 +365,17 @@ Suspense обробляє очікування завантаження, а не
 
 ## 7. Поточний статус
 
-**Stage 1 і Stage 2 завершено. Stage 3.0 investigation і Stage 3.1 identity gate завершено. Stage 3.2 account-specific persistence ще не розпочато; повна account isolation не завершена.**
+**Stage 1, Stage 2, погоджений account/session scope Stage 3, Stage 4, Stage 5 і Stage 6 завершено. Наступний етап — Stage 7: remote-only Working Tree contract (A-07).** Stage 3 реалізований за спрощеним рішенням: один активний GitHub account на browser origin, logout із очищенням workspace cache перед входом в інший акаунт; одночасні ізольовані account workspaces не входять у погоджений scope.
 
-- Початковий HEAD аудиту: `cfa2eee5e47fdff46cb812274fc14e549d3a784a`.
-- Stage 1: `d6e82eb` + `c675311`; CI run #873 (`49612206280`) — усі три jobs success.
-- Stage 2: `b823585` (Playwright dependencies та cross-browser jobs), `24d0a82` (route/selector correction), `6a6e801` (Firefox keyboard input attempt), `d27f580` (CodeMirror `pressSequentially`); CI run #877 (`49619870864`) — усі п'ять jobs success на одному HEAD.
-- Stage 3.0: account-scoped модель затверджена; investigation/design зафіксовано в `docs/ACCOUNT-ISOLATION-STAGE-3-INVESTIGATION.md`.
-- Stage 3.1: identity gate реалізовано на commit `92bfc6045d82d14168f67ce82f18403500b2d396`; CI run #904 (`49632035463`) — усі п'ять jobs success.
-- Stage 3.2 наступний: account-bound Dexie database factory/session boundary. Не починати реалізацію без повторного inventory після identity gate та чіткого migration/test design.
+- Початковий HEAD аудиту: cfa2eee5e47fdff46cb812274fc14e549d3a784a.
+- Stage 1: d6e82eb + c675311; CI run #873 (49612206280) — усі три jobs success.
+- Stage 2: b823585, 24d0a82, 6a6e801, d27f580; CI run #877 (49619870864) — усі п'ять jobs success.
+- Stage 3: identity gate, shared active-account claim, session-generation fence, logout/cache cleanup; CI runs #904, #977, #981 — усі п'ять jobs success на відповідних перевірених commits.
+- Stage 4: HTML Preview safe-mode sandbox policy; CI run #985 (49704087134) — усі п'ять jobs success.
+- Stage 5: per-document viewer error isolation; CI run #988 (49706744313) — усі п'ять jobs success.
+- Stage 6: cross-tab GitHub mutation coordination; commit 2e367c4a70bdf53c4e8da7278514321f2d9e8876; CI run #994 (49711549000) — усі п'ять jobs success, Chromium 107 passed.
+
+Наступний етап починати лише після фіксації окремого Stage 7 design/baseline та збереження green CI на поточному HEAD.
 
 ## Addendum — account-session decision and verification (2026-12-16)
 
@@ -385,4 +396,20 @@ Stage 4 for audit item A-03 is complete. The safe-mode iframe sandbox no longer 
 
 Implementation: `fc75ba526e8b4f170d8d459cbd194ab396679754`. Test correction: `74e205dae091bddbe0931a0f8cf282940f0e46a6`. CI run #985 (`49704087134`) passed all five jobs: Production build, Unit tests, Chromium E2E, Firefox smoke and WebKit smoke.
 
-**Next planned work: Stage 6 — reliable GitHub mutation coordination (A-05).** Inventory every GitHub write entry point, establish repository+branch lock scope, replace the non-atomic localStorage timestamp fallback, and prove cross-tab exclusion both with and without Web Locks API.
+**Next planned work: Stage 7 — complete the remote-only Working Tree contract (A-07).** Preserve metadata-only remote files through add/delete/rename/move and sparse commits without downloading unchanged blob bodies.
+
+
+## Addendum — Stage 6 GitHub mutation coordination closed (2026-12-16)
+
+The independent source inventory found no client-side Git repository write path outside GitHubClient.request(). The server-side OAuth token exchange is a separate authentication operation, not a repository write. The client classifies POST/PATCH/PUT/DELETE as mutations and wraps each request in the origin-wide rate-limit lock. commitChanges() additionally holds a repository-and-branch scoped lock for the complete read/build/compare/update pipeline.
+
+The preferred lock is the browser Web Locks API. The fallback is an atomic Dexie/IndexedDB lease transaction in the shared mutationLocks table, with a five-minute expiry, 60-second renewal, owner-checked release, and fail-closed behavior if the lock store cannot be used. The localStorage timestamp is only a pacing value protected by the origin-wide lock; it is not itself a mutex.
+
+Coverage now includes:
+- unit tests for same-key exclusion, independent lock keys, expired lease recovery, closed sessions, lease loss, operation-error cleanup and native Web Locks delegation;
+- GitHub client tests for same-branch commit serialization, expected-HEAD conflict handling, distinct branch locks and origin-wide request pacing;
+- deterministic two-tab Chromium E2E for both native Web Locks and IndexedDB fallback. The test holds the first operation behind an explicit gate and confirms the second tab observes the contention before the first operation is released; it no longer relies on a fixed sleep.
+
+Residual boundary: if a fallback lease is lost while an HTTP mutation is already in flight, the request cannot be recalled. The lease loss is surfaced when the protected operation completes. Commit correctness remains guarded by expected-HEAD comparison, a second branch-head read before ref update and non-force ref updates; ambiguous results are not blindly retried.
+
+Verified on commit 2e367c4a70bdf53c4e8da7278514321f2d9e8876, CI run #994 (49711549000): all five jobs passed. Chromium E2E reported 107 passed; Firefox smoke, WebKit smoke, Unit tests and Production build passed.

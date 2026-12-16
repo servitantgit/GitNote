@@ -152,13 +152,18 @@ Status: `pending`
 - Run targeted tests, full unit tests, production build and browser tests.
 
 ### Step 2 — Git mutation serialization
-Status: `pending`
+Status: `complete`
 
-- Enumerate every GitHub mutation entry point.
-- Verify same-repository/same-branch writes are serialized across all UI entry points and tabs where required.
-- Verify different repositories/branches can proceed independently when safe.
-- Verify lock release on success, error, timeout and session change.
-- Add deterministic race tests; do not rely on timing sleeps.
+- [x] Enumerate every GitHub mutation entry point. All client-side Git repository writes pass through GitHubClient.request(); the server-side OAuth token exchange is separate from repository mutations.
+- [x] Verify same-repository/same-branch writes are serialized across UI entry points and tabs.
+- [x] Verify different repository/branch pipeline locks are independent; retain the separate origin-wide lock only for mutative HTTP request pacing.
+- [x] Verify lease release on success and operation error, expiry recovery, session closure and lease-loss detection.
+- [x] Add deterministic two-tab Chromium tests with native Web Locks and with Web Locks disabled. No fixed sleep is used in the cross-tab E2E.
+- [x] Preserve expected-HEAD compare-and-swap and non-force branch updates.
+
+**Implementation and verification:** withCrossTabLock uses Web Locks when available and an atomic IndexedDB lease fallback otherwise. Commit pipeline lock keys include normalized repository path and branch; a separate origin-wide lock serializes each mutative HTTP request. The fallback lease expires after five minutes and renews every 60 seconds. Lease loss cannot cancel an already-sent HTTP request; commit branch-head revalidation and non-force update remain the final remote concurrency guards.
+
+Commit 2e367c4a70bdf53c4e8da7278514321f2d9e8876, CI run #994 (49711549000): all five jobs passed, including 107 Chromium E2E tests, Firefox smoke, WebKit smoke, unit tests and production build.
 
 ### Step 3 — Commit snapshot and response validation
 Status: `pending`
@@ -242,3 +247,14 @@ The former fallback was not a mutex: its promise Map was scoped to one JavaScrip
 - Logout advances an origin-wide workspace-session generation before broadcasting. Dexie write hooks and every GitHub API request reject stale generations, including deferred work in tabs that have not yet processed the logout notification. The cleanup transaction is explicitly exempt so it can clear the cache while the session is fenced.
 
 Regression coverage includes concurrent fallback callers, expired-lease recovery, the native Web Locks path, and a Chromium two-tab test with `navigator.locks` deliberately disabled.
+
+
+### 2026-12-16 — Stage 6 cross-tab Git mutation serialization closed
+
+- Completed a source inventory of GitHub write entry points. All client-side repository mutations flow through GitHubClient.request(); the server-side OAuth code/token exchange is not a repository write.
+- Confirmed two scopes: repository+branch lock around the full commit pipeline, and origin-wide lock around each mutative HTTP request for shared pacing/cooldown.
+- Verified Web Locks and atomic IndexedDB lease fallback, owner-checked release, five-minute expiry, 60-second renewal, fail-closed storage behavior, closed-session rejection and lease-loss reporting.
+- Replaced the timing-based two-tab E2E with explicit gate synchronization and covered both native Web Locks and the no-Web-Locks fallback. Added independent-lock-key unit coverage.
+- Preserved expected-HEAD revalidation and non-force branch update. Documented that an already-sent HTTP request cannot be cancelled if a fallback lease is lost.
+- Commit 2e367c4a70bdf53c4e8da7278514321f2d9e8876; CI run #994 (49711549000) passed all five jobs. Chromium reported 107 passed.
+- Stage 6 is closed. Next in the independent audit is Stage 7, remote-only Working Tree contract; other Git sync research steps (commit snapshot/response validation, uncertain-result recovery, stale-response isolation and request-count audit) remain separate pending work.
