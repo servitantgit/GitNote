@@ -5,107 +5,31 @@
 All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
-- Document the workspace file-storage direction: reuse VFS/binary documents and the existing Git Working Tree for shared assets, while preserving compatibility and planning migration from browser-only note attachments. No product behavior changed.
+
+### Added
 - Add a ChatGPT-style desktop sidebar: collapse/restore from the top bar, resize with a pointer or keyboard within 220–420px, and persist the chosen width; preserve the mobile drawer. Add Chromium regression coverage.
-
-- Keep GitHub commit history compact and open a separate line-numbered diff dialog for a selected commit, showing changed files, statuses and per-file additions/deletions.
-
-- Route successful GitHub OAuth directly into the workspace, automatically show repository/branch selection on first connection, and restore an existing repository without reopening the picker; cover the complete flow in Chromium.
-- Update the landing-page workflow to describe the implemented GitHub repository flow and repair the migration E2E locator after removing the duplicate repository-name element.
-
-- Remove the duplicate active repository name from the top bar; keep the repository selector as the single visible label for both the local workspace and GitHub repositories, with regression coverage for each.
-
-- Remove the redundant “Локально” document-header badge and local-save footer from the file-tree sidebar; keep repository availability and save state out of the filename/status area.
-
-- Remove the misleading “Збережено локально” status from document headers and the landing-page preview. Keep save state internal, use the MD-Editor-style file-tree markers for changes, and update browser tests to wait for actual persistence rather than status text.
-
-- Fix immediate Markdown dirty-marker updates: derive the file-tree M marker from the current note dirty state and subscribe the memoized status map to note changes, rather than relying only on the asynchronous Working Tree diff.
-
-- Reuse the Working Tree state for MD-Editor-style file change markers: bold filenames with `M` for modified/renamed files and `A` for additions; show a compact dirty dot on changed remote-backed tabs without marking clean files on open. Add a Chromium regression test.
-
 - Add account Logout with explicit warnings for unsaved workspace changes and browser-only attachments; clear GitNotes IndexedDB/cache data without touching GitHub repositories, preserve device preferences and GitHub rate-limit safeguards, and synchronize logout across open tabs.
-
-- Refocus the workspace around the active document: compact the sidebar and separate Files, Git Working Tree and read-only commit History into distinct navigation contexts. Keep Save/Discard with the active document and batch Commit in Git.
-
 - Add the master product roadmap in `docs/ROADMAP.md`, including the recovered decision chronology, implementation priorities and unresolved product questions.
-
-- Document the approved cloud-workspace boundary: cloud repository content is persistent, browser storage is temporary working cache, and logout must explicitly handle unsaved work then clear GitNotes-controlled account data without changing cloud repositories.
-
-
-- Fix mobile image zoom regression test viewport setup: synchronize Playwright's 390×844 viewport with Chromium two-touch emulation so tab clicks use the correct coordinates; retain all pinch/pan/reset assertions.
-
 - Add a mobile Chromium regression scenario for Markdown image pinch-zoom, panning and reset in Live and Preview; verify image rendering and source preservation.
-
-
 - Resolve remote-only repository image references in Markdown Preview by fetching only the referenced branch-manifest blob and caching it as a normal binary workspace file; preserve Markdown source and remote baseline.
-
 - Read MD-Editor legacy wiki links (`[[target]]`, `[[path/to/note]]`, `[[target|alias]]`) in Preview and Backlinks without rewriting Markdown source; resolve root/relative/basename targets and ignore code examples.
-
-- Align branch-switch and remote-link regression fixtures with lazy materialization: wait for initial remote validation before editing and retain linked remote files in mocked branch snapshots.
-
 - Add per-file remote fetch loading state, duplicate-open protection and latest-open race guard. Warn and require confirmation before downloading GitHub blobs larger than 50 MiB; canceling the warning sends no blob request.
-
 - Switch new GitHub branch connections to metadata-only manifests and remote-only VFS nodes. Initial connect no longer downloads every blob or creates empty local documents; opening a remote-only node fetches its blob by manifest SHA and materializes it into the existing VFS node. Preserve the previous manifest across a changed HEAD/reconnect and do not advance it through unresolved local conflicts. Remote-only rename/move/delete remain disabled until manifest-based Working Tree support is implemented.
-
-- Stabilize Chromium regression coverage for Dexie schema v12: expect the correct native database version, verify remote-backed migration records without assuming they are the active editor tab, and replace CodeMirror content only after confirming the loaded source and explicitly selecting it.
-
 - Persist metadata-only GitHub branch manifests in a new additive IndexedDB v12 table, with branch-scoped store operations and migration coverage that preserves existing notes and remote baseline records.
-
-- Correct the remote-manifest traversal-path regression assertion to expect the shared path validator's relative-segment error; the unsafe path was already rejected correctly.
-
 - Define a validated metadata-only GitHub branch manifest and a tree reader that maps paths, blob SHAs, modes, sizes and file kinds without fetching blob bodies; this is now wired into initial connection and remote-only VFS tree projection.
-
-- Fix remote-refresh Chromium test sequencing by awaiting the initial GitHub branch-validation request before editing README, then verifying no version-choice modal is pending before opening the next file.
-- When GitHub marks a recursive repository tree as truncated, traverse directory trees non-recursively to build a complete metadata snapshot without fetching blob contents; reject a truncated individual directory rather than accepting an incomplete tree. Covered by GitHub client regression tests.
-
-- Revalidate GitHub-backed documents when tabs are restored or files are reopened; fetch changed blobs on demand and ask before choosing between a pre-existing local draft and the remote version. Do not interrupt edits made after the current open request began when the remote baseline has not changed.
 - Provide one explicit Save control for every editable document format: Markdown, HTML, DOCX, XLSX and PPTX. Office/HTML Save serializes the live editor buffer, persists it locally, then commits that saved content to GitHub when the document is remote-backed. Local documents save to IndexedDB; read-only PDF/images do not show Save. Markdown Save remains available during the autosave debounce and is disabled only while a write is active. Retain GitHub Discard and Working Tree Commit for their existing remote workflows.
-- Reconcile remote folder/file renames on open using a unique basename or blob-SHA match; update the local path and internal links transactionally, and refuse ambiguous matches.
-
-- Fix rendered Markdown internal navigation: same-origin GitNotes URLs and relative/root-relative file links open matching files in the current note's repository workspace, including URL-encoded nested paths. If the in-memory file tree is stale, refresh the repository-scoped VFS before reporting a missing file; do not let valid internal links fall through to the public sign-in route. Add a Chromium click-through regression scenario.
-
-- Align README, architecture and MD-Editor reference documentation with the implemented GitHub workflows, branch-isolated workspaces, file-tree operations, attachments and current format/search limitations.
-
-- Clarify the per-format import policy: local file-picker allowlist versus full regular-file GitHub snapshots, preserved unsupported blobs, download-only export and no cross-format conversion.
-
 - Serialize explicit GitHub commit pipelines across tabs, pause at least one second between mutative REST requests, share rate-limit cooldowns across tabs, and convert non-fast-forward branch updates into explicit conflicts without automatic retries or overwriting newer remote changes.
-
 - Isolate GitHub local workspace data by repository branch using distinct branch-scoped workspace IDs; no existing document records are rewritten.
-
 - Added read-only, paginated GitHub commit history for the active repository branch.
-- When a branch changes during commit preparation, Commit is refused and GitNotes opens the remote-change review without overwriting local work.
 - Add explicit conflict resolution for remote GitHub changes: keep local content by rebasing its base SHA, or accept the remote version after confirmation; advance the stored branch HEAD only after all remote changes are resolved.
 - Add explicit GitHub refresh that downloads a stable branch snapshot and transactionally applies non-conflicting additions, modifications and deletions; preserve overlapping local content, mark it as conflicted and keep the refresh read-only on GitHub.
-- Keep unresolved conflict records visible in Working Tree even when their local base SHA remains unchanged, preventing a subsequent refresh from overwriting them.
 - Add a read-only GitHub branch check that compares the current remote tree with the imported baseline and flags overlaps with local Working Tree changes; it does not download blobs, overwrite local data or update the baseline.
 - Add a read-only commit preview from the repository Working Tree, showing add, update, delete and move operations (including blob reuse for unchanged moves) without writing to GitHub.
 - Add a repository-scoped Git Working Tree panel that lists local additions, edits, renames/moves and deletions against the immutable imported baseline; refresh the view as local note and file state changes, without performing GitHub writes.
 - Download the selected GitHub branch snapshot into repository-scoped IndexedDB notes, binary Blobs and VFS folders; preserve Git blob SHAs and file modes, switch the active repository without changing local data or global tabs, and keep imported edits local. Enable rename, move and recursive delete for imported repository files as local-only staging operations while retaining the immutable baseline for future Git change detection; no GitHub writes occur automatically.
 - Add a responsive public landing page at `/` with product overview, GitHub sign-in and a separate local-workspace entry at `/app`; consume the OAuth token fragment into tab-scoped session storage and cover landing, mobile layout and callback handling in Chromium.
-- Clarify workspace hierarchy with a tinted repository indicator, a separate document-tab strip, an accent marker for the active tab and a distinct note header; preserve compact mobile layout and cover the desktop appearance with a screenshot-backed Chromium test.
-- Keep the active document tab visible when switching or opening documents in an overflowing tab strip; cover the narrow mobile layout in Chromium.
-- Fix Office toolbar button contrast in dark and Black themes by mapping foreground and active-control tokens to workspace colors; cover Word, Excel and PowerPoint in Chromium.
-- Close the mobile navigation drawer after opening a file, while keeping it open for folder navigation and preserving the desktop sidebar; cover note, binary-file and desktop behavior in Chromium.
-- Distinguish the selected destination folder from the active document in the workspace tree, with a quieter folder marker and Chromium visual-state coverage.
-- Highlight the active document in the workspace tree and automatically expand its ancestor folders when switching tabs; cover active-row state and visibility in Chromium.
-- Give file-tree action buttons item-specific accessible names so assistive technology can distinguish actions for different files and folders; cover folder and file labels in Chromium.
-- Give the icon-only mobile attachment-manager control an explicit accessible name and cover opening the manager at 320px in Chromium.
-- Keep the mobile Markdown note title on a full-width row above its document actions, with a 320px Chromium layout regression check.
 - Add a mobile navigation backdrop that keeps the open drawer modal to the document surface and closes it on outside tap; verify drawer layering and dismissal in Chromium.
-- Improve the no-active-document workspace state with clear guidance and a direct Create Note action, covered by a Chromium workflow and screenshot attachment.
-- Make local-storage error alerts match light, dark and OLED themes, with Chromium color and screenshot coverage.
-- Fix compact-density mobile layout so the navigation drawer starts directly below the 58px top bar.
-- Improve Markdown Preview reading mode with a centered 78ch text measure while keeping tables and fenced code full-width; leave Source and Live layouts unchanged, with Chromium regression coverage.
-- Keep keyboard focus inside Settings, Help and workspace action dialogs, and restore focus to the invoking control when they close.
-- Replace browser-native prompts and confirmations for workspace folder creation, rename, delete and unsaved binary-tab closing with a shared, theme-aware in-app action dialog; cover confirmation cancellation and acceptance in Chromium.
-- Make file-tree action menus dismiss consistently on outside click and Escape, matching the workspace Create menu; cover both dismissal paths in Chromium.
-- Update remaining workspace E2E workflows to interact with the in-app folder and note-deletion dialogs, including attachment cleanup and shared-folder image resolution.
 - Add a separate, responsive Help dialog with workspace guidance, Markdown modes, verified keyboard shortcuts and clear local-only storage information.
-- Document the existing on-demand loading of format-specific viewers and clarify current per-format import, download/export and print capabilities.
-- Apply the selected GitNotes appearance to HTML viewer chrome and source scrollbars, with regression coverage for dark mode.
-- Refine the Settings dialog and workspace action menus, and map Office viewer chrome to the active GitNotes theme while preserving document page colors.
-- Preserve existing theme color values during the workspace visual refresh, retain compact binary-document action headers, and keep CodeMirror's line geometry unchanged for outline navigation.
-- Refresh the workspace shell with a calmer FileWorld-inspired visual direction: clearer top bar, lighter file navigation, cleaner document tabs and a more focused Markdown work surface. Preserve existing file/editor workflows and light, dark and OLED themes.
 - Add lazily loaded CSS syntax highlighting for Markdown fenced code blocks in Source, Live and rendered Preview, using the existing CodeMirror 6 / Lezer pipeline; no IDE features are included.
 - Add global search across local Markdown notes and saved DOCX, XLSX, PPTX, HTML and SVG documents, with extracted text and a multi-entry bigram/trigram index persisted in IndexedDB. Exact matches take priority; prefix and typo-tolerant token matching is used only when no exact result exists. Selecting a Markdown result jumps to the first source match and highlights the available occurrences or matched fuzzy tokens. Reuse cached Office extraction after reload and refresh stale Markdown entries. PDF indexing remains unsupported.
 - Add a read-only PDF viewer using the browser's native PDF renderer, with original-file download and system printing.
@@ -113,8 +37,59 @@ All notable changes to GitNotes are documented here.
 - Vendor the `office-engine` v0.18.0 runtime source required by GitNotes in `src/vendor/office-engine` and remove the external npm package dependency; GitNotes imports and builds its own copy. Document the selective, manually reviewed upstream update policy.
 - Add Java and Python syntax highlighting for Markdown fenced code blocks in Source, Live and rendered Preview, using the same CM6/Lezer parsers; no IDE features are included.
 - Add an HTML-specific bidirectional scroll adapter between the source pane and rendered document pane, isolated from Markdown navigation synchronization.
-- Constrain the HTML viewer to its host area so its source and rendered panes scroll internally instead of expanding the document layout.
 - Add Chromium regression coverage for scrolling HTML source and rendered panes in both directions.
+
+### Fixed
+- Fix immediate Markdown dirty-marker updates: derive the file-tree M marker from the current note dirty state and subscribe the memoized status map to note changes, rather than relying only on the asynchronous Working Tree diff.
+- Fix mobile image zoom regression test viewport setup: synchronize Playwright's 390×844 viewport with Chromium two-touch emulation so tab clicks use the correct coordinates; retain all pinch/pan/reset assertions.
+- Stabilize Chromium regression coverage for Dexie schema v12: expect the correct native database version, verify remote-backed migration records without assuming they are the active editor tab, and replace CodeMirror content only after confirming the loaded source and explicitly selecting it.
+- Correct the remote-manifest traversal-path regression assertion to expect the shared path validator's relative-segment error; the unsafe path was already rejected correctly.
+- Fix remote-refresh Chromium test sequencing by awaiting the initial GitHub branch-validation request before editing README, then verifying no version-choice modal is pending before opening the next file.
+- Fix rendered Markdown internal navigation: same-origin GitNotes URLs and relative/root-relative file links open matching files in the current note's repository workspace, including URL-encoded nested paths. If the in-memory file tree is stale, refresh the repository-scoped VFS before reporting a missing file; do not let valid internal links fall through to the public sign-in route. Add a Chromium click-through regression scenario.
+- Fix Office toolbar button contrast in dark and Black themes by mapping foreground and active-control tokens to workspace colors; cover Word, Excel and PowerPoint in Chromium.
+- Fix compact-density mobile layout so the navigation drawer starts directly below the 58px top bar.
+
+### Changed
+- Document the workspace file-storage direction: reuse VFS/binary documents and the existing Git Working Tree for shared assets, while preserving compatibility and planning migration from browser-only note attachments. No product behavior changed.
+- Keep GitHub commit history compact and open a separate line-numbered diff dialog for a selected commit, showing changed files, statuses and per-file additions/deletions.
+- Route successful GitHub OAuth directly into the workspace, automatically show repository/branch selection on first connection, and restore an existing repository without reopening the picker; cover the complete flow in Chromium.
+- Update the landing-page workflow to describe the implemented GitHub repository flow and repair the migration E2E locator after removing the duplicate repository-name element.
+- Remove the duplicate active repository name from the top bar; keep the repository selector as the single visible label for both the local workspace and GitHub repositories, with regression coverage for each.
+- Remove the redundant “Локально” document-header badge and local-save footer from the file-tree sidebar; keep repository availability and save state out of the filename/status area.
+- Remove the misleading “Збережено локально” status from document headers and the landing-page preview. Keep save state internal, use the MD-Editor-style file-tree markers for changes, and update browser tests to wait for actual persistence rather than status text.
+- Reuse the Working Tree state for MD-Editor-style file change markers: bold filenames with `M` for modified/renamed files and `A` for additions; show a compact dirty dot on changed remote-backed tabs without marking clean files on open. Add a Chromium regression test.
+- Refocus the workspace around the active document: compact the sidebar and separate Files, Git Working Tree and read-only commit History into distinct navigation contexts. Keep Save/Discard with the active document and batch Commit in Git.
+- Document the approved cloud-workspace boundary: cloud repository content is persistent, browser storage is temporary working cache, and logout must explicitly handle unsaved work then clear GitNotes-controlled account data without changing cloud repositories.
+- Align branch-switch and remote-link regression fixtures with lazy materialization: wait for initial remote validation before editing and retain linked remote files in mocked branch snapshots.
+- When GitHub marks a recursive repository tree as truncated, traverse directory trees non-recursively to build a complete metadata snapshot without fetching blob contents; reject a truncated individual directory rather than accepting an incomplete tree. Covered by GitHub client regression tests.
+- Revalidate GitHub-backed documents when tabs are restored or files are reopened; fetch changed blobs on demand and ask before choosing between a pre-existing local draft and the remote version. Do not interrupt edits made after the current open request began when the remote baseline has not changed.
+- Reconcile remote folder/file renames on open using a unique basename or blob-SHA match; update the local path and internal links transactionally, and refuse ambiguous matches.
+- Align README, architecture and MD-Editor reference documentation with the implemented GitHub workflows, branch-isolated workspaces, file-tree operations, attachments and current format/search limitations.
+- Clarify the per-format import policy: local file-picker allowlist versus full regular-file GitHub snapshots, preserved unsupported blobs, download-only export and no cross-format conversion.
+- When a branch changes during commit preparation, Commit is refused and GitNotes opens the remote-change review without overwriting local work.
+- Keep unresolved conflict records visible in Working Tree even when their local base SHA remains unchanged, preventing a subsequent refresh from overwriting them.
+- Clarify workspace hierarchy with a tinted repository indicator, a separate document-tab strip, an accent marker for the active tab and a distinct note header; preserve compact mobile layout and cover the desktop appearance with a screenshot-backed Chromium test.
+- Keep the active document tab visible when switching or opening documents in an overflowing tab strip; cover the narrow mobile layout in Chromium.
+- Close the mobile navigation drawer after opening a file, while keeping it open for folder navigation and preserving the desktop sidebar; cover note, binary-file and desktop behavior in Chromium.
+- Distinguish the selected destination folder from the active document in the workspace tree, with a quieter folder marker and Chromium visual-state coverage.
+- Highlight the active document in the workspace tree and automatically expand its ancestor folders when switching tabs; cover active-row state and visibility in Chromium.
+- Give file-tree action buttons item-specific accessible names so assistive technology can distinguish actions for different files and folders; cover folder and file labels in Chromium.
+- Give the icon-only mobile attachment-manager control an explicit accessible name and cover opening the manager at 320px in Chromium.
+- Keep the mobile Markdown note title on a full-width row above its document actions, with a 320px Chromium layout regression check.
+- Improve the no-active-document workspace state with clear guidance and a direct Create Note action, covered by a Chromium workflow and screenshot attachment.
+- Make local-storage error alerts match light, dark and OLED themes, with Chromium color and screenshot coverage.
+- Improve Markdown Preview reading mode with a centered 78ch text measure while keeping tables and fenced code full-width; leave Source and Live layouts unchanged, with Chromium regression coverage.
+- Keep keyboard focus inside Settings, Help and workspace action dialogs, and restore focus to the invoking control when they close.
+- Replace browser-native prompts and confirmations for workspace folder creation, rename, delete and unsaved binary-tab closing with a shared, theme-aware in-app action dialog; cover confirmation cancellation and acceptance in Chromium.
+- Make file-tree action menus dismiss consistently on outside click and Escape, matching the workspace Create menu; cover both dismissal paths in Chromium.
+- Update remaining workspace E2E workflows to interact with the in-app folder and note-deletion dialogs, including attachment cleanup and shared-folder image resolution.
+- Document the existing on-demand loading of format-specific viewers and clarify current per-format import, download/export and print capabilities.
+- Apply the selected GitNotes appearance to HTML viewer chrome and source scrollbars, with regression coverage for dark mode.
+- Refine the Settings dialog and workspace action menus, and map Office viewer chrome to the active GitNotes theme while preserving document page colors.
+- Preserve existing theme color values during the workspace visual refresh, retain compact binary-document action headers, and keep CodeMirror's line geometry unchanged for outline navigation.
+- Refresh the workspace shell with a calmer FileWorld-inspired visual direction: clearer top bar, lighter file navigation, cleaner document tabs and a more focused Markdown work surface. Preserve existing file/editor workflows and light, dark and OLED themes.
+- Constrain the HTML viewer to its host area so its source and rendered panes scroll internally instead of expanding the document layout.
+- Record verified clean baseline: `main` SHA `61c9a0fdd11d79d7aae090617db2f5a0d24286c7`, CI run [#1029](https://github.com/servitantgit/GitNote/actions/runs/49757631868); unit, Chromium E2E, production build, Firefox smoke and WebKit smoke all succeeded. One unrelated Chromium search-index test passed on retry.
 
 ### Added
 - Add local import, listing, opening and deletion for DOCX, XLSX, PPTX, Markdown, HTML, SVG and PDF, with browser-local editing and Blob saves through the locally vendored office-engine source.
