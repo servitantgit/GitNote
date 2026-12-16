@@ -323,7 +323,8 @@ test('upgrades a version 1 database without losing existing drafts', async ({ pa
   await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
   const stored = await readDatabase(page);
-  expect(stored.nativeVersion).toBe(130);
+  expect(stored.nativeVersion).toBe(140);
+  expect(stored.remotePathOperationsStoreExists).toBe(true);
   expect(stored.mutationLocksStoreExists).toBe(true);
   expect(stored.mutationLocks).toEqual([]);
   expect(stored.remoteFiles).toEqual([]);
@@ -517,7 +518,8 @@ test('adds remote manifest and mutation lock stores to schema version 11 without
   await page.goto('/app');
   await expect(page.getByRole('button', { name: 'Активний репозиторій' })).toBeVisible();
   const stored = await readDatabase(page);
-  expect(stored.nativeVersion).toBe(130);
+  expect(stored.nativeVersion).toBe(140);
+  expect(stored.remotePathOperationsStoreExists).toBe(true);
   expect(stored.mutationLocksStoreExists).toBe(true);
   expect(stored.mutationLocks).toEqual([]);
   expect(stored.notes).toContainEqual(expect.objectContaining({ id: noteId,
