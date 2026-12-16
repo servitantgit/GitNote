@@ -105,7 +105,7 @@ describe('document open workflow controller', () => {
     await harness.controller.openFileNode(remoteNode);
 
     expect(harness.dependencies.remoteOpen.openRemoteFile).toHaveBeenCalledWith(expect.objectContaining({
-      node: remoteNode, repository, requireActiveRepository: undefined,
+      node: remoteNode, repository,
     }));
     const request = vi.mocked(harness.dependencies.remoteOpen.openRemoteFile).mock.calls[0][0];
     request.onNoteMaterialized?.({ ...note, id: 'new-note' });
