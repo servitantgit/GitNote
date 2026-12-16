@@ -1,6 +1,6 @@
 # Stage 3.2.b — Single-active-account session lifecycle
 
-**Status:** Stage 3.2.b complete. All acceptance criteria passed on commit `23ee62daec9cf2942df3ee7e2b7d34197aa08434`, CI run #977 (`49688944112`), with all five jobs successful.  
+**Status:** Stage 3.2.b complete. All acceptance criteria passed on implementation commit `23ee62daec9cf2942df3ee7e2b7d34197aa08434`, CI run #977 (`49688944112`); the final E2E sequence correction is verified on `1e78dbedc2c9b624bd27b4c8b7bc9c260089ac3c`, CI #981 (`49691861209`), all five jobs successful.  
 **Verified implementation commit:** `23ee62daec9cf2942df3ee7e2b7d34197aa08434` (CI #977, all five jobs successful).  
 **Product decision:** GitNotes supports one active GitHub account per browser session. To use another account, the user logs out, the current session is safely closed and its account workspace cache is cleared, then the user logs in again. There is no account switcher, account registry, or simultaneous account workspace.
 
@@ -91,10 +91,12 @@ Confirmed on reviewed `main`:
 
 - Implementation and E2E validation commit: `23ee62daec9cf2942df3ee7e2b7d34197aa08434`, CI #977 (`49688944112`), all five jobs successful.
 - Documentation follow-up commit: `430313ec0ded1e9e5d11b53cc313264e1cf0aaeb`, CI #978 (`49689732709`), all five jobs successful.
-- The current `main` contains the verified implementation, same-account refresh assertion, cross-tab different-account gate, and superseded-plan documentation.
+- Final test commit `1e78dbedc2c9b624bd27b4c8b7bc9c260089ac3c`, CI #981 (`49691861209`): all five jobs successful. It closes the automatic GitHub repository picker before the E2E test opens the account menu after OAuth.
 
 ### Final CI validation history
 
 - CI #975 (`49687127271`) on `83822b03` passed all five jobs, including the new cross-tab account-owner gate.
 - CI #976 (`49688115334`) exposed an incorrect E2E assertion: after logout, restoreTabs=false correctly leaves no document open after refresh. The screenshot showed the authenticated workspace shell and the expected “Немає відкритого документа” state; no application defect was found.
 - The test now asserts the empty-document state after same-account refresh. CI #977 (`49688944112`) on `23ee62d` passed all five jobs.
+- CI #980 (`49690926453`) exposed another E2E sequence issue: the different-account OAuth flow correctly opened the repository picker, whose backdrop intercepted the account-menu click. The trace and screenshot confirmed the picker was open; application behavior was unchanged.
+- The test now explicitly closes that picker before opening the account menu. CI #981 (`49691861209`) on `1e78dbe` passed all five jobs.

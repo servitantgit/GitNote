@@ -1,7 +1,7 @@
 # Stage 3.2 — Single-active-account session lifecycle
 
 **Status:** Stage 3.2 complete. Implementation and CI evidence are recorded in [ACCOUNT-ISOLATION-STAGE-3-2-B-MIGRATION-MAP.md](ACCOUNT-ISOLATION-STAGE-3-2-B-MIGRATION-MAP.md).  
-**Verified implementation commit:** `23ee62daec9cf2942df3ee7e2b7d34197aa08434`; CI #977 passed all five jobs. Documentation follow-up `430313ec0ded1e9e5d11b53cc313264e1cf0aaeb` also passed CI #978.  
+**Verified implementation commit:** `23ee62daec9cf2942df3ee7e2b7d34197aa08434`; CI #977 passed all five jobs. Documentation reconciliation `77ff868681c0db95884c109ef5e1ff9a0ecfc188` was followed by the E2E sequence correction `1e78dbedc2c9b624bd27b4c8b7bc9c260089ac3c`; CI #981 passed all five jobs.  
 **Repository:** `servitantgit/GitNote`, `main`  
 **Approved product decision:** one active GitHub account at a time. To use another account, log out, clear the active workspace cache, then authenticate again.
 
