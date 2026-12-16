@@ -149,7 +149,7 @@ test('logout warns about local-only data, clears account data and preserves devi
   expect(githubWrites).toEqual([]);
 
   // A subsequent login with the same account starts from the cleared cache.
-  await page.goto('/#gh_token=same-account-token');
+  await page.goto('/?oauth=1#gh_token=same-account-token');
   await expect(page).toHaveURL('/app');
   const sameAccountLogoutButton = await openAccountMenu(page);
   await expect(sameAccountLogoutButton).toBeVisible();
@@ -175,7 +175,7 @@ test('logout warns about local-only data, clears account data and preserves devi
   await expect(page).toHaveURL('/');
 
   // A different account must not inherit the previous account's local workspace.
-  await page.goto('/#gh_token=different-account-token');
+  await page.goto('/?oauth=2#gh_token=different-account-token');
   await expect(page).toHaveURL('/app');
   const differentAccountLogoutButton = await openAccountMenu(page);
   await expect(differentAccountLogoutButton).toBeVisible();
