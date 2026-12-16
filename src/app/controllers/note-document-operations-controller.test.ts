@@ -28,7 +28,7 @@ function createHarness(overrides: Partial<NoteDocumentOperationsDependencies> = 
     closeTab: vi.fn(),
     makeReplacementNote: vi.fn(() => ({
       id: 'replacement', repositoryId: 'local-workspace', title: 'Без назви',
-      path: 'Notes/replacement.md', content: '', syncState: 'local', createdAt: 2, updatedAt: 2,
+      path: 'Notes/replacement.md', content: '', syncState: 'local' as const, createdAt: 2, updatedAt: 2,
     })),
     createWorkspaceDocument: vi.fn().mockResolvedValue(undefined),
     setNotes: vi.fn(),
