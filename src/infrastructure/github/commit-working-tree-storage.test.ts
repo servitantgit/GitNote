@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { records, tables, databaseMock } = vi.hoisted(() => {
+const { records, databaseMock } = vi.hoisted(() => {
   const names = ['remoteFiles', 'notes', 'binaryDocuments', 'remotePathOperations', 'remoteManifests'];
   const records = Object.fromEntries(names.map(name => [name, new Map<string, Record<string, any>>()])) as
     Record<string, Map<string, Record<string, any>>>;
@@ -27,7 +27,7 @@ const { records, tables, databaseMock } = vi.hoisted(() => {
       return callback();
     }),
   };
-  return { records, tables, databaseMock };
+  return { records, databaseMock };
 });
 vi.mock('../storage/database', () => ({ database: databaseMock }));
 
