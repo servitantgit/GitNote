@@ -23,35 +23,38 @@ The account database factory/session API and adapter factories added during that
 
 ## 3. Confirmed current implementation
 
-- GitHub identity verification exists before the authenticated workspace is rendered when a token is present.
-- The app uses the shared `gitnote-local` database and module-level storage services.
-- Logout checks unsaved document and binary state, pending operations, attachments and Working Tree changes; after explicit confirmation it invalidates some work, broadcasts logout, clears app-owned browser data, removes credentials, closes the database and redirects.
-- The cleanup retains the entire `settings` table, although it contains both device presentation preferences and workspace/account state. This requires field-level classification.
-- The global logout signal reaches other open tabs.
-- A route defect remains: `/app` without a token currently renders `App`. This must be corrected so unauthenticated access cannot mount workspace storage code.
-- The existing invalidation covers pending document saves and remote opens; all other async write paths still need an audit for late writes after logout.
+- GitHub identity is verified through `/user` before the authenticated workspace mounts. Missing, invalid or unverifiable identity fails closed.
+- The authenticated runtime uses one shared `gitnote-local` Dexie database and the existing module-level storage services. There are no per-account database namespaces or account-switching UI.
+- A verified account ID claims the shared workspace through the cross-tab mutation lock. A second tab authenticated as a different account is blocked before `<App />` mounts.
+- Logout checks unsaved documents, binary edits, attachments and active operations. After explicit confirmation it invalidates pending work, advances the shared session generation, broadcasts logout, clears workspace data and app-owned caches, removes credentials, releases the account claim, closes the database and redirects.
+- Every Dexie table has session-generation write guards. GitHub API requests reject stale sessions. Tests cover a deferred write from another tab even when logout notifications are suppressed.
+- Logout retains only classified device preferences: `theme`, `density`, `defaultMode`, `editorFontSize`, `lineWrapping`, `lineNumbers`, `outlineOpenByDefault`, `minimapOpenByDefault`, `rememberSidebarState`, and `sidebarOpen`. Workspace-scoped `restoreTabs` resets to `false`.
+- E2E coverage verifies account A → logout/cleanup → same-account re-login and refresh → different-account login without A data; a different account in a concurrent tab is blocked until logout.
+- The complete execution record and CI evidence are in [ACCOUNT-ISOLATION-STAGE-3-2-B-MIGRATION-MAP.md](./ACCOUNT-ISOLATION-STAGE-3-2-B-MIGRATION-MAP.md).
 
 ## 4. Scope and implementation order
 
-See the migration map for the detailed checklist. The required order is:
+All five steps are complete:
 
-1. Enforce the authenticated route boundary.
-2. Make logout a hard session boundary and prevent late writes.
-3. Verify complete workspace/cache cleanup and classify preferences.
-4. Remove unused multi-account database/session scaffolding.
-5. Add login A → logout → login B and deferred-operation regression tests, then require green full CI.
+1. [x] Enforce the authenticated route boundary.
+2. [x] Make logout a hard session boundary and prevent late writes.
+3. [x] Verify complete workspace/cache cleanup and classify preferences.
+4. [x] Remove or confirm absence of unused multi-account database/session scaffolding.
+5. [x] Add login A → logout → login B and deferred-operation regression tests; require green full CI.
 
-No editor redesign, remote-first loading change, Git workflow rewrite, Zustand refactor or general DI rewrite is part of this stage.
+No editor redesign, remote-first loading change, Git workflow rewrite, Zustand refactor or general DI rewrite was part of this stage.
 
 ## 5. Completion criteria
 
-Stage 3.2 is complete only when:
-- unauthenticated `/app` never mounts the workspace;
-- logout preserves the existing explicit unsaved-work confirmation;
-- all account/workspace cache data is cleared before a new account starts;
-- operations from the old session cannot write after logout;
-- device preferences persist only when explicitly classified as device-level;
-- login A → logout → login B shows no data from A;
-- all required CI jobs are green on the exact completion commit.
+All criteria are satisfied:
 
-The prior multi-account isolation criteria, including parallel account DB tests, are no longer completion requirements.
+- [x] Unauthenticated `/app` never mounts the workspace.
+- [x] Logout preserves explicit unsaved-work confirmation and cancellation.
+- [x] All account/workspace cache data is cleared before a new account starts.
+- [x] Operations from the old session cannot write after logout, including delayed cross-tab work.
+- [x] Device preferences persist only when explicitly classified as device-level.
+- [x] Login A → logout → login B shows no data from A; concurrent different-account tabs are blocked.
+- [x] All five CI jobs are green on the implementation-validation commit. The final documentation-only commit also passed all five jobs.
+
+Implementation validation: commit `23ee62daec9cf2942df3ee7e2b7d34197aa08434`, CI #977.  
+Final documentation validation: commit `1c4f2b00099f540e6f92d940dec09b90641f3578`, CI #979.
