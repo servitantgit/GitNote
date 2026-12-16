@@ -21,7 +21,7 @@
 ### 2. Відкриття файлів і внутрішніх посилань
 
 - Винести orchestration `openFileNode` та `openWorkspaceLink) у чітко названий application workflow controller.
-- Зберегти remote lazy-fetch: не завантажувати весь репозиторій або непотрібні blob-и.
+- Зберегти remote lazy-fetch: не завантажувати весь репозиторій або непотрібні blob-и. Обов'язково зберегти детальну діагностику internal-link failures: repository/branch/source/target, remote tree, exact-path match, blob/cache/document stages та GitHub API status/endpoint.
 - Зберегти remote/local branching, workspace confirmation, path resolution, manifest/tree lookup, stale-operation guards, diagnostics та наявні помилки.
 - Controller отримує залежності через явний typed interface; не імпортує React UI або App-компоненти.
 
@@ -62,7 +62,7 @@
 1. Перед кожною зміною звіряти актуальний `main` і required CI.
 2. Реалізовувати кроки вузькими логічними змінами; не маскувати червоні тести послабленням assertions.
 3. Якщо CI падає, спершу встановити root cause за `docs/AGENT.md`, а не робити серію припущених виправлень.
-4. Не зливати PR, доки всі required jobs не завершилися успішно на його точному head SHA.
+4. Не зливати PR, доки всі required jobs не завершилися успішно на його точному head SHA. Не послаблювати наявний Chromium assertion для internal-link diagnostics.
 5. План закривається лише після виконання кроків 1–4, зеленого CI, перевіреного diff та оновлення цього документа.
 
 ## Журнал виконання
