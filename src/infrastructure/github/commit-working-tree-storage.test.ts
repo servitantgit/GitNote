@@ -134,7 +134,7 @@ describe('commitWorkingTree remote-only operations', () => {
       headSha: 'head-two',
       files: [{
         path: 'Archive/README.md', sha: 'rewritten-blob',
-        size: Buffer.byteLength('# Rewritten links'), mode: originalFile.mode, kind: 'note',
+        size: new TextEncoder().encode('# Rewritten links').byteLength, mode: originalFile.mode, kind: 'note',
       }],
     });
     expect(records.remoteFiles.get(repositoryId + ':Archive/README.md')).toMatchObject({
