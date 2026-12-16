@@ -23,6 +23,10 @@ export interface RemoteMarkdownLinkRewriteRuntime {
 const MARKDOWN_EXTENSION = /\.(?:md|markdown|mdown|mkd)$/i;
 const MAX_CONCURRENT_BLOB_READS = 4;
 
+export function isRemoteMarkdownPath(path: string): boolean {
+  return MARKDOWN_EXTENSION.test(path);
+}
+
 /**
  * Scans unopened Markdown files in a captured remote manifest for links affected
  * by an explicit path relocation. It returns only changed bodies and never

@@ -950,3 +950,5 @@ html[data-theme="black"] .html-document-viewer .de-root {
 .document-tab.inactive:not(.active):hover {
   background: color-mix(in srgb, var(--muted) 18%, var(--panel)) !important;
 }
+
+.storage-notice{margin:0 clamp(16px,5vw,68px) 10px;padding:9px 12px;border:1px solid var(--border);border-radius:7px;background:var(--panel);color:var(--text);font-size:12px}

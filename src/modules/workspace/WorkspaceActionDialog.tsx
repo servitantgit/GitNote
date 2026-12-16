@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type MouseEvent, type KeyboardEvent } from 'react';
-import { AlertTriangle, FilePlus2, GitBranch, Pencil, Trash2, X } from 'lucide-react';
+import { AlertTriangle, FilePlus2, GitBranch, LoaderCircle, Pencil, Trash2, X } from 'lucide-react';
 import { useModalDialog } from '../../shared/ui/use-modal-dialog';
 import './workspace-action-dialog.css';
 
@@ -34,7 +34,17 @@ type ConfirmRequest = {
   warning?: boolean;
 };
 
-export type WorkspaceActionDialogRequest = PromptRequest | ConfirmRequest | VersionChoiceRequest;
+export type WorkspaceActionDialogProgressRequest = {
+  id: number;
+  type: 'progress';
+  title: string;
+  message: string;
+  completed: number;
+  total: number;
+  currentPath: string;
+};
+
+export type WorkspaceActionDialogRequest = PromptRequest | ConfirmRequest | VersionChoiceRequest | WorkspaceActionDialogProgressRequest;
 export type WorkspaceActionDialogResult = string | boolean | null;
 
 interface Props {
@@ -46,16 +56,18 @@ export function WorkspaceActionDialog({ request, onResolve }: Props) {
   const dialogRef = useModalDialog<HTMLElement>();
   const [value, setValue] = useState(request.type === 'prompt' ? request.initialValue : '');
   const closeOnBackdrop = (event: MouseEvent<HTMLDivElement>) => {
+    if (request.type === 'progress') return;
     if (event.target === event.currentTarget) onResolve(request.type === 'prompt' ? null : request.type === 'version-choice' ? null : false);
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (request.type === 'progress') return;
     if (event.key === 'Escape') onResolve(request.type === 'prompt' ? null : false);
   };
   const submitPrompt = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     onResolve(value);
   };
-  const Icon = request.type === 'prompt'
+  const Icon = request.type === 'progress' ? LoaderCircle : request.type === 'prompt'
     ? request.title === 'Створити папку' ? FilePlus2 : Pencil
     : request.type === 'version-choice' ? GitBranch
       : request.warning || request.danger ? AlertTriangle : Trash2;
@@ -68,7 +80,7 @@ export function WorkspaceActionDialog({ request, onResolve }: Props) {
             <Icon size={18} />
             <h2 id="workspace-action-title">{request.title}</h2>
           </div>
-          <button type="button" className="icon-button" aria-label="Закрити діалог" onClick={() => onResolve(request.type === 'prompt' ? null : false)}><X size={18} /></button>
+          {request.type !== 'progress' && <button type="button" className="icon-button" aria-label="Закрити діалог" onClick={() => onResolve(request.type === 'prompt' ? null : false)}><X size={18} /></button>}
         </header>
         {request.type === 'prompt' ? (
           <form className="workspace-action-form" onSubmit={submitPrompt}>
@@ -80,6 +92,15 @@ export function WorkspaceActionDialog({ request, onResolve }: Props) {
               <button type="submit" className="primary">{request.confirmLabel}</button>
             </footer>
           </form>
+        ) : request.type === 'progress' ? (
+          <div className="workspace-action-content workspace-action-progress">
+            <p>{request.message}</p>
+            <progress aria-label="Прогрес перевірки Markdown-посилань" value={request.completed} max={Math.max(1, request.total)} />
+            <p className="workspace-action-details" role="status">
+              {request.completed} / {request.total}
+              {request.currentPath ? ` · ${request.currentPath}` : ''}
+            </p>
+          </div>
         ) : request.type === 'version-choice' ? (
           <div className="workspace-action-content">
             <p>{request.message}</p>
