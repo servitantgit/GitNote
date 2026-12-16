@@ -40,8 +40,11 @@
 
 ### A-01. Гонка під час flush локального autosave
 
+**Виправлення:** `src/app/hooks/useDocumentSave.ts` використовує per-document `dirtyGenerations`, тому завершення старого flush не очищає dirty marker новішого редагування. Регресійні тести: [useDocumentSave.test.ts](../src/app/hooks/useDocumentSave.test.ts) — `does not clear a newer edit when an older flush finishes`, `does not clear a newer title edit when an older flush finishes`, а також follow-up autosave та error-path перевірки.
+
+
 **Пріоритет: P1 — ризик втрати користувацьких змін.**  
-**Статус: підтверджено кодовим шляхом; потрібен детермінований regression test.**
+**Статус: виправлено через `dirtyGenerations`; regression tests проходять у поточному main.**
 
 Докази:
 
