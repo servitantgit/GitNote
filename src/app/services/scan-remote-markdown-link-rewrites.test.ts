@@ -16,7 +16,6 @@ describe('scanRemoteMarkdownLinkRewrites', () => {
       'guide-sha': '[Index](index.md)',
     })[sha] ?? '');
     const changes = new Map([
-      ['Notes/index.md', 'Archive/index.md'],
       ['Notes/guide.md', 'Archive/guide.md'],
       ['Images/photo.png', 'Media/photo.png'],
     ]);
@@ -27,12 +26,12 @@ describe('scanRemoteMarkdownLinkRewrites', () => {
       {
         sourcePath: 'Notes/guide.md', currentPath: 'Archive/guide.md',
         sha: 'guide-sha', mode: '100644', size: 50,
-        content: '[Index](index.md)',
+        content: '[Index](../Notes/index.md)',
       },
       {
-        sourcePath: 'Notes/index.md', currentPath: 'Archive/index.md',
+        sourcePath: 'Notes/index.md', currentPath: 'Notes/index.md',
         sha: 'index-sha', mode: '100644', size: 40,
-        content: '[Guide](guide.md)\n![Photo](../Media/photo.png)',
+        content: '[Guide](../Archive/guide.md)\n![Photo](../Media/photo.png)',
       },
     ]);
     expect(readTextBlob).toHaveBeenCalledTimes(2);
