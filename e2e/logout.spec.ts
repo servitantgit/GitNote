@@ -374,7 +374,7 @@ test('prevents a different GitHub account from mounting the shared workspace in 
 
 
 
-test('clears a GitHub draft created through the UI before a different account opens its workspace', async ({ page }) => {
+test('clears a GitHub note edited through the UI before a different account opens its workspace', async ({ page }) => {
   const writes: string[] = [];
   await page.route('https://api.github.com/**', async route => {
     if (route.request().method() === 'OPTIONS') {
@@ -439,10 +439,9 @@ test('clears a GitHub draft created through the UI before a different account op
   const accountARepositories = page.getByRole('dialog', { name: 'Репозиторії GitHub' });
   await expect(accountARepositories).toBeVisible();
   await page.getByRole('button', { name: 'Відкрити owner-a/notes', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'README-A.md', exact: true })).toBeVisible();
-
-  await page.getByRole('button', { name: 'Створити', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Створити нотатку' }).click();
+  await page.getByRole('button', { name: 'README-A.md', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'README-A.md', exact: true })).toBeVisible();
+  await expect(page.locator('.cm-content')).toContainText('# README-A.md');
   await page.getByLabel('Назва нотатки').fill('Account A private draft');
   await page.locator('.cm-content').fill('# Account A private content');
 

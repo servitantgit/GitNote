@@ -107,7 +107,7 @@ Confirmed on reviewed `main`:
 A further Chromium E2E scenario exercises the real workspace UI rather than seeding a synthetic note record:
 
 - Authenticate as account A and connect its GitHub repository.
-- Create and edit an unsaved note through the workspace UI; verify its VFS entry is visible in the file tree and its content is persisted in the working cache.
+- Open a remote note and edit it through the workspace UI; verify its VFS entry is visible in the file tree and its content is persisted in the working cache.
 - Confirm logout warns about the unsaved GitHub work, then explicitly clear the session.
 - Authenticate as account B, connect B's repository, and verify A's note is absent from both the visible tree and the notes/fileNodes stores.
 - Reload B's workspace and repeat the visibility assertion.

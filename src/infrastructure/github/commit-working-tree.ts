@@ -159,7 +159,7 @@ export async function commitWorkspaceDocument(
           await database.binaryDocuments.put(record);
         }
       }
-      if (manifest && nextManifest && manifestStillCurrent) {
+      if (manifest && nextManifest && (manifestStillCurrent || manifestAlreadyUpdated)) {
         await database.remoteManifests.put({
           ...nextManifest, id: remoteManifestId(repositoryId, branch),
         });
@@ -297,7 +297,7 @@ export async function commitWorkingTree(
           }
         }
 
-        if (manifest && nextManifest && manifestStillCurrent) {
+        if (manifest && nextManifest && (manifestStillCurrent || manifestAlreadyUpdated)) {
           await database.remoteManifests.put({
             ...nextManifest, id: remoteManifestId(repositoryId, branch),
           });
