@@ -131,13 +131,14 @@ export async function cacheRemoteWorkspaceFile(
   if (!file.sha.trim()) throw new Error(`Missing remote blob SHA for "${file.path}".`);
 
   return database.transaction(
-    'rw', database.fileNodes, database.notes, database.binaryDocuments, database.remoteFiles,
+    'rw', database.fileNodes, database.notes, database.binaryDocuments, database.remoteFiles, database.remotePathOperations,
     async () => {
-      const [nodes, notes, binaries, baselines] = await Promise.all([
+      const [nodes, notes, binaries, baselines, pathOperations] = await Promise.all([
         database.fileNodes.where('repositoryId').equals(repositoryId).toArray(),
         database.notes.where('repositoryId').equals(repositoryId).toArray(),
         database.binaryDocuments.where('repositoryId').equals(repositoryId).toArray(),
         database.remoteFiles.where('repositoryId').equals(repositoryId).toArray(),
+        database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray(),
       ]);
       const existingNode = nodes.find(node => node.path === file.path);
       if (existingNode) {
@@ -145,12 +146,17 @@ export async function cacheRemoteWorkspaceFile(
         if (existingNode.kind === 'folder') throw new Error(`A workspace folder already occupies "${file.path}".`);
         if (!manifestFile) throw new Error(`Remote manifest metadata is required to materialize "${file.path}".`);
       }
-
-      if (manifestFile && (manifestFile.path !== file.path || manifestFile.sha !== file.sha
+      const pathOperation = pathOperations.find(operation => operation.currentPath === file.path);
+      const baselinePath = pathOperation?.sourcePath ?? file.path;
+      if (pathOperation && (pathOperation.sha !== file.sha || pathOperation.mode !== file.mode
+        || pathOperation.kind !== file.kind || pathOperation.size !== manifestFile?.size)) {
+        throw new Error(`Moved remote file "${file.path}" no longer matches its original blob metadata.`);
+      }
+      if (manifestFile && (manifestFile.path !== baselinePath || manifestFile.sha !== file.sha
         || manifestFile.mode !== file.mode || manifestFile.kind !== file.kind)) {
         throw new Error(`Downloaded file "${file.path}" does not match its remote manifest entry.`);
       }
-      const baseline = baselines.find(item => item.path === file.path);
+      const baseline = baselines.find(item => item.path === baselinePath);
       if (baseline && (baseline.sha !== file.sha || baseline.mode !== file.mode || baseline.kind !== file.kind)) {
         throw new Error(`Remote file "${file.path}" changed since the local repository baseline. Check GitHub changes before opening it.`);
       }
@@ -218,9 +224,10 @@ export async function cacheRemoteWorkspaceFile(
         };
       await database.fileNodes.put(node);
       await database.remoteFiles.put({
-        id: baseline?.id ?? `${repositoryId}:${file.path}`,
-        repositoryId, path: file.path, sha: file.sha, mode: file.mode, documentId: id, kind: file.kind,
+        id: baseline?.id ?? `${repositoryId}:${baselinePath}`,
+        repositoryId, path: baselinePath, sha: file.sha, mode: file.mode, documentId: id, kind: file.kind,
       });
+      if (pathOperation) await database.remotePathOperations.delete(pathOperation.id);
       return node;
     },
   );

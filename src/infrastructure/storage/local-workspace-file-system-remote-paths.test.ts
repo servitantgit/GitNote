@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { records, tables, databaseMock } = vi.hoisted(() => {
-  const names = ['fileNodes', 'notes', 'binaryDocuments', 'noteAttachments', 'remoteManifests', 'remotePathOperations'];
+  const names = ['fileNodes', 'notes', 'binaryDocuments', 'noteAttachments', 'remoteManifests', 'remotePathOperations', 'remoteFiles'];
   const records = Object.fromEntries(names.map(name => [name, new Map<string, Record<string, any>>()])) as
     Record<string, Map<string, Record<string, any>>>;
   const matches = (record: Record<string, any>, index: string, value: unknown): boolean => {
@@ -167,5 +167,32 @@ describe('remote-only workspace path operations', () => {
     });
     expect(records.fileNodes.size).toBe(1);
     expect(records.fileNodes.has('docs-folder')).toBe(true);
+  });
+
+  it('materializes a moved remote-only file at its current path while transferring its baseline to the original path', async () => {
+    records.fileNodes.set('archive-folder', folder('archive-folder', 'Archive'));
+    records.fileNodes.set('moved-remote-file', remoteNode('moved-remote-file', 'Archive/readme.md'));
+    const operation = {
+      id: 'remote-path:' + repositoryId + ':' + fileA.path,
+      repositoryId, sourcePath: fileA.path, currentPath: 'Archive/readme.md',
+      sha: fileA.sha, mode: fileA.mode, size: fileA.size, kind: fileA.kind, updatedAt: 2,
+    };
+    records.remotePathOperations.set(operation.id, operation);
+    const downloaded = {
+      kind: 'note' as const, path: 'Archive/readme.md', sha: fileA.sha,
+      mode: fileA.mode, content: '# Cached after move',
+    };
+
+    const { cacheRemoteWorkspaceFile } = await import('./local-workspace-file-system');
+    const cachedNode = await cacheRemoteWorkspaceFile(repositoryId, downloaded, { ...fileA });
+
+    expect(cachedNode).toMatchObject({ path: 'Archive/readme.md', documentId: expect.any(String) });
+    expect([...records.notes.values()]).toContainEqual(expect.objectContaining({
+      path: 'Archive/readme.md', content: '# Cached after move', baseSha: fileA.sha,
+    }));
+    expect([...records.remoteFiles.values()]).toContainEqual(expect.objectContaining({
+      path: fileA.path, sha: fileA.sha, documentId: cachedNode.documentId,
+    }));
+    expect(records.remotePathOperations.size).toBe(0);
   });
 });

@@ -1,5 +1,6 @@
 import type { DocumentMeta, DocumentRead, DocumentRecord } from '../../core/domain/document-source';
 import type { RemoteRepositoryManifest, RemoteManifestFile } from '../../core/domain/remote-manifest';
+import type { RemotePathOperation } from '../../core/domain/remote-path-operations';
 import type { WorkspaceFileNode } from '../../core/domain/workspace-file-system';
 import type { WorkspaceRepository } from '../../core/domain/workspace';
 import { documentSource } from '../../infrastructure/storage/local-document-source';
@@ -39,6 +40,7 @@ export interface RemoteFileOpenContext {
 export interface RemoteFileOpenRuntime {
   readAccessToken(): string | null;
   getManifest(repositoryId: string, branch: string): Promise<RemoteRepositoryManifest | undefined>;
+  getPathOperation(repositoryId: string, currentPath: string): Promise<RemotePathOperation | undefined>;
   createClient(token: string, owner: string, repository: string): GitHubClient;
   downloadFile(client: GitHubClient, snapshot: { headSha: string; files: Array<{ path: string; sha: string; size: number; mode: '100644' | '100755' }> }, path: string): Promise<RemoteWorkspaceImportFile | null>;
   cacheFile(repositoryId: string, downloaded: RemoteWorkspaceImportFile, remoteFile: RemoteManifestFile): Promise<{ documentId?: string }>;
@@ -49,6 +51,7 @@ export interface RemoteFileOpenRuntime {
 export const defaultRemoteFileOpenRuntime: RemoteFileOpenRuntime = {
   readAccessToken: readGitHubAccessToken,
   getManifest: (repositoryId, branch) => remoteManifestStore.get(repositoryId, branch),
+  getPathOperation: (repositoryId, currentPath) => remoteManifestStore.getPathOperation(repositoryId, currentPath),
   createClient: (token, owner, repository) => new GitHubClient(token, owner, repository),
   downloadFile: downloadGitHubRepositoryFile,
   cacheFile: cacheRemoteWorkspaceFile,
@@ -80,7 +83,9 @@ export async function openRemoteWorkspaceFile(
 
   const branch = repository.selectedBranch ?? repository.defaultBranch;
   const manifest = await runtime.getManifest(node.repositoryId, branch);
-  const remoteFile = manifest?.files.find(file => file.path === node.path);
+  const pathOperation = await runtime.getPathOperation(node.repositoryId, node.path);
+  const remotePath = pathOperation?.sourcePath ?? node.path;
+  const remoteFile = manifest?.files.find(file => file.path === remotePath);
   if (!manifest || !remoteFile) {
     throw new Error(`Файл "${node.path}" відсутній у збереженому manifest гілки "${branch}". Оновіть дерево GitHub.`);
   }
@@ -106,14 +111,15 @@ export async function openRemoteWorkspaceFile(
   const downloaded = await runtime.downloadFile(client, {
     headSha: manifest.headSha,
     files: [{ path: remoteFile.path, sha: remoteFile.sha, size: remoteFile.size, mode: remoteFile.mode }],
-  }, node.path);
+  }, remoteFile.path);
   if (!downloaded) throw new Error(`Не вдалося завантажити "${node.path}" за SHA з manifest.`);
   request.onProgress?.('blobDownload', `downloaded; kind=${downloaded.kind}`);
 
   // Cache immutable remote content even if navigation changed while downloading.
   // Only the active UI/document side effects are guarded by the sequence below.
   request.onProgress?.('localCache', 'caching');
-  const cachedNode = await runtime.cacheFile(node.repositoryId, downloaded, remoteFile);
+  const downloadedAtCurrentPath = downloaded.path === node.path ? downloaded : { ...downloaded, path: node.path };
+  const cachedNode = await runtime.cacheFile(node.repositoryId, downloadedAtCurrentPath, remoteFile);
   const documentId = cachedNode.documentId;
   request.onProgress?.('localCache', `cached; documentId=${documentId ?? '(missing)'}`);
   if (!documentId) throw new Error(`Файл "${node.path}" не отримав локальний document ID після завантаження.`);

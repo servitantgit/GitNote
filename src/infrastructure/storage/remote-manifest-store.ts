@@ -1,4 +1,5 @@
 import { createRemoteRepositoryManifest, type RemoteRepositoryManifest } from '../../core/domain/remote-manifest';
+import type { RemotePathOperation } from '../../core/domain/remote-path-operations';
 import { parentWorkspacePath, workspacePathName, type WorkspaceFileNode } from '../../core/domain/workspace-file-system';
 import { database, type StoredRemoteRepositoryManifest } from './database';
 
@@ -11,6 +12,10 @@ export function remoteManifestId(repositoryId: string, branch: string): string {
 export const remoteManifestStore = {
   async get(repositoryId: string, branch: string): Promise<StoredRemoteRepositoryManifest | undefined> {
     return database.remoteManifests.get(remoteManifestId(repositoryId, branch));
+  },
+  async getPathOperation(repositoryId: string, currentPath: string): Promise<RemotePathOperation | undefined> {
+    const operations = await database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray();
+    return operations.find(operation => operation.currentPath === currentPath);
   },
   async listForRepository(repositoryId: string): Promise<StoredRemoteRepositoryManifest[]> {
     return database.remoteManifests.where('repositoryId').equals(repositoryId).toArray();

@@ -28,6 +28,7 @@ function makeRuntime(downloaded: RemoteWorkspaceImportFile | null = {
   return {
     readAccessToken: vi.fn(() => 'token'),
     getManifest: vi.fn(async () => manifest),
+    getPathOperation: vi.fn(async () => undefined),
     createClient: vi.fn(() => ({} as never)),
     downloadFile: vi.fn(async () => downloaded),
     cacheFile: vi.fn(async () => ({ documentId: 'doc-1' })),
@@ -35,6 +36,7 @@ function makeRuntime(downloaded: RemoteWorkspaceImportFile | null = {
     readNote: vi.fn(async () => ({ content: '# Hello', baseSha: 'blob-1' })),
   } as unknown as RemoteFileOpenRuntime & {
     getManifest: ReturnType<typeof vi.fn>;
+    getPathOperation: ReturnType<typeof vi.fn>;
     downloadFile: ReturnType<typeof vi.fn>;
     cacheFile: ReturnType<typeof vi.fn>;
     listNoteMetadata: ReturnType<typeof vi.fn>;
@@ -156,5 +158,31 @@ describe('openRemoteWorkspaceFile', () => {
     expect(request.openBinaryDocument).toHaveBeenCalledWith('doc-1');
     expect(request.openNote).not.toHaveBeenCalled();
     expect(runtime.listNoteMetadata).not.toHaveBeenCalled();
+  });
+
+  it('opens a remote-only file after it has been moved by resolving its original manifest path', async () => {
+    const movedNode = { ...node, path: 'Archive/readme.md', parentPath: 'Archive', name: 'readme.md' };
+    const sourceFile = manifest.files[0];
+    const movedOperation = {
+      id: 'remote-path:repo-1:Notes/readme.md', repositoryId: 'repo-1',
+      sourcePath: 'Notes/readme.md', currentPath: 'Archive/readme.md',
+      sha: sourceFile.sha, mode: sourceFile.mode, size: sourceFile.size, kind: sourceFile.kind, updatedAt: 2,
+    };
+    const downloaded: RemoteWorkspaceImportFile = {
+      kind: 'note', path: sourceFile.path, sha: sourceFile.sha, mode: sourceFile.mode, content: '# Hello',
+    };
+    const runtime = makeRuntime(downloaded);
+    runtime.getPathOperation.mockResolvedValue(movedOperation);
+    const request = makeRequest({ node: movedNode });
+
+    await openRemoteWorkspaceFile(request, current, runtime);
+
+    expect(runtime.downloadFile).toHaveBeenCalledWith(
+      expect.anything(),
+      { headSha: manifest.headSha, files: [{ path: sourceFile.path, sha: sourceFile.sha, size: sourceFile.size, mode: sourceFile.mode }] },
+      sourceFile.path,
+    );
+    expect(runtime.cacheFile).toHaveBeenCalledWith('repo-1', { ...downloaded, path: movedNode.path }, sourceFile);
+    expect(request.openNote).toHaveBeenCalledOnce();
   });
 });
