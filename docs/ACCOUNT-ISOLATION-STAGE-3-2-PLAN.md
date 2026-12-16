@@ -59,3 +59,4 @@ All criteria are satisfied:
 
 Implementation validation: commit `23ee62daec9cf2942df3ee7e2b7d34197aa08434`, CI #977.  
 Final documentation validation: commit `1c4f2b00099f540e6f92d940dec09b90641f3578`, CI #979.
+Supplemental UI-level account-isolation regression: code commit `2f3ac20eaa5eb83d2d5b70a6a6de66bb43feb4ee`, CI #1026 (`49756050509`), all five jobs successful; 433 unit tests and 109 Chromium E2E tests passed.

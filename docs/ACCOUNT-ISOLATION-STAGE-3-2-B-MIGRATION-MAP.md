@@ -112,4 +112,6 @@ A further Chromium E2E scenario exercises the real workspace UI rather than seed
 - Authenticate as account B, connect B's repository, and verify A's note is absent from both the visible tree and the notes/fileNodes stores.
 - Reload B's workspace and repeat the visibility assertion.
 
-This supplements the existing table-by-table cleanup and deferred cross-tab write tests. Validation is pending on the commit that introduces this scenario.
+This supplements the existing table-by-table cleanup and deferred cross-tab write tests.
+
+Validation: CI #1026 (`49756050509`) on code commit `2f3ac20eaa5eb83d2d5b70a6a6de66bb43feb4ee` passed all five jobs: 433 unit tests, 109 Chromium E2E tests, Firefox smoke, WebKit smoke and production build.
