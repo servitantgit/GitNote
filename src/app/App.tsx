@@ -24,7 +24,7 @@ import { cacheRemoteMarkdownLinkRewrites, cacheRemoteWorkspaceFile, workspaceFil
 import { resolveRemoteWorkspaceConflict } from '../infrastructure/storage/remote-workspace-conflicts';
 import { resolveLocalWorkspaceImage } from '../infrastructure/storage/local-workspace-image-resolver';
 import { downloadRemoteWorkspaceImage } from '../infrastructure/github/remote-workspace-image-resolver';
-import { isWorkspaceSystemFile, parentWorkspacePath, resolveWorkspaceLinkPath, validateWorkspaceName, workspacePathName, type WorkspaceFileNode } from '../core/domain/workspace-file-system';
+import { isWorkspaceSystemFile, resolveWorkspaceLinkPath, validateWorkspaceName, type WorkspaceFileNode } from '../core/domain/workspace-file-system';
 import { readWorkingTree } from '../infrastructure/storage/local-working-tree';
 import type { RemoteRepositoryInspection } from '../core/domain/remote-repository';
 import { getImportableDocumentExtensions, canImportDocument, resolveDocumentOpenTarget } from '../core/domain/document-opening';
@@ -34,7 +34,7 @@ import { downloadDocument } from '../modules/documents/document-download';
 import { printMarkdownDocument } from '../modules/documents/markdown-print';
 import { workspaceTabDocumentId, workspaceTabDocumentType } from '../core/domain/workspace';
 
-import { base64ToBytes, GitHubApiError, GitHubClient, type GitHubUser } from '../infrastructure/github/github-client';
+import { base64ToBytes, GitHubClient, type GitHubUser } from '../infrastructure/github/github-client';
 import { commitWorkspaceDocument } from '../infrastructure/github/commit-working-tree';
 import { executeWorkingTreeCommit } from './services/execute-working-tree-commit';
 import { createGitHubRepositoryManifest, downloadGitHubRepositoryFile, readGitHubRepositoryManifest } from '../infrastructure/github/github-repository-loader';
@@ -83,10 +83,6 @@ function makeNote(title = 'Без назви', content = '', parentPath = '', re
 
 function tabForNote(note: DocumentRecord, branch = 'main') {
   return { id: `note:${note.id}`, repositoryId: note.repositoryId, branch, documentType: 'note' as const, documentId: note.id, noteId: note.id, title: note.title || 'Без назви', openedAt: Date.now() };
-}
-
-function tabForBinary(document: Pick<BinaryDocumentRecord, 'id' | 'repositoryId' | 'title'>, branch = 'main') {
-  return { id: `binary:${document.id}`, repositoryId: document.repositoryId, branch, documentType: 'binary' as const, documentId: document.id, title: document.title, openedAt: Date.now() };
 }
 
 export function App() {
@@ -851,7 +847,7 @@ export function App() {
     persistWorkspace,
     remoteOpen,
     refreshRemoteDocument: (documentId: string, documentType: 'note' | 'binary', repositoryId: string, branch: string, sequence: number) =>
-      refreshRemoteDocumentRef.current?.(documentId, documentType, repositoryId, branch, sequence),
+      refreshRemoteDocumentRef.current?.(documentId, documentType, repositoryId, branch, sequence) ?? Promise.resolve(),
     setStartupRemoteTab: (key: string) => { startupRemoteTabRef.current = key; },
     requestConfirmation: requestWorkspaceConfirmation,
     refreshFileNodes,
