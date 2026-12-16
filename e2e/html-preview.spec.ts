@@ -92,8 +92,7 @@ test('blocks HTML scripts, network egress and form submission by default', async
     '/collect?kind=fetch',
     '/collect?kind=xhr',
     '/collect?kind=image',
-    '/collect?kind=redirect',
-    '/collect?kind=redirected',
+    '/redirect',
   ]));
 
   await preview.getByRole('button', { name: 'Submit external form' }).click();
