@@ -14,6 +14,7 @@ describe('single active workspace database', () => {
     expect(DATABASE_NAME).toBe('gitnote-local');
     const database = new GitNotesDatabase(DATABASE_NAME);
     expect(database.tables.map(table => table.name)).toContain('mutationLocks');
+    expect(database.tables.map(table => table.name)).toContain('remotePathOperations');
     expect(() => database.assertSessionOpen()).not.toThrow();
     database.lockWrites();
     expect(() => database.assertSessionOpen()).toThrow('GitNotes session is closing.');

@@ -145,7 +145,7 @@ This is a product decision and a Stage 7 gate:
 ## 9. Test sequence
 
 1. Pure domain tests for clean manifest entries, remote-only rename/delete, repeated moves, move-back cancellation, folder prefix mapping, collision rejection and conflict marking.
-2. Dexie v13→v14 additive migration test (if the proposed table is selected); existing notes, binaries, fileNodes, remoteFiles and remoteManifests must remain intact.
+2. Dexie v13→v14 additive migration: add the branch-scoped remotePathOperations table without changing existing rows or table definitions; existing notes, binaries, fileNodes, remoteFiles and remoteManifests must remain intact.
 3. Storage tests proving rename/move/delete operations are atomic with VFS changes and do not create note/binary records.
 4. Projection tests proving moved/deleted source paths are not resurrected by persistRemoteManifestWorkspace.
 5. Materialization test proving a moved remote-only file downloads by source SHA and creates a document with the destination path and original source baseline.
@@ -186,3 +186,14 @@ This is a product decision and a Stage 7 gate:
 - Do not claim complete link maintenance if any candidate could not be read or any required write could not be committed. Keep pending local operations recoverable; never partially push a sequence of per-file commits.
 - The path operation and all rewritten file contents must be committed atomically in one Git tree/commit/ref update. If scanning fails, abort before commit and retain the user's local pending operation.
 - Rename/move of non-Markdown files does not trigger a repository-wide scan unless Markdown references are known to be relevant; inbound references to any moved path still require the scan if the policy is to preserve MD-Editor behavior. (Implementation should determine this from candidate text rather than assume extension of moved file.)
+
+
+## 13. Stage 7 implementation log
+
+### Step 1 — remote path operation persistence contract
+
+- Added the additive Dexie v14 `remotePathOperations` table.
+- Records are branch-scoped through the existing `repositoryId`; source metadata is immutable and the destination is nullable for tombstones.
+- The migration does not rewrite or move existing workspace rows.
+- Added domain-level operation constructors/composition helpers and unit tests before wiring VFS or commit behavior.
+- Next: atomically maintain this overlay during remote-only VFS move/delete, then project it without resurrecting source paths.

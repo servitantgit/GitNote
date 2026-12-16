@@ -2,6 +2,7 @@ import Dexie, { type EntityTable } from 'dexie';
 import type { WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { RemoteFileBaseline } from '../../core/domain/working-tree';
 import type { RemoteRepositoryManifest } from '../../core/domain/remote-manifest';
+import type { RemotePathOperation } from '../../core/domain/remote-path-operations';
 import type { BinaryDocumentRecord, DocumentAttachmentRecord, DocumentRecord } from '../../core/domain/document-source';
 import { normalizeWorkspacePath, type WorkspaceFileNode } from '../../core/domain/workspace-file-system';
 import { DEFAULT_PREFERENCES, retainDevicePreferencesAfterLogout, type AppPreferences } from '../../modules/settings/preferences';
@@ -79,6 +80,7 @@ export class GitNotesDatabase extends Dexie {
   noteAttachments!: EntityTable<DocumentAttachmentRecord, 'id'>;
   remoteFiles!: EntityTable<RemoteFileBaseline, 'id'>;
   remoteManifests!: EntityTable<StoredRemoteRepositoryManifest, 'id'>;
+  remotePathOperations!: EntityTable<RemotePathOperation, 'id'>;
   mutationLocks!: EntityTable<GitHubMutationLockRecord, 'id'>;
 
   constructor(databaseName: string) {
@@ -227,6 +229,18 @@ export class GitNotesDatabase extends Dexie {
       binaryDocuments: 'id, repositoryId, title, createdAt, updatedAt, path, syncState', searchDocuments: 'id, documentType, sourceUpdatedAt, *grams',
       settings: 'id', noteAttachments: 'id, noteId, createdAt', remoteFiles: 'id, repositoryId, path, documentId',
       remoteManifests: 'id, repositoryId, branch, headSha, capturedAt', mutationLocks: 'id, expiresAt',
+    });
+
+    // Remote-only path operations are an overlay on the branch manifest. They
+    // preserve immutable source metadata and never require a document record.
+    this.version(14).stores({
+      drafts: 'id, repositoryId, path, updatedAt', notes: 'id, repositoryId, title, createdAt, updatedAt, path, syncState',
+      workspaces: 'id, updatedAt', fileNodes: 'id, repositoryId, [repositoryId+path], [repositoryId+parentPath], [repositoryId+kind], documentId',
+      binaryDocuments: 'id, repositoryId, title, createdAt, updatedAt, path, syncState', searchDocuments: 'id, documentType, sourceUpdatedAt, *grams',
+      settings: 'id', noteAttachments: 'id, noteId, createdAt', remoteFiles: 'id, repositoryId, path, documentId',
+      remoteManifests: 'id, repositoryId, branch, headSha, capturedAt',
+      remotePathOperations: 'id, repositoryId, sourcePath, currentPath, updatedAt, [repositoryId+sourcePath], [repositoryId+currentPath]',
+      mutationLocks: 'id, expiresAt',
     });
 
     // A logout lock blocks every Dexie mutation, including writes that resume
