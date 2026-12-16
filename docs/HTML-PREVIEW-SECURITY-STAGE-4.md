@@ -1,6 +1,6 @@
 # Stage 4 — HTML Preview security boundary
 
-**Status:** In progress.  
+**Status:** Complete (2026-12-16).  
 **Repository:** `servitantgit/GitNote`, `main`  
 **Audit item:** A-03 (P1).
 
@@ -41,3 +41,14 @@ Safe mode must deny form submission at the iframe capability boundary, not rely 
 - Do not weaken the safe-mode CSP.
 - Do not silently enable active content for imported or repository HTML.
 - Do not change HTML editor, save, or remote file-loading behavior outside what is needed for this security boundary.
+
+
+## Completion evidence
+
+- Implementation commit: `fc75ba526e8b4f170d8d459cbd194ab396679754`.
+- Regression-test correction: `74e205dae091bddbe0931a0f8cf282940f0e46a6` (the active-mode redirect assertion checks the actual initial redirect request; Chromium's CORS handling does not guarantee that the redirected cross-origin request reaches the route handler).
+- CI run #985 (`49704087134`) on `74e205d`: all five jobs passed — Production build, Unit tests, Chromium E2E, Firefox smoke and WebKit smoke.
+- Safe mode removes `allow-forms`; active mode grants it only after explicit user opt-in. Neither mode grants `allow-same-origin`.
+- Chromium E2E covers blocked safe-mode form submission and outbound requests, active-mode script/network/form behavior, parent DOM isolation and the print bridge.
+
+A-03 is closed for the tested sandbox boundary. This does not claim that active-content mode is safe for untrusted HTML; it remains an explicit trust decision.

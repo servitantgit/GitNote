@@ -77,7 +77,7 @@
 ### A-03. HTML preview може передавати вміст документа зовнішнім серверам
 
 **Пріоритет: P1 — security boundary для недовірених документів.**  
-**Статус:** safe-mode CSP та explicit active-content opt-in уже реалізовані; під час Stage 4 знайдено окремий form-submission gap.
+**Статус: закрито 2026-12-16 для визначеної sandbox boundary.** Safe mode блокує form submission на рівні iframe sandbox; active mode залишається явним opt-in.
 
 Докази поточного стану:
 
@@ -281,11 +281,13 @@ Suspense обробляє очікування завантаження, а не
 
 ### Stage 4 — Безпечна HTML preview policy (A-03)
 
-- [ ] Зафіксувати safe default для недовіреного HTML.
-- [ ] Заборонити зовнішній egress у safe mode або вимагати явного дозволу на active content.
-- [ ] Додати CSP/network tests для fetch, XHR, forms, images, scripts та redirects.
-- [ ] Переконатися, що preview не отримує доступ до parent origin/IndexedDB.
-- [ ] Описати різницю між safe preview і trusted active preview у UI/help.
+- [x] Зафіксувати safe default для недовіреного HTML.
+- [x] Заборонити зовнішній egress у safe mode або вимагати явного дозволу на active content.
+- [x] Додати CSP/network tests для fetch, XHR, forms, images, scripts та redirects.
+- [x] Переконатися, що preview не отримує доступ до parent origin/IndexedDB.
+- [x] Описати різницю між safe preview і trusted active preview у UI/help.
+
+**Stage 4 завершено:** commits `fc75ba5` і `74e205d`; CI #985 (`49704087134`) — усі п'ять jobs success. Деталі та межі перевірок: [HTML-PREVIEW-SECURITY-STAGE-4.md](./HTML-PREVIEW-SECURITY-STAGE-4.md).
 
 ### Stage 5 — Ізоляція помилок document viewers (A-04)
 
@@ -370,3 +372,12 @@ The shared workspace is protected by:
 - explicit unsaved-work confirmation, complete IndexedDB/cache cleanup, and release of the active-account claim only after successful cleanup.
 
 The lifecycle and regression coverage were verified on commit `23ee62daec9cf2942df3ee7e2b7d34197aa08434`, CI run #977, all five jobs successful. CI #976 confirmed the expected empty-document state after refresh when restoreTabs is false; the E2E assertion was corrected, not the application behavior. CI #980 then exposed the expected OAuth repository picker intercepting an account-menu click in the test; the test now closes the picker, and CI #981 passed all five jobs. This closes the account-session scope; it does not claim simultaneous multi-account database isolation.
+
+
+## Addendum — Stage 4 HTML Preview security closed (2026-12-16)
+
+Stage 4 for audit item A-03 is complete. The safe-mode iframe sandbox no longer grants `allow-forms`; active mode receives that capability only after explicit user opt-in. `allow-same-origin` remains absent in both modes. The browser regression test covers safe-mode form blocking and network restrictions, active-mode opt-in behavior, parent DOM isolation, and the print bridge.
+
+Implementation: `fc75ba526e8b4f170d8d459cbd194ab396679754`. Test correction: `74e205dae091bddbe0931a0f8cf282940f0e46a6`. CI run #985 (`49704087134`) passed all five jobs: Production build, Unit tests, Chromium E2E, Firefox smoke and WebKit smoke.
+
+**Next planned work: Stage 5 — per-document Error Boundary (A-04).** The goal is to isolate render/lazy-import failures to one document panel, with Retry/Close and tests proving the application shell and neighboring tabs remain usable. Async iframe/worker/network failures still require explicit handling because React Error Boundaries do not catch them automatically.
