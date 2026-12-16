@@ -2,6 +2,7 @@ import type { WorkspaceFileNode, WorkspaceFileSystem } from '../../core/domain/w
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import type { RemoteFileBaseline } from '../../core/domain/working-tree';
 import type { RemoteManifestFile } from '../../core/domain/remote-manifest';
+import { createRemotePathOperation, deleteRemotePathOperation, moveRemotePathOperation } from '../../core/domain/remote-path-operations';
 import { normalizeWorkspacePath, parentWorkspacePath, validateWorkspaceName, workspacePathName } from '../../core/domain/workspace-file-system';
 import { database } from './database';
 import { rewriteWorkspaceMarkdownLinks } from './markdown-workspace-links';
@@ -372,26 +373,54 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
 
   async remove(repositoryId: string, path: string): Promise<void> {
     const normalized = normalizeWorkspacePath(path);
-    await database.transaction('rw', database.fileNodes, database.notes, database.binaryDocuments, database.noteAttachments, async () => {
-      const nodes = await database.fileNodes.where('repositoryId').equals(repositoryId).toArray();
-      const target = nodes.find(node => node.path === normalized);
-      if (!target) return;
-      const removed = nodes.filter(node => node.path === normalized || node.path.startsWith(`${normalized}/`));
-      const documentIds = removed.flatMap(node => node.documentId ? [node.documentId] : []);
-      await database.fileNodes.bulkDelete(removed.map(node => node.id));
-      await database.notes.bulkDelete(documentIds);
-      await database.binaryDocuments.bulkDelete(documentIds);
-      if (documentIds.length) {
-        const attachmentIds = await database.noteAttachments.where('noteId').anyOf(documentIds).primaryKeys();
-        await database.noteAttachments.bulkDelete(attachmentIds);
-      }
-    });
+    await database.transaction(
+      'rw', database.fileNodes, database.notes, database.binaryDocuments, database.noteAttachments,
+      database.remoteManifests, database.remotePathOperations,
+      async () => {
+        const nodes = await database.fileNodes.where('repositoryId').equals(repositoryId).toArray();
+        const target = nodes.find(node => node.path === normalized);
+        if (!target) return;
+        const removed = nodes.filter(node => node.path === normalized || node.path.startsWith(`${normalized}/`));
+        const [operations, manifests] = await Promise.all([
+          database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray(),
+          database.remoteManifests.where('repositoryId').equals(repositoryId).toArray(),
+        ]);
+        const manifestFiles = new Map((manifests.find(item => item.repositoryId === repositoryId)?.files ?? [])
+          .map(file => [file.path, file] as const));
+        const operationByCurrentPath = new Map(operations
+          .filter(operation => operation.currentPath !== null)
+          .map(operation => [operation.currentPath!, operation] as const));
+
+        for (const node of removed) {
+          if (node.kind !== 'file' || node.documentId) continue;
+          const existing = operationByCurrentPath.get(node.path);
+          const sourceOperation = existing ?? (() => {
+            const file = manifestFiles.get(node.path);
+            if (!file) throw new Error(`Remote-only file "${node.path}" has no matching branch manifest baseline.`);
+            return createRemotePathOperation(repositoryId, file, node.path);
+          })();
+          await database.remotePathOperations.put(deleteRemotePathOperation(sourceOperation));
+        }
+
+        const documentIds = removed.flatMap(node => node.documentId ? [node.documentId] : []);
+        await database.fileNodes.bulkDelete(removed.map(node => node.id));
+        await database.notes.bulkDelete(documentIds);
+        await database.binaryDocuments.bulkDelete(documentIds);
+        if (documentIds.length) {
+          const attachmentIds = await database.noteAttachments.where('noteId').anyOf(documentIds).primaryKeys();
+          await database.noteAttachments.bulkDelete(attachmentIds);
+        }
+      },
+    );
   }
 
   private async relocate(repositoryId: string, oldPath: string, newPath: string): Promise<void> {
     const normalizedNew = normalizeWorkspacePath(newPath);
     if (!normalizedNew) throw new Error('A destination path is required.');
-    await database.transaction('rw', database.fileNodes, database.notes, database.binaryDocuments, async () => {
+    await database.transaction(
+      'rw', database.fileNodes, database.notes, database.binaryDocuments,
+      database.remoteManifests, database.remotePathOperations,
+      async () => {
       const nodes = await database.fileNodes.where('repositoryId').equals(repositoryId).toArray();
       const source = nodes.find(node => node.path === oldPath);
       if (!source) throw new Error(`Path not found: ${oldPath}`);
@@ -412,7 +441,33 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
         normalizedNew + node.path.slice(oldPath.length),
       ]));
       const existingPaths = new Set(nodes.map(node => node.path));
-      const repositoryNotes = await database.notes.where('repositoryId').equals(repositoryId).toArray();
+      const [repositoryNotes, pathOperations, manifests] = await Promise.all([
+        database.notes.where('repositoryId').equals(repositoryId).toArray(),
+        database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray(),
+        database.remoteManifests.where('repositoryId').equals(repositoryId).toArray(),
+      ]);
+      const manifestFiles = new Map((manifests.find(item => item.repositoryId === repositoryId)?.files ?? [])
+        .map(file => [file.path, file] as const));
+      const operationByCurrentPath = new Map(pathOperations
+        .filter(operation => operation.currentPath !== null)
+        .map(operation => [operation.currentPath!, operation] as const));
+
+      // Record remote-only path changes in the same transaction as the VFS move.
+      // Source path and blob metadata remain immutable across repeated moves.
+      for (const node of moving) {
+        if (node.kind !== 'file' || node.documentId) continue;
+        const destinationPath = pathChanges.get(node.path)!;
+        const existingOperation = operationByCurrentPath.get(node.path);
+        if (existingOperation) {
+          const nextOperation = moveRemotePathOperation(existingOperation, destinationPath, now);
+          if (nextOperation) await database.remotePathOperations.put(nextOperation);
+          else await database.remotePathOperations.delete(existingOperation.id);
+          continue;
+        }
+        const manifestFile = manifestFiles.get(node.path);
+        if (!manifestFile) throw new Error(`Remote-only file "${node.path}" has no matching branch manifest baseline.`);
+        await database.remotePathOperations.put(createRemotePathOperation(repositoryId, manifestFile, destinationPath, now));
+      }
 
       for (const note of repositoryNotes) {
         if (!note.path) continue;

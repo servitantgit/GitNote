@@ -37,16 +37,40 @@ export async function persistRemoteManifestWorkspace(manifest: RemoteRepositoryM
   );
   const now = Date.now();
   await database.transaction(
-    'rw', database.remoteManifests, database.fileNodes, database.remoteFiles,
+    'rw', database.remoteManifests, database.fileNodes, database.remoteFiles, database.remotePathOperations,
     async () => {
-      const [existingNodes, baselines] = await Promise.all([
+      const [existingNodes, baselines, pathOperations] = await Promise.all([
         database.fileNodes.where('repositoryId').equals(validated.repositoryId).toArray(),
         database.remoteFiles.where('repositoryId').equals(validated.repositoryId).toArray(),
+        database.remotePathOperations.where('repositoryId').equals(validated.repositoryId).toArray(),
       ]);
       const baselineByPath = new Map(baselines.map(file => [file.path, file] as const));
-      const manifestPaths = new Set(validated.files.map(file => file.path));
+      const nodeByDocumentId = new Map(existingNodes.filter(node => node.documentId).map(node => [node.documentId!, node] as const));
+      const manifestFileByPath = new Map(validated.files.map(file => [file.path, file] as const));
+      const operationBySourcePath = new Map(pathOperations.map(operation => [operation.sourcePath, operation] as const));
+
+      for (const operation of pathOperations) {
+        const source = manifestFileByPath.get(operation.sourcePath);
+        if (!source) throw new Error(`Remote path operation source "${operation.sourcePath}" is missing from the branch manifest.`);
+        if (source.sha !== operation.sha || source.mode !== operation.mode || source.size !== operation.size || source.kind !== operation.kind) {
+          throw new Error(`Remote path operation source "${operation.sourcePath}" changed on GitHub. Resolve the conflict before projecting the manifest.`);
+        }
+      }
+
+      const projectedEntries = validated.files.flatMap(file => {
+        const operation = operationBySourcePath.get(file.path);
+        if (!operation) return [{ ...file, sourcePath: file.path }];
+        if (operation.currentPath === null) return [];
+        return [{ ...file, path: operation.currentPath, sourcePath: file.path }];
+      });
+      createRemoteRepositoryManifest(
+        validated.repositoryId, validated.branch, validated.headSha,
+        projectedEntries.map(({ sourcePath: _sourcePath, ...file }) => file),
+        validated.capturedAt,
+      );
+      const projectedPaths = new Set(projectedEntries.map(file => file.path));
       const staleRemoteOnly = existingNodes.filter(node =>
-        node.kind === 'file' && !node.documentId && !manifestPaths.has(node.path),
+        node.kind === 'file' && !node.documentId && !projectedPaths.has(node.path),
       );
       if (staleRemoteOnly.length) {
         await database.fileNodes.bulkDelete(staleRemoteOnly.map(node => node.id));
@@ -55,7 +79,12 @@ export async function persistRemoteManifestWorkspace(manifest: RemoteRepositoryM
       const nodeByPath = new Map(
         existingNodes.filter(node => !staleRemoteOnly.some(stale => stale.id === node.id)).map(node => [node.path, node] as const),
       );
-      for (const file of validated.files) {
+      for (const file of projectedEntries) {
+        const originalBaseline = baselineByPath.get(file.sourcePath);
+        if (originalBaseline) {
+          const materializedNode = nodeByDocumentId.get(originalBaseline.documentId);
+          if (!materializedNode || materializedNode.path !== file.path) continue;
+        }
         const segments = file.path.split('/');
         let parentPath = '';
         for (const segment of segments.slice(0, -1)) {
@@ -80,7 +109,11 @@ export async function persistRemoteManifestWorkspace(manifest: RemoteRepositoryM
           if (existing.kind !== 'file') {
             throw new Error(`A folder already occupies remote file path "${file.path}".`);
           }
-          if (existing.documentId && baselineByPath.get(file.path)?.documentId !== existing.documentId) {
+          if (originalBaseline) {
+            if (existing.documentId !== originalBaseline.documentId) {
+              throw new Error(`A local file already occupies remote path "${file.path}".`);
+            }
+          } else if (existing.documentId) {
             throw new Error(`A local file already occupies remote path "${file.path}".`);
           }
           continue;
