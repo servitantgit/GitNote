@@ -1,5 +1,7 @@
 # Zustand and Application Shell — Stage 4 verification
 
+> Historical verification record only. This completed work is not an active implementation plan. Current execution order is maintained in [ACTIVE-IMPLEMENTATION-PLAN-2026-12-16.md](./ACTIVE-IMPLEMENTATION-PLAN-2026-12-16.md).
+
 **Status:** Stage 0–4 complete.
 **Branch:** `main`
 **Verified commit:** `680ef25467d39554e14f6d3ac18807c5a3219e2d`
