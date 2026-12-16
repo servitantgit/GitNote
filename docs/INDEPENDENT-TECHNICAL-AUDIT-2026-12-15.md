@@ -289,13 +289,18 @@ Suspense обробляє очікування завантаження, а не
 
 **Stage 4 завершено:** commits `fc75ba5` і `74e205d`; CI #985 (`49704087134`) — усі п'ять jobs success. Деталі та межі перевірок: [HTML-PREVIEW-SECURITY-STAGE-4.md](./HTML-PREVIEW-SECURITY-STAGE-4.md).
 
-### Stage 5 — Ізоляція помилок document viewers (A-04)
+### Stage 5 — Ізоляція помилок document viewers (A-04) — завершено
 
-- [ ] Додати Error Boundary на рівні кожної document panel.
-- [ ] Додати fallback з Retry/Close і контрольованим повідомленням.
-- [ ] Перевірити rejected lazy imports і render exceptions окремо від async viewer callbacks.
-- [ ] Додати error handling для iframe/worker/network lifecycle.
-- [ ] Довести, що сусідні вкладки та shell лишаються доступними.
+**Реалізація:** commits `959f972`, `be94a26`, `bf3102f`. CI #988 (`49706744313`) — усі п'ять jobs success: unit tests, production build, Chromium E2E, Firefox smoke та WebKit smoke.
+
+- [x] Per-document boundary ізолює lazy import і render failures; fallback підтримує Retry/Close.
+- [x] Async viewer failures маршрутизуються до межі відповідної document panel.
+- [x] Office/HTML document-load errors використовують окремий `onLoadError`; operation/save errors залишаються окремими.
+- [x] Image viewer errors і помилки створення PDF Blob URL передаються до document boundary.
+- [x] Тести перевіряють fallback, retry/close та збереження сусідніх вкладок.
+- [x] Усі browser smoke suites і Chromium E2E пройшли.
+
+**Обмеження:** браузери не гарантують `error` event для native PDF iframe load failure. Тому цей сигнал не вважається надійно спостережуваним; перевіряється помилка ініціалізації Blob URL, яка реально доступна застосунку. Це обмеження задокументоване, а не приховане фальшивим тестом.
 
 ### Stage 6 — Надійна GitHub mutation coordination (A-05)
 
@@ -380,4 +385,4 @@ Stage 4 for audit item A-03 is complete. The safe-mode iframe sandbox no longer 
 
 Implementation: `fc75ba526e8b4f170d8d459cbd194ab396679754`. Test correction: `74e205dae091bddbe0931a0f8cf282940f0e46a6`. CI run #985 (`49704087134`) passed all five jobs: Production build, Unit tests, Chromium E2E, Firefox smoke and WebKit smoke.
 
-**Next planned work: Stage 5 — per-document Error Boundary (A-04).** The goal is to isolate render/lazy-import failures to one document panel, with Retry/Close and tests proving the application shell and neighboring tabs remain usable. Async iframe/worker/network failures still require explicit handling because React Error Boundaries do not catch them automatically.
+**Next planned work: Stage 6 — reliable GitHub mutation coordination (A-05).** Inventory every GitHub write entry point, establish repository+branch lock scope, replace the non-atomic localStorage timestamp fallback, and prove cross-tab exclusion both with and without Web Locks API.
