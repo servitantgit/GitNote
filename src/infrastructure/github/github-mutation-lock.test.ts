@@ -60,6 +60,28 @@ describe('withCrossTabLock IndexedDB fallback', () => {
     expect(mocks.records.has('repo:branch')).toBe(false);
   });
 
+  it('allows independent repository or branch locks to proceed concurrently', async () => {
+    let releaseFirst!: () => void;
+    let markFirstStarted!: () => void;
+    const firstStarted = new Promise<void>(resolve => { markFirstStarted = resolve; });
+    const firstGate = new Promise<void>(resolve => { releaseFirst = resolve; });
+
+    const first = withCrossTabLock('repo-a:main', async () => {
+      markFirstStarted();
+      await firstGate;
+    });
+    await firstStarted;
+
+    let secondEntered = false;
+    await withCrossTabLock('repo-b:main', async () => {
+      secondEntered = true;
+    });
+
+    expect(secondEntered).toBe(true);
+    releaseFirst();
+    await first;
+  });
+
   it('recovers an expired lease left by a crashed tab', async () => {
     mocks.records.set('stale-lock', { id: 'stale-lock', owner: 'dead-tab', expiresAt: Date.now() - 1 });
     let acquired = false;
