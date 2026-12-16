@@ -79,14 +79,15 @@ test('blocks HTML scripts, network egress and form submission by default', async
   await page.waitForTimeout(250);
   expect(egressRequests).toEqual([]);
 
-  await iframe.evaluate(element => element.contentWindow?.postMessage('gitnote:print', '*'));
-  await expect(preview.locator('body')).toHaveAttribute('data-print-requested', 'yes');
-  await expect(page.locator('body')).not.toHaveAttribute('data-gitnote-access', 'exposed');
-
   await page.getByTestId('html-preview-active-content-toggle').click();
   await expect(iframe).toHaveAttribute('sandbox', 'allow-scripts allow-forms allow-modals');
   await expect(preview.locator('body')).toHaveAttribute('data-script-ran', 'yes');
   await expect(preview.locator('body')).toHaveAttribute('data-parent-access', 'blocked');
+
+  await iframe.evaluate(element => element.contentWindow?.postMessage('gitnote:print', '*'));
+  await expect(preview.locator('body')).toHaveAttribute('data-print-requested', 'yes');
+  await expect(page.locator('body')).not.toHaveAttribute('data-gitnote-access', 'exposed');
+
   await expect.poll(() => egressRequests).toEqual(expect.arrayContaining([
     '/collect?kind=fetch',
     '/collect?kind=xhr',
