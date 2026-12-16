@@ -1,7 +1,7 @@
 # Stage 3.2.b — Single-active-account session lifecycle
 
-**Status:** Stage 3.2.b complete. All acceptance criteria passed on commit `83822b03bc18b791ecb4e0de293b4323cb84124f`, CI run #975 (`49687127271`), with all five jobs successful.  
-**Verified main HEAD:** `83822b03bc18b791ecb4e0de293b4323cb84124f`  
+**Status:** Stage 3.2.b complete. All acceptance criteria passed on commit `23ee62daec9cf2942df3ee7e2b7d34197aa08434`, CI run #977 (`49688944112`), with all five jobs successful.  
+**Verified main HEAD:** `23ee62daec9cf2942df3ee7e2b7d34197aa08434`  
 **Product decision:** GitNotes supports one active GitHub account per browser session. To use another account, the user logs out, the current session is safely closed and its account workspace cache is cleared, then the user logs in again. There is no account switcher, account registry, or simultaneous account workspace.
 
 > This document supersedes the earlier multi-account isolation target and migration sequence. Do not continue implementing per-account database partitioning merely to complete the previous plan.
@@ -93,3 +93,9 @@ Confirmed on reviewed `main`:
 - GitHub Actions CI run `#918` for that commit: completed successfully.
 - The image-resolver test added in the last slice tests an injected fake database handle; it is a unit test, not a real IndexedDB integration test.
 - Stage 3.2.b.1 is complete. Stage 3.2.b.2 code and regression coverage are implemented in the current change; it is not marked complete until all CI jobs are green for its commit.
+
+### Final CI validation history
+
+- CI #975 (`49687127271`) on `83822b03` passed all five jobs, including the new cross-tab account-owner gate.
+- CI #976 (`49688115334`) exposed an incorrect E2E assertion: after logout, restoreTabs=false correctly leaves no document open after refresh. The screenshot showed the authenticated workspace shell and the expected “Немає відкритого документа” state; no application defect was found.
+- The test now asserts the empty-document state after same-account refresh. CI #977 (`49688944112`) on `23ee62d` passed all five jobs.

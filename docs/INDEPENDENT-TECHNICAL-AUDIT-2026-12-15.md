@@ -368,4 +368,4 @@ The shared workspace is protected by:
 - logout session-generation invalidation, which fences stale Dexie handles and GitHub requests across tabs;
 - explicit unsaved-work confirmation, complete IndexedDB/cache cleanup, and release of the active-account claim only after successful cleanup.
 
-The lifecycle and regression coverage were verified on commit `83822b03bc18b791ecb4e0de293b4323cb84124f`, CI run #975, all five jobs successful. This closes the account-session scope; it does not claim simultaneous multi-account database isolation.
+The lifecycle and regression coverage were verified on commit `23ee62daec9cf2942df3ee7e2b7d34197aa08434`, CI run #977, all five jobs successful. CI #976 also confirmed the expected empty-document state after refresh when restoreTabs is false; the E2E assertion was corrected, not the application behavior. This closes the account-session scope; it does not claim simultaneous multi-account database isolation.
