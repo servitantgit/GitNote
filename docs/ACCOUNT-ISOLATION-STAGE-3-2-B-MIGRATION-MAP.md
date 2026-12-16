@@ -1,7 +1,7 @@
 # Stage 3.2.b — Single-active-account session lifecycle
 
 **Status:** Stage 3.2.b complete. All acceptance criteria passed on commit `23ee62daec9cf2942df3ee7e2b7d34197aa08434`, CI run #977 (`49688944112`), with all five jobs successful.  
-**Verified main HEAD:** `23ee62daec9cf2942df3ee7e2b7d34197aa08434`  
+**Verified implementation commit:** `23ee62daec9cf2942df3ee7e2b7d34197aa08434` (CI #977, all five jobs successful).  
 **Product decision:** GitNotes supports one active GitHub account per browser session. To use another account, the user logs out, the current session is safely closed and its account workspace cache is cleared, then the user logs in again. There is no account switcher, account registry, or simultaneous account workspace.
 
 > This document supersedes the earlier multi-account isolation target and migration sequence. Do not continue implementing per-account database partitioning merely to complete the previous plan.
@@ -75,7 +75,7 @@ Confirmed on reviewed `main`:
 - [x] E2E covers account A workspace → logout/clear → same-account re-login and refresh → different-account login with no A records visible; a different account in a concurrent tab is blocked until logout.
 - [x] Added same-tab and cross-tab deferred old-session write regression tests; the cross-tab test suppresses logout notifications to prove the generation fence itself rejects the write.
 - [x] Verified same-account re-login, same-account refresh, retained device preferences and `restoreTabs: false` after logout.
-- [x] All five CI jobs passed on exact completion commit `83822b03bc18b791ecb4e0de293b4323cb84124f`: Unit tests, Production build, Chromium E2E, Firefox smoke and WebKit smoke.
+- [x] All five CI jobs passed on exact implementation-validation commit `23ee62daec9cf2942df3ee7e2b7d34197aa08434`: Unit tests, Production build, Chromium E2E, Firefox smoke and WebKit smoke.
 - [x] Stage 3.2.b marked complete only after the exact-commit CI run was successful.
 
 ## 5. Guardrails
@@ -89,10 +89,9 @@ Confirmed on reviewed `main`:
 
 ## 6. Current verified evidence
 
-- Last commit at review: `1d52d1cf9bb5c867ec9f12e79f2403398375c999`.
-- GitHub Actions CI run `#918` for that commit: completed successfully.
-- The image-resolver test added in the last slice tests an injected fake database handle; it is a unit test, not a real IndexedDB integration test.
-- Stage 3.2.b.1 is complete. Stage 3.2.b.2 code and regression coverage are implemented in the current change; it is not marked complete until all CI jobs are green for its commit.
+- Implementation and E2E validation commit: `23ee62daec9cf2942df3ee7e2b7d34197aa08434`, CI #977 (`49688944112`), all five jobs successful.
+- Documentation follow-up commit: `430313ec0ded1e9e5d11b53cc313264e1cf0aaeb`, CI #978 (`49689732709`), all five jobs successful.
+- The current `main` contains the verified implementation, same-account refresh assertion, cross-tab different-account gate, and superseded-plan documentation.
 
 ### Final CI validation history
 
