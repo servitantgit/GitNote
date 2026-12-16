@@ -41,7 +41,7 @@ function createBinaryDocument(title: string, mediaType: string): BinaryDocumentR
 describe('asynchronous document viewer errors', () => {
   it('reports image decoding failures to the workspace', async () => {
     const onError = vi.fn();
-    render(<ImageDocumentViewer document={createBinaryDocument('photo.png', 'image/png')} onError={onError} />);
+    render(<ImageDocumentViewer document={createBinaryDocument('photo.png', 'image/png')} onViewerError={onError} />);
 
     const image = await screen.findByRole('img', { name: 'photo.png' });
     fireEvent.error(image);

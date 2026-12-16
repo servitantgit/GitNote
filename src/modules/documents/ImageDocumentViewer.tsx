@@ -28,7 +28,7 @@ export function ImageDocumentViewer({ document, onViewerError }: Props) {
   return (
     <div className="image-document-viewer" role="region" aria-label="Перегляд зображення"
       style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'auto', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-      {src ? <img src={src} alt={document.title} onError={() => onErrorRef.current?.(new Error('Не вдалося завантажити зображення.'))} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} /> : <span>Завантаження зображення…</span>}
+      {src ? <img src={src} alt={document.title} onError={() => onViewerErrorRef.current?.(new Error('Не вдалося завантажити зображення.'))} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} /> : <span>Завантаження зображення…</span>}
     </div>
   );
 }
