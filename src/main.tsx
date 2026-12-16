@@ -6,6 +6,7 @@ import { LandingPage } from './modules/landing/LandingPage';
 import './shared/styles/global.css';
 import { clearGitHubAccessToken, GITHUB_ACCOUNT_ID_STORAGE_KEY, GITHUB_REPOSITORY_PICKER_PENDING_KEY, GITHUB_SESSION_GENERATION_STORAGE_KEY, GITHUB_TOKEN_STORAGE_KEY, readGitHubAccessToken, subscribeToGitNotesLogout } from './infrastructure/github/github-session';
 import { resolveGitHubAccountIdentity } from './infrastructure/github/github-account-identity';
+import { claimActiveGitHubAccount } from './infrastructure/github/github-active-account';
 import { database } from './infrastructure/storage/database';
 
 function readCurrentTabSessionGeneration(): number | null {
@@ -122,7 +123,34 @@ function AppEntry() {
           });
           return;
         }
-        setIdentity({ token, status: 'verified', accountId: account.id });
+        void claimActiveGitHubAccount(account.id).then(claimed => {
+          if (cancelled) return;
+          if (!claimed) {
+            window.sessionStorage.removeItem(GITHUB_ACCOUNT_ID_STORAGE_KEY);
+            setIdentity({
+              token,
+              status: 'error',
+              message: 'В іншій вкладці вже активний інший GitHub-акаунт. Спочатку вийдіть із нього, потім увійдіть у потрібний акаунт.',
+            });
+            return;
+          }
+          if (readCurrentTabSessionGeneration() === null) {
+            clearGitHubAccessToken();
+            setIdentity({
+              token,
+              status: 'error',
+              message: 'Сесію GitNotes завершено в іншій вкладці. Увійдіть знову.',
+            });
+            return;
+          }
+          setIdentity({ token, status: 'verified', accountId: account.id });
+        }).catch(error => {
+          if (!cancelled) setIdentity({
+            token,
+            status: 'error',
+            message: error instanceof Error ? error.message : 'Не вдалося закріпити активний GitHub-акаунт.',
+          });
+        });
       })
       .catch(error => {
         if (!cancelled) setIdentity({

@@ -42,6 +42,7 @@ import { cacheRemoteWorkspaceFile } from '../infrastructure/storage/local-worksp
 import { persistRemoteManifestWorkspace, remoteManifestStore } from '../infrastructure/storage/remote-manifest-store';
 import { createDefaultRemoteWorkspaceSyncDependencies } from './controllers/remote-workspace-sync-controller';
 import { announceGitNotesLogout, clearGitHubAccessToken, GITHUB_REPOSITORY_PICKER_PENDING_KEY, readGitHubAccessToken } from '../infrastructure/github/github-session';
+import { releaseActiveGitHubAccount } from '../infrastructure/github/github-active-account';
 import { clearGitNotesBrowserData } from '../infrastructure/storage/logout-cleanup';
 import { useRemoteOpen } from './hooks/useRemoteOpen';
 import { useWorkingTree } from './hooks/useWorkingTree';
@@ -565,7 +566,10 @@ export function App() {
     invalidateRemoteOpen: () => remoteOpen.invalidate(),
     announceLogout: announceGitNotesLogout,
     clearBrowserData: clearGitNotesBrowserData,
-    clearAccessToken: clearGitHubAccessToken,
+    clearAccessToken: () => {
+      clearGitHubAccessToken();
+      releaseActiveGitHubAccount();
+    },
     closeDatabase: () => database.close(),
     redirectToLogin: () => window.location.replace('/'),
   }), [

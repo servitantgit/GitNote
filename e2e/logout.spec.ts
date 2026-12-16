@@ -328,3 +328,40 @@ test('rejects a deferred write from another tab even before its logout notificat
   expect(result).toMatchObject({ writeResult: 'blocked', remainingNotes: 0 });
   await second.close();
 });
+
+test('prevents a different GitHub account from mounting the shared workspace in another tab', async ({ page, context }) => {
+  await page.goto('/');
+  await page.route('https://api.github.com/user', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ id: 1, login: 'first-user', name: 'First User', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' }),
+  }));
+  await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'first-account-token'));
+  await page.goto('/app');
+  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+
+  const second = await context.newPage();
+  await second.goto('/');
+  await second.route('https://api.github.com/user', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ id: 2, login: 'second-user', name: 'Second User', avatar_url: 'https://avatars.githubusercontent.com/u/2?v=4' }),
+  }));
+  await second.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'second-account-token'));
+  await second.goto('/app');
+  await expect(second.getByRole('alert')).toContainText('В іншій вкладці вже активний інший GitHub-акаунт');
+  await expect(second.getByLabel('Назва нотатки')).toHaveCount(0);
+
+  const firstLogoutButton = await openAccountMenu(page);
+  await firstLogoutButton.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити дані' }).click();
+  await expect(page).toHaveURL('/');
+  await expect(second).toHaveURL('/');
+  await expect.poll(() => second.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'))).toBeNull();
+
+  // A fresh OAuth session can claim the workspace after the previous logout cleared its owner.
+  await second.goto('/?oauth=1#gh_token=second-account-after-logout');
+  await expect(second).toHaveURL('/app');
+  await expect(second.getByLabel('Назва нотатки')).toBeVisible();
+  await second.close();
+});
