@@ -1,7 +1,7 @@
 import type { SetStateAction } from 'react';
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import type { RemoteRepositoryManifest } from '../../core/domain/remote-manifest';
-import { workspaceTabDocumentId, workspaceTabDocumentType, type WorkspaceRepository, type WorkspaceSnapshot } from '../../core/domain/workspace';
+import { workspaceTabDocumentId, workspaceTabDocumentType, type WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { WorkspaceFileNode } from '../../core/domain/workspace-file-system';
 import { parentWorkspacePath, workspacePathName } from '../../core/domain/workspace-file-system';
 import { GitHubApiError, type GitHubClient } from '../../infrastructure/github/github-client';
