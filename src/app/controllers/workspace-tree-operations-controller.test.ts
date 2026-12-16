@@ -129,7 +129,7 @@ describe('workspace tree operations controller', () => {
     }));
     expect(plan.scan).toHaveBeenCalledWith(new Map([[noteNode.path, 'Folder/Renamed.md']]), expect.any(Function));
     expect(plan.apply).toHaveBeenCalledWith([rewrite]);
-    expect(harness.dependencies.rename.mock.invocationCallOrder[0]).toBeLessThan(plan.apply.mock.invocationCallOrder[0]);
+    expect(vi.mocked(harness.dependencies.rename).mock.invocationCallOrder[0]).toBeLessThan(plan.apply.mock.invocationCallOrder[0]);
     expect(harness.dependencies.setLinkRewriteProgress).toHaveBeenNthCalledWith(1, { completed: 0, total: 3, path: '' });
     expect(harness.dependencies.setLinkRewriteProgress).toHaveBeenLastCalledWith(null);
     expect(harness.dependencies.setStorageNotice).toHaveBeenCalledWith('Перевірено 3 віддалених Markdown-файлів; посилання оновлено у 1 файлах.');

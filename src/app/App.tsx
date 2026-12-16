@@ -38,7 +38,6 @@ import { base64ToBytes, GitHubApiError, GitHubClient, type GitHubUser } from '..
 import { commitWorkspaceDocument } from '../infrastructure/github/commit-working-tree';
 import { executeWorkingTreeCommit } from './services/execute-working-tree-commit';
 import { createGitHubRepositoryManifest, downloadGitHubRepositoryFile, readGitHubRepositoryManifest } from '../infrastructure/github/github-repository-loader';
-import { cacheRemoteWorkspaceFile } from '../infrastructure/storage/local-workspace-file-system';
 import { persistRemoteManifestWorkspace, remoteManifestStore } from '../infrastructure/storage/remote-manifest-store';
 import { createDefaultRemoteWorkspaceSyncDependencies } from './controllers/remote-workspace-sync-controller';
 import { announceGitNotesLogout, clearGitHubAccessToken, GITHUB_REPOSITORY_PICKER_PENDING_KEY, readGitHubAccessToken } from '../infrastructure/github/github-session';
@@ -49,7 +48,7 @@ import { useWorkingTree } from './hooks/useWorkingTree';
 import { useWorkspaceSession } from './hooks/useWorkspaceSession';
 import { useDocumentSave } from './hooks/useDocumentSave';
 import { useApplicationController } from './hooks/useApplicationController';
-import { scanRemoteMarkdownLinkRewrites, isRemoteMarkdownPath, type RemoteMarkdownLinkRewriteProgress } from './services/scan-remote-markdown-link-rewrites';
+import { scanRemoteMarkdownLinkRewrites, isRemoteMarkdownPath, type RemoteMarkdownLinkRewrite, type RemoteMarkdownLinkRewriteProgress } from './services/scan-remote-markdown-link-rewrites';
 import './app.css';
 
 const LOCAL_REPOSITORY_ID = 'local-workspace';
@@ -723,7 +722,7 @@ export function App() {
           scanRemoteMarkdownLinkRewrites(manifest.files, materializedPaths, pathChanges, {
             readTextBlob: async sha => new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes((await client.getBlobBase64(sha)).contentBase64)),
           }, onProgress),
-        apply: rewrites => cacheRemoteMarkdownLinkRewrites(repositoryId, rewrites, manifest.files),
+        apply: (rewrites: RemoteMarkdownLinkRewrite[]) => cacheRemoteMarkdownLinkRewrites(repositoryId, rewrites, manifest.files),
       };
     },
     setLinkRewriteProgress,
