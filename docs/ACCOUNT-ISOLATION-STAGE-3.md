@@ -1,6 +1,8 @@
-# Stage 3 — GitHub account-scoped workspace and cache
+# Stage 3 — Historical multi-account isolation proposal (superseded)
 
-**Status:** Stage 3.0 investigation complete; Stage 3.1 identity gate implemented and CI-verified; Stage 3.2 persistence partitioning not started. See [Stage 3.0 investigation](./ACCOUNT-ISOLATION-STAGE-3-INVESTIGATION.md).  
+> **Superseded on 2026-12-15.** This document records the original proposal for simultaneous account-scoped databases. The approved product scope is now **one active GitHub account per browser origin**: log out, explicitly clear the active workspace cache, then log in to the other account. Do not implement the per-account database partitioning or account-switching architecture described below. The active plan and verified implementation are in [ACCOUNT-ISOLATION-STAGE-3-2-PLAN.md](./ACCOUNT-ISOLATION-STAGE-3-2-PLAN.md) and [ACCOUNT-ISOLATION-STAGE-3-2-B-MIGRATION-MAP.md](./ACCOUNT-ISOLATION-STAGE-3-2-B-MIGRATION-MAP.md).
+
+**Historical status at the time:** Stage 3.0 investigation complete; Stage 3.1 identity gate implemented. This status is not the current implementation plan.  
 **Decision date:** 2026-12-15  
 **Repository:** `servitantgit/GitNote`, `main`
 

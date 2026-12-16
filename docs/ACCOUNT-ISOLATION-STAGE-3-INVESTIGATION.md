@@ -1,8 +1,10 @@
-# Stage 3.0 — Account isolation: source investigation and storage design
+# Stage 3.0 — Historical account-isolation investigation (superseded)
+
+> **Superseded on 2026-12-15.** This investigation explored simultaneous multi-account storage and per-account Dexie databases. The user later approved a simpler single-active-account model. Keep this file as historical audit evidence only; do not follow its per-account database, parallel-session, or account-switching recommendations. The current implementation plan is [ACCOUNT-ISOLATION-STAGE-3-2-PLAN.md](./ACCOUNT-ISOLATION-STAGE-3-2-PLAN.md), with execution evidence in [ACCOUNT-ISOLATION-STAGE-3-2-B-MIGRATION-MAP.md](./ACCOUNT-ISOLATION-STAGE-3-2-B-MIGRATION-MAP.md).
 
 **Date:** 2026-12-15  
 **Repository:** `servitantgit/GitNote`, `main`  
-**Status:** Stage 3.0 investigation complete; Stage 3.1 identity gate implemented and verified; Stage 3.2 database partitioning remains pending.
+**Historical status at the time:** Stage 3.0 investigation complete; Stage 3.1 identity gate implemented. Database partitioning was later explicitly rejected as unnecessary for the approved product scope.
 
 ## 1. Decision already approved
 

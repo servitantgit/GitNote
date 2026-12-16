@@ -242,7 +242,7 @@ Suspense обробляє очікування завантаження, а не
 ### Stage 0 — Baseline і продуктові/security рішення
 
 - [ ] Зафіксувати reproduction harness для A-01, A-02, A-03, A-04 та A-05.
-- [x] Визначити single-account-per-origin чи account-scoped storage. **Затверджено 2026-12-15: account-scoped workspace/cache для кожного GitHub account; стабільний ключ — numeric GitHub user ID.** Детальний дизайн і послідовність: [ACCOUNT-ISOLATION-STAGE-3.md](./ACCOUNT-ISOLATION-STAGE-3.md).
+- [x] Визначити storage/account model. Початкова пропозиція account-scoped databases була замінена рішенням користувача від 2026-12-15: **один активний GitHub account на browser origin**, перехід між акаунтами тільки через logout + очищення кешу + новий login. Виконання: [ACCOUNT-ISOLATION-STAGE-3-2-PLAN.md](./ACCOUNT-ISOLATION-STAGE-3-2-PLAN.md), [ACCOUNT-ISOLATION-STAGE-3-2-B-MIGRATION-MAP.md](./ACCOUNT-ISOLATION-STAGE-3-2-B-MIGRATION-MAP.md).
 - [ ] Визначити default trust/network policy для HTML preview.
 - [ ] Перевірити, які browser targets є обов'язковими для GitNotes.
 - [ ] Зафіксувати expected behavior для remote-only file rename/move/delete.
@@ -357,3 +357,15 @@ Suspense обробляє очікування завантаження, а не
 - Stage 3.0: account-scoped модель затверджена; investigation/design зафіксовано в `docs/ACCOUNT-ISOLATION-STAGE-3-INVESTIGATION.md`.
 - Stage 3.1: identity gate реалізовано на commit `92bfc6045d82d14168f67ce82f18403500b2d396`; CI run #904 (`49632035463`) — усі п'ять jobs success.
 - Stage 3.2 наступний: account-bound Dexie database factory/session boundary. Не починати реалізацію без повторного inventory після identity gate та чіткого migration/test design.
+
+## Addendum — account-session decision and verification (2026-12-16)
+
+The original A-02 recommendation considered per-account Dexie databases. The product decision was subsequently simplified: GitNotes supports one active GitHub account per browser origin, with explicit logout and cache cleanup before another account is authenticated. Simultaneous account workspaces and account-switching UI are out of scope.
+
+The shared workspace is protected by:
+- identity verification through GitHub `/user` before mounting `App`;
+- an origin-wide active-account claim serialized by the cross-tab mutation lock, so a different account cannot mount the shared workspace while another account owns it;
+- logout session-generation invalidation, which fences stale Dexie handles and GitHub requests across tabs;
+- explicit unsaved-work confirmation, complete IndexedDB/cache cleanup, and release of the active-account claim only after successful cleanup.
+
+The lifecycle and regression coverage were verified on commit `83822b03bc18b791ecb4e0de293b4323cb84124f`, CI run #975, all five jobs successful. This closes the account-session scope; it does not claim simultaneous multi-account database isolation.

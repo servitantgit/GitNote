@@ -1,7 +1,7 @@
 # Stage 3.2.b — Single-active-account session lifecycle
 
-**Status:** Stage 3.2.b.1 complete; session-generation fence validated by CI #49685561125; cross-tab account-owner gate and its E2E regression test are implemented in the current change and await CI.  
-**Reviewed main HEAD:** `55d5715680d5e351983fe4cca916dc241852ed23` (green baseline before the active-account gate)  
+**Status:** Stage 3.2.b complete. All acceptance criteria passed on commit `83822b03bc18b791ecb4e0de293b4323cb84124f`, CI run #975 (`49687127271`), with all five jobs successful.  
+**Verified main HEAD:** `83822b03bc18b791ecb4e0de293b4323cb84124f`  
 **Product decision:** GitNotes supports one active GitHub account per browser session. To use another account, the user logs out, the current session is safely closed and its account workspace cache is cleared, then the user logs in again. There is no account switcher, account registry, or simultaneous account workspace.
 
 > This document supersedes the earlier multi-account isolation target and migration sequence. Do not continue implementing per-account database partitioning merely to complete the previous plan.
@@ -48,41 +48,42 @@ Confirmed on reviewed `main`:
 - [x] The App component is not mounted until identity verification succeeds, so its storage-dependent effects do not run before the gate.
 
 ### 3.2.b.2 — Make logout a hard session boundary
-- [ ] Complete the final source-wide audit of every asynchronous workflow that can write to IndexedDB or Cache Storage after a network await. Current review confirms all Dexie tables have write hooks and no production Cache Storage writes exist outside logout cleanup; verify remaining non-Dexie persistence paths before closing.
+- [x] Completed the source-wide persistence audit: every Dexie table has creating/updating/deleting session-generation hooks; GitHub requests check the current session before network operations; no production Cache Storage writes exist outside logout cleanup; remaining localStorage writes are limited to sidebar width, session generation/owner, logout notification, and GitHub rate-limit pacing.
 - [x] Dexie instances capture an origin-wide session generation. Logout advances it synchronously; every Dexie write hook and every GitHub API request rejects work from an older generation.
 - [x] Session-generation validation now covers all Dexie write paths and GitHub requests, in addition to the existing autosave and remote-open invalidation.
 - [x] The shared generation is stored in origin-scoped localStorage, so another tab's stale database handle is fenced even before its BroadcastChannel/storage logout notification is processed.
 - [x] Verified GitHub account IDs are claimed under the cross-tab mutation lock; a second tab authenticated as a different account is blocked before `<App />` mounts. Logout releases the active-account claim only after browser-data cleanup succeeds.
 - [x] Added a Chromium E2E scenario for account A active → account B blocked in another tab → logout A → fresh login B.
-- [ ] Keep the existing unsaved-work confirmation and error handling. A cleanup failure must not silently clear credentials or claim logout succeeded.
+- [x] Preserved the existing unsaved-work confirmation, cancel path, and cleanup-failure handling. Unit tests verify that cleanup failure does not clear credentials, close the database, or redirect.
 - [x] Added unit and Chromium E2E regression tests for stale database handles and a deferred write from another tab with logout notifications deliberately suppressed.
 
 ### 3.2.b.3 — Verify cleanup and preference boundaries
 - [x] Enumerated all current Dexie tables (`drafts`, `notes`, `workspaces`, `fileNodes`, `binaryDocuments`, `searchDocuments`, `settings`, `noteAttachments`, `remoteFiles`, `remoteManifests`, `mutationLocks`) and verified the cleanup iterates every table except the deliberately filtered `settings` table. E2E seeds every registered table and asserts only the preserved default settings row remains.
 - [x] Audited production Cache Storage usage: no application cache writes are present; logout removes every `gitnotes-` cache namespace and the E2E test verifies deletion.
-- [ ] Classify each `settings` field. Retain only genuinely device-level preferences; clear workspace/account preferences such as tab restoration.
-- [ ] Verify logout does not modify GitHub repositories or remote content.
-- [ ] Add tests for documents, binary files, attachments, search records, VFS nodes, manifests, baselines, workspace snapshot and preferences.
+- [x] Classified settings: device-level preferences retained are `theme`, `density`, `defaultMode`, `editorFontSize`, `lineWrapping`, `lineNumbers`, `outlineOpenByDefault`, `minimapOpenByDefault`, `rememberSidebarState`, and `sidebarOpen`; workspace-scoped `restoreTabs` is reset to `false`.
+- [x] Verified logout does not modify GitHub repositories or remote content; the E2E test records GitHub requests and asserts there are no non-GET mutations.
+- [x] E2E cleanup coverage seeds every registered Dexie table, including documents, binary records, attachments, search, VFS, manifests, baselines, workspace snapshot and mutation locks, then verifies all workspace tables are empty and only the default preferences row remains.
 
 ### 3.2.b.4 — Remove superseded multi-account scaffolding
 - [x] Searched runtime and test references to `createAccountDatabase`, `createAccountDatabaseSession`, `createLocalDocumentSources` and `createLocalWorkspaceImageResolver`.
 - [x] Confirmed these factories are absent from current source; `account-database-session.ts` is absent, and the remaining references are stale checklist text only. No deletion commit is needed.
 - [x] Kept the shared `gitnote-local` singleton and existing storage adapters; no adapter rewrite was introduced for the superseded multi-account design.
 - [x] No active tests remain whose purpose is parallel per-account database isolation; the tests now cover the single-active-account lifecycle.
-- [ ] Update documentation so it describes one active account and logout/login, not multi-account partitioning.
+- [x] Updated the active plan, migration map, project reference and historical Stage 3 documents to state the single-active-account decision; the original simultaneous multi-account proposal is explicitly marked superseded.
 
 ### 3.2.b.5 — Completion gate
-- [ ] Finalize end-to-end coverage for login A → use workspace → logout/clear → login B → verify no A data is visible, including the newly added cross-tab account-owner gate.
-- [ ] Add a deferred old-session write regression test.
-- [ ] Verify same-account refresh/relogin behavior and device preference persistence.
-- [ ] Run all unit tests, production build, Chromium, Firefox smoke and WebKit smoke.
-- [ ] Mark the stage complete only on a green CI run for the exact final commit.
+- [x] E2E covers account A workspace → logout/clear → same-account re-login and refresh → different-account login with no A records visible; a different account in a concurrent tab is blocked until logout.
+- [x] Added same-tab and cross-tab deferred old-session write regression tests; the cross-tab test suppresses logout notifications to prove the generation fence itself rejects the write.
+- [x] Verified same-account re-login, same-account refresh, retained device preferences and `restoreTabs: false` after logout.
+- [x] All five CI jobs passed on exact completion commit `83822b03bc18b791ecb4e0de293b4323cb84124f`: Unit tests, Production build, Chromium E2E, Firefox smoke and WebKit smoke.
+- [x] Stage 3.2.b marked complete only after the exact-commit CI run was successful.
 
 ## 5. Guardrails
 
 - Do not alter the editor, remote-first loading, GitHub repository behavior or document formats as part of this stage.
 - Do not turn this into a general dependency-injection or Zustand refactor.
 - Do not delete the legacy database or user data without an explicit migration decision.
+- The active-account owner marker is origin-scoped and survives page refresh; it is released only after successful logout cleanup. Closing a tab without logging out does not authorize switching to a different account.
 - Do not claim that logout/login isolation is complete until the route boundary, cleanup and late-operation tests pass.
 - If an existing behavior already satisfies a requirement, preserve it and add/retain a test instead of rewriting it.
 

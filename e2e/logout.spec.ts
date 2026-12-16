@@ -153,6 +153,9 @@ test('logout warns about local-only data, clears account data and preserves devi
   await expect(page).toHaveURL('/app');
   await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
   await page.getByRole('button', { name: 'Закрити репозиторії GitHub' }).click();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Обліковий запис' })).toBeVisible();
+  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
   const sameAccountLogoutButton = await openAccountMenu(page);
   await expect(sameAccountLogoutButton).toBeVisible();
   const cachedNoteIds = await page.evaluate(async () => {
