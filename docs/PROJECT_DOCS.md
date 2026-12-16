@@ -484,3 +484,13 @@ The in-app GitHub repository picker uses one dialog for repository and branch se
 - Documented the in-flight request limitation on lease loss. Commit safety continues to rely on expected-HEAD checks, branch-head revalidation and non-force ref updates; no blind retry is introduced.
 - Verified commit 2e367c4a70bdf53c4e8da7278514321f2d9e8876, CI run #994 (49711549000): all five jobs passed. Chromium E2E: 107 passed; Firefox smoke, WebKit smoke, Unit tests and Production build passed.
 - Stage 6 is complete. Next planned audit stage: Stage 7, remote-only Working Tree contract (A-07).
+
+
+## Stage 7 — remote-only Working Tree baseline
+
+- Read-only audit confirmed the gap is the missing overlay between remote manifest paths and materialized document identity. Remote-only VFS nodes have no documentId; the Working Tree reads only remoteFiles and local documents.
+- Current LocalWorkspaceFileSystem relocate/remove operations do not preserve a remote manifest source path or a deletion tombstone. Manifest projection can therefore resurrect a moved/deleted remote-only path. WorkspaceFileTree intentionally hides actions for remote-only nodes.
+- Existing GitHub commit pipeline already supports sparse tree operations: unchanged files remain in base_tree; a move can reuse an existing blob SHA and delete the old path; deletion needs no blob body.
+- Proposed branch-scoped remote path operation overlay and additive Dexie v14 migration are documented in docs/REMOTE-ONLY-WORKING-TREE-STAGE-7.md. No runtime code was changed in this baseline step.
+- Compared MD-Editor: moving Markdown files rewrites the moved file's own relative links and scans all Markdown files for inbound references. The cost/semantics of that scan must be decided before enabling remote-only Markdown move/rename.
+- Baseline HEAD: fc6a16d06a8f2fd3be5f0e371b7a5fadac8a2cf1. Documentation CI run #995 (49712332121) passed all five jobs.

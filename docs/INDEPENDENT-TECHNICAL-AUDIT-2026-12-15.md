@@ -321,6 +321,8 @@ Fallback атомарно читає/записує lease у Dexie mutationLocks
 
 ### Stage 7 — Завершити remote-only Working Tree contract (A-07)
 
+**Статус:** baseline підтверджено; план реалізації зафіксовано в docs/REMOTE-ONLY-WORKING-TREE-STAGE-7.md; кодова реалізація ще не починалася. Політика переписування посилань для remote-only Markdown потребує окремого продуктового рішення.
+
 - [ ] Розділити remote manifest baseline та локально materialized document identity.
 - [ ] Додати remote-only add/delete/rename/move overlay без створення порожніх документів.
 - [ ] Реалізувати sparse commit, який зберігає незмінені remote blobs без завантаження їхніх тіл.
