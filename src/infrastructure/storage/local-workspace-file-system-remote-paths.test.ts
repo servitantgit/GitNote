@@ -195,4 +195,37 @@ describe('remote-only workspace path operations', () => {
     }));
     expect(records.remotePathOperations.size).toBe(0);
   });
+
+  it('atomically materializes rewritten remote Markdown at the projected path with its original baseline', async () => {
+    records.fileNodes.set('docs-folder', folder('docs-folder', 'docs'));
+    records.fileNodes.set('archive-folder', folder('archive-folder', 'Archive'));
+    records.fileNodes.set('moved-remote-file', remoteNode('moved-remote-file', 'Archive/readme.md'));
+    const operation = {
+      id: 'remote-path:' + repositoryId + ':' + fileA.path,
+      repositoryId, sourcePath: fileA.path, currentPath: 'Archive/readme.md',
+      sha: fileA.sha, mode: fileA.mode, size: fileA.size, kind: fileA.kind, updatedAt: 2,
+    };
+    records.remotePathOperations.set(operation.id, operation);
+
+    const { cacheRemoteMarkdownLinkRewrites } = await import('./local-workspace-file-system');
+    await cacheRemoteMarkdownLinkRewrites(repositoryId, [{
+      sourcePath: fileA.path, currentPath: 'Archive/readme.md', sha: fileA.sha,
+      size: fileA.size, mode: fileA.mode, content: '# Rewritten link',
+    }], [fileA, fileB]);
+
+    const cachedNode = records.fileNodes.get('moved-remote-file');
+    expect(cachedNode).toMatchObject({ path: 'Archive/readme.md', documentId: expect.any(String) });
+    expect([...records.notes.values()]).toContainEqual(expect.objectContaining({
+      repositoryId, path: 'Archive/readme.md', content: '# Rewritten link',
+      baseSha: fileA.sha, syncState: 'dirty',
+    }));
+    expect([...records.remoteFiles.values()]).toContainEqual(expect.objectContaining({
+      repositoryId, path: fileA.path, sha: fileA.sha, documentId: cachedNode?.documentId, kind: 'note',
+    }));
+    expect(records.remotePathOperations.size).toBe(0);
+    expect(databaseMock.transaction).toHaveBeenCalledWith(
+      'rw', tables.fileNodes, tables.notes, tables.binaryDocuments,
+      tables.remoteFiles, tables.remotePathOperations, expect.any(Function),
+    );
+  });
 });

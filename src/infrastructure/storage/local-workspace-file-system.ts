@@ -116,6 +116,105 @@ export async function importRemoteWorkspaceFiles(
   return { noteCount: notes.length, binaryCount: binaries.length };
 }
 
+export interface RemoteMarkdownLinkRewriteFile {
+  sourcePath: string;
+  currentPath: string;
+  sha: string;
+  size: number;
+  mode: '100644' | '100755';
+  content: string;
+}
+
+/** Atomically materializes only remote Markdown files whose links changed during a path relocation. */
+export async function cacheRemoteMarkdownLinkRewrites(
+  repositoryId: string,
+  rewrites: RemoteMarkdownLinkRewriteFile[],
+  manifestFiles: RemoteManifestFile[],
+): Promise<void> {
+  if (!repositoryId.trim()) throw new Error('A repository ID is required.');
+  if (rewrites.length === 0) return;
+
+  await database.transaction(
+    'rw', database.fileNodes, database.notes, database.binaryDocuments,
+    database.remoteFiles, database.remotePathOperations,
+    async () => {
+      const [nodes, notes, binaries, baselines, operations] = await Promise.all([
+        database.fileNodes.where('repositoryId').equals(repositoryId).toArray(),
+        database.notes.where('repositoryId').equals(repositoryId).toArray(),
+        database.binaryDocuments.where('repositoryId').equals(repositoryId).toArray(),
+        database.remoteFiles.where('repositoryId').equals(repositoryId).toArray(),
+        database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray(),
+      ]);
+      const manifestByPath = new Map(manifestFiles.map(file => [file.path, file] as const));
+      const nodeByPath = new Map(nodes.map(node => [node.path, node] as const));
+      const notePaths = new Set(notes.flatMap(note => note.path ? [note.path] : []));
+      const binaryPaths = new Set(binaries.flatMap(document => document.path ? [document.path] : []));
+      const baselineByPath = new Map(baselines.map(file => [file.path, file] as const));
+      const operationBySourcePath = new Map(operations.map(operation => [operation.sourcePath, operation] as const));
+      const sourcePaths = new Set<string>();
+      const destinationPaths = new Set<string>();
+
+      for (const rewrite of rewrites) {
+        const source = manifestByPath.get(rewrite.sourcePath);
+        if (!source || source.kind !== 'note' || source.sha !== rewrite.sha
+          || source.size !== rewrite.size || source.mode !== rewrite.mode) {
+          throw new Error(`Remote Markdown source "${rewrite.sourcePath}" no longer matches the captured manifest.`);
+        }
+        if (sourcePaths.has(rewrite.sourcePath) || destinationPaths.has(rewrite.currentPath)) {
+          throw new Error('The Markdown link rewrite batch contains duplicate paths.');
+        }
+        sourcePaths.add(rewrite.sourcePath);
+        destinationPaths.add(rewrite.currentPath);
+        const operation = operationBySourcePath.get(rewrite.sourcePath);
+        if ((operation?.currentPath ?? rewrite.sourcePath) !== rewrite.currentPath) {
+          throw new Error(`Remote Markdown destination "${rewrite.currentPath}" no longer matches its pending path operation.`);
+        }
+        if (operation && (operation.sha !== source.sha || operation.mode !== source.mode
+          || operation.size !== source.size || operation.kind !== source.kind)) {
+          throw new Error(`Remote Markdown source "${rewrite.sourcePath}" changed during link rewriting.`);
+        }
+        if (!operation && rewrite.currentPath !== rewrite.sourcePath) {
+          throw new Error(`Remote Markdown move "${rewrite.sourcePath}" has no pending path operation.`);
+        }
+        if (baselineByPath.has(rewrite.sourcePath)) {
+          throw new Error(`Remote Markdown file "${rewrite.sourcePath}" was materialized while link rewriting was in progress.`);
+        }
+        const node = nodeByPath.get(rewrite.currentPath);
+        if (!node || node.kind !== 'file' || node.documentId) {
+          throw new Error(`Remote Markdown workspace node "${rewrite.currentPath}" is no longer remote-only.`);
+        }
+        if (notePaths.has(rewrite.currentPath) || binaryPaths.has(rewrite.currentPath)) {
+          throw new Error(`Local content already occupies "${rewrite.currentPath}".`);
+        }
+        if (node.parentPath && nodeByPath.get(node.parentPath)?.kind !== 'folder') {
+          throw new Error(`Parent folder for "${rewrite.currentPath}" is missing.`);
+        }
+      }
+
+      const now = Date.now();
+      for (const rewrite of rewrites) {
+        const node = nodeByPath.get(rewrite.currentPath)!;
+        const id = makeId();
+        const title = workspacePathName(rewrite.currentPath);
+        await database.notes.add({
+          id, repositoryId, title: title.replace(/\.(?:md|markdown|mdown|mkd)$/i, '') || title,
+          path: rewrite.currentPath, content: rewrite.content, baseSha: rewrite.sha,
+          baseMode: rewrite.mode, syncState: 'dirty', createdAt: now, updatedAt: now,
+        });
+        await database.fileNodes.put({ ...node, documentId: id, updatedAt: now });
+        await database.remoteFiles.put({
+          id: `${repositoryId}:${rewrite.sourcePath}`, repositoryId,
+          path: rewrite.sourcePath, sha: rewrite.sha, mode: rewrite.mode,
+          documentId: id, kind: 'note',
+        });
+        if (operationBySourcePath.has(rewrite.sourcePath)) {
+          await database.remotePathOperations.delete(operationBySourcePath.get(rewrite.sourcePath)!.id);
+        }
+      }
+    },
+  );
+}
+
 /** Adds one lazily fetched remote file to an existing repository cache without replacing local data. */
 export async function cacheRemoteWorkspaceFile(
   repositoryId: string,
