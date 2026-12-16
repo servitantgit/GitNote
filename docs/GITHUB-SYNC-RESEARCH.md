@@ -258,3 +258,13 @@ Regression coverage includes concurrent fallback callers, expired-lease recovery
 - Preserved expected-HEAD revalidation and non-force branch update. Documented that an already-sent HTTP request cannot be cancelled if a fallback lease is lost.
 - Commit 2e367c4a70bdf53c4e8da7278514321f2d9e8876; CI run #994 (49711549000) passed all five jobs. Chromium reported 107 passed.
 - Stage 6 is closed. Next in the independent audit is Stage 7, remote-only Working Tree contract; other Git sync research steps (commit snapshot/response validation, uncertain-result recovery, stale-response isolation and request-count audit) remain separate pending work.
+
+
+### 2026-12-16 — Keep branch manifest aligned after single-document remote refresh
+
+- Regression window: CI #1016 passed on `ff44588b801a728737faed2ee6242b20f8ead202`; CI #1018 failed on `8dbdb4379bc67dcf7bc78cda04693e5f43b58388`. The intervening runtime change was `71312b338da0fb28290bc7c721d92c3124b1db3a`; the final `8dbdb43` commit changed only a unit-test text encoder.
+- The failing Chromium scenario refreshes a document after the branch advances, accepts the remote version through Discard, then saves a new local edit. The refresh controller updated the workspace repository's `lastKnownHead` and the materialized document baseline, but did not persist the complete metadata-only branch manifest from the already-fetched tree snapshot.
+- The new single-document commit guard correctly rejected the stale manifest, so Save did not complete and the open commit-history view had no new commit to display. The failing history assertion was a downstream symptom, not a history-rendering defect.
+- The correction persists/projects the fetched branch manifest before advancing `lastKnownHead`, including when the opened document itself is unchanged but other remote paths changed. Added controller coverage for both conflict resolution and unrelated tree changes, plus a Chromium assertion that manifest HEAD matches the refreshed branch before Save.
+- Added a direct account-isolation E2E: create/edit a GitHub-backed draft through the UI as account A, verify its tree entry, log out, authenticate account B, and verify A's note is absent from the tree and IndexedDB after reload.
+- CI verification for the corrective commit: pending.

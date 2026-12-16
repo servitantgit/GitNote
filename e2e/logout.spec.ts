@@ -371,3 +371,159 @@ test('prevents a different GitHub account from mounting the shared workspace in 
   await expect(second.getByLabel('Назва нотатки')).toBeVisible();
   await second.close();
 });
+
+
+
+test('clears a GitHub draft created through the UI before a different account opens its workspace', async ({ page }) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem('gitnotes.github.access-token', 'account-a-token');
+  });
+  const writes: string[] = [];
+  await page.route('https://api.github.com/**', async route => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS',
+        'access-control-allow-headers': 'authorization, x-github-api-version, accept, content-type',
+      }});
+      return;
+    }
+    const authorization = route.request().headers().authorization ?? '';
+    const isAccountB = authorization.includes('account-b-token');
+    const owner = isAccountB ? 'owner-b' : 'owner-a';
+    const accountId = isAccountB ? 2 : 1;
+    const head = isAccountB ? 'head-b' : 'head-a';
+    const tree = isAccountB ? 'tree-b' : 'tree-a';
+    const readme = isAccountB ? 'README-B.md' : 'README-A.md';
+    const blob = isAccountB ? 'blob-b' : 'blob-a';
+    const url = new URL(route.request().url());
+    const method = route.request().method();
+    if (method !== 'GET') writes.push(method + ' ' + url.pathname);
+    const fulfillJson = (json: unknown, status = 200) => route.fulfill({
+      status, json, headers: { 'access-control-allow-origin': '*' },
+    });
+
+    if (url.pathname === '/user') {
+      await fulfillJson({
+        id: accountId, login: owner, name: owner,
+        avatar_url: `https://avatars.githubusercontent.com/u/${accountId}?v=4`,
+      });
+    } else if (url.pathname === '/user/repos') {
+      await fulfillJson([{
+        id: accountId * 100, name: 'notes', full_name: owner + '/notes', private: true,
+        description: null, default_branch: 'main', pushed_at: null, owner: { login: owner },
+      }]);
+    } else if (url.pathname === `/repos/${owner}/notes`) {
+      await fulfillJson({
+        id: accountId * 100, name: 'notes', full_name: owner + '/notes', private: true,
+        description: null, default_branch: 'main', pushed_at: null, owner: { login: owner },
+      });
+    } else if (url.pathname === `/repos/${owner}/notes/branches`) {
+      await fulfillJson([{ name: 'main', commit: { sha: head } }]);
+    } else if (url.pathname === `/repos/${owner}/notes/git/ref/heads/main`) {
+      await fulfillJson({ object: { sha: head } });
+    } else if (url.pathname === `/repos/${owner}/notes/git/commits/${head}`) {
+      await fulfillJson({ tree: { sha: tree } });
+    } else if (url.pathname === `/repos/${owner}/notes/git/trees/${tree}`) {
+      await fulfillJson({ tree: [{ path: readme, type: 'blob', sha: blob, size: 13, mode: '100644' }] });
+    } else if (url.pathname === `/repos/${owner}/notes/git/blobs/${blob}`) {
+      const content = Buffer.from('# ' + readme).toString('base64');
+      await fulfillJson({ encoding: 'base64', content, size: 13 });
+    } else {
+      await fulfillJson({ message: `Unexpected endpoint: ${method} ${url.pathname}` }, 404);
+    }
+  });
+
+  await page.goto('/app');
+  await expect(page.getByRole('button', { name: 'Обліковий запис' })).toBeVisible();
+  await page.getByRole('button', { name: 'Активний репозиторій' }).click();
+  const accountARepositories = page.getByRole('dialog', { name: 'Репозиторії GitHub' });
+  await expect(accountARepositories).toBeVisible();
+  await page.getByRole('button', { name: 'Відкрити owner-a/notes', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'README-A.md', exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Створити', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Створити нотатку' }).click();
+  await page.getByLabel('Назва нотатки').fill('Account A private draft');
+  await page.locator('.cm-content').fill('# Account A private content');
+
+  const readAccountADraft = () => page.evaluate(async () => {
+    const request = indexedDB.open('gitnote-local');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const result = await new Promise<{
+      id: string; repositoryId: string; path: string; title: string; content: string; nodeName: string | null;
+    } | null>((resolve, reject) => {
+      const transaction = db.transaction(['notes', 'fileNodes'], 'readonly');
+      const notes = transaction.objectStore('notes').getAll();
+      const nodes = transaction.objectStore('fileNodes').getAll();
+      transaction.oncomplete = () => {
+        const note = notes.result.find((item: { title: string }) => item.title === 'Account A private draft');
+        const node = note && nodes.result.find((item: { documentId?: string }) => item.documentId === note.id);
+        resolve(note && node ? {
+          id: note.id, repositoryId: note.repositoryId, path: note.path,
+          title: note.title, content: note.content, nodeName: node.name,
+        } : null);
+      };
+      transaction.onerror = () => reject(transaction.error);
+    });
+    db.close();
+    return result;
+  });
+  await expect.poll(readAccountADraft).toMatchObject({
+    repositoryId: 'github:owner-a/notes#main',
+    title: 'Account A private draft',
+    content: '# Account A private content',
+  });
+  const accountADraft = await readAccountADraft();
+  expect(accountADraft?.nodeName).toBeTruthy();
+  await expect(page.getByRole('button', { name: accountADraft!.nodeName!, exact: true })).toBeVisible();
+
+  const logoutButton = await openAccountMenu(page);
+  await logoutButton.click();
+  const logoutDialog = page.getByRole('dialog');
+  await expect(logoutDialog).toContainText('не збережені в GitHub');
+  await logoutDialog.getByRole('button', { name: 'Вийти й очистити дані' }).click();
+  await expect(page).toHaveURL('/');
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'))).toBeNull();
+
+  await page.goto('/?oauth=2#gh_token=account-b-token');
+  await expect(page).toHaveURL('/app');
+  await expect(page.getByRole('button', { name: 'Обліковий запис' })).toBeVisible();
+  const accountBRepositories = page.getByRole('dialog', { name: 'Репозиторії GitHub' });
+  if (await accountBRepositories.count() === 0) {
+    await page.getByRole('button', { name: 'Активний репозиторій' }).click();
+  }
+  await expect(accountBRepositories).toBeVisible();
+  await page.getByRole('button', { name: 'Відкрити owner-b/notes', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'README-B.md', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: accountADraft!.nodeName!, exact: true })).toHaveCount(0);
+
+  const accountBStorage = await page.evaluate(async () => {
+    const request = indexedDB.open('gitnote-local');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const result = await new Promise<{ accountANotes: number; accountANodes: number }>((resolve, reject) => {
+      const transaction = db.transaction(['notes', 'fileNodes'], 'readonly');
+      const notes = transaction.objectStore('notes').getAll();
+      const nodes = transaction.objectStore('fileNodes').getAll();
+      transaction.oncomplete = () => resolve({
+        accountANotes: notes.result.filter((item: { repositoryId: string }) => item.repositoryId === 'github:owner-a/notes#main').length,
+        accountANodes: nodes.result.filter((item: { repositoryId: string }) => item.repositoryId === 'github:owner-a/notes#main').length,
+      });
+      transaction.onerror = () => reject(transaction.error);
+    });
+    db.close();
+    return result;
+  });
+  expect(accountBStorage).toEqual({ accountANotes: 0, accountANodes: 0 });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Обліковий запис' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'README-B.md', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: accountADraft!.nodeName!, exact: true })).toHaveCount(0);
+  expect(writes).toEqual([]);
+});

@@ -100,3 +100,16 @@ Confirmed on reviewed `main`:
 - The test now asserts the empty-document state after same-account refresh. CI #977 (`49688944112`) on `23ee62d` passed all five jobs.
 - CI #980 (`49690926453`) exposed another E2E sequence issue: the different-account OAuth flow correctly opened the repository picker, whose backdrop intercepted the account-menu click. The trace and screenshot confirmed the picker was open; application behavior was unchanged.
 - The test now explicitly closes that picker before opening the account menu. CI #981 (`49691861209`) on `1e78dbe` passed all five jobs.
+
+
+## 7. Supplemental UI-level account-isolation regression
+
+A further Chromium E2E scenario exercises the real workspace UI rather than seeding a synthetic note record:
+
+- Authenticate as account A and connect its GitHub repository.
+- Create and edit an unsaved note through the workspace UI; verify its VFS entry is visible in the file tree and its content is persisted in the working cache.
+- Confirm logout warns about the unsaved GitHub work, then explicitly clear the session.
+- Authenticate as account B, connect B's repository, and verify A's note is absent from both the visible tree and the notes/fileNodes stores.
+- Reload B's workspace and repeat the visibility assertion.
+
+This supplements the existing table-by-table cleanup and deferred cross-tab write tests. Validation is pending on the commit that introduces this scenario.

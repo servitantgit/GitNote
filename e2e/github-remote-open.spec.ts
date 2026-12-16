@@ -132,6 +132,23 @@ test('refreshes an open GitHub note from the branch and offers local or remote c
   await expect(discardDialog).toBeVisible();
   await discardDialog.getByRole('button', { name: 'Відкинути', exact: true }).click();
   await expect(page.locator('.cm-content')).toContainText('Remote version three');
+  const refreshedManifestHead = await page.evaluate(async () => {
+    const request = indexedDB.open('gitnote-local');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const head = await new Promise<string | null>((resolve, reject) => {
+      const transaction = db.transaction('remoteManifests', 'readonly');
+      const get = transaction.objectStore('remoteManifests').getAll();
+      transaction.oncomplete = () => resolve(get.result.find((item: { repositoryId: string; branch: string }) =>
+        item.repositoryId === 'github:owner/notes#main' && item.branch === 'main')?.headSha ?? null);
+      transaction.onerror = () => reject(transaction.error);
+    });
+    db.close();
+    return head;
+  });
+  expect(refreshedManifestHead).toBe('remote-head-3');
   await expect(save).toBeDisabled();
   await expect(discard).toBeDisabled();
   expect(writes).toHaveLength(0);

@@ -620,6 +620,8 @@ export function App() {
     },
     getBaseline: (id: string) => database.remoteFiles.where('documentId').equals(id).first(),
     downloadRemoteFile: downloadGitHubRepositoryFile,
+    createManifest: createGitHubRepositoryManifest,
+    persistManifest: persistRemoteManifestWorkspace,
     resolveConflict: resolveRemoteWorkspaceConflict,
     requestVersionChoice: requestWorkspaceVersionChoice,
     flushPendingNoteSaves,

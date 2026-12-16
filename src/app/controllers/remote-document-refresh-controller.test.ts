@@ -28,6 +28,11 @@ function createHarness(overrides: Partial<RemoteDocumentRefreshDependencies> = {
   const setBinaryDocuments = vi.fn();
   const setBinaryUiState = vi.fn();
   const setStorageError = vi.fn();
+  const registerRepository = vi.fn();
+  const createManifest = vi.fn((_repositoryId, branch, snapshot) => ({
+    repositoryId: _repositoryId, branch, headSha: snapshot.headSha, files: [], capturedAt: 1,
+  }));
+  const persistManifest = vi.fn().mockResolvedValue(undefined);
   const getBaseline = vi.fn().mockResolvedValue(baseline);
   const resolveConflict = vi.fn().mockResolvedValue({ updatedDocumentIds: [note.id], removedDocumentIds: [], createdDocumentIds: [] });
   const dependencies: RemoteDocumentRefreshDependencies = {
@@ -39,13 +44,15 @@ function createHarness(overrides: Partial<RemoteDocumentRefreshDependencies> = {
     dirtyTitleNoteIds: new Set(),
     deleteEditorState: vi.fn(),
     deleteScrollPosition: vi.fn(),
-    commands: { registerRepository: vi.fn(), closeTab: vi.fn() },
+    commands: { registerRepository, closeTab: vi.fn() },
     getAccessToken: () => 'token',
     createClient: vi.fn(() => client),
     readNote: vi.fn().mockResolvedValue(note),
     readBinaryDocumentIfPresent: vi.fn().mockResolvedValue(null),
     getBaseline,
     downloadRemoteFile: vi.fn().mockResolvedValue({ path: 'note.md', sha: 'sha-new' }),
+    createManifest,
+    persistManifest,
     resolveConflict,
     requestVersionChoice: vi.fn().mockResolvedValue('remote'),
     flushPendingNoteSaves: vi.fn().mockResolvedValue(undefined),
@@ -58,7 +65,7 @@ function createHarness(overrides: Partial<RemoteDocumentRefreshDependencies> = {
     setStorageError,
     ...overrides,
   };
-  return { dependencies, client, getBaseline, resolveConflict, setNotes, setStorageError };
+  return { dependencies, client, getBaseline, resolveConflict, setNotes, setStorageError, createManifest, persistManifest, registerRepository };
 }
 
 describe('createRemoteDocumentRefreshController', () => {
@@ -86,7 +93,34 @@ describe('createRemoteDocumentRefreshController', () => {
       'take-remote',
     );
     expect(harness.setNotes).toHaveBeenCalledOnce();
+    expect(harness.createManifest).toHaveBeenCalledWith(repository.id, 'main', expect.objectContaining({ headSha: 'head-new' }));
+    expect(harness.persistManifest).toHaveBeenCalledWith(expect.objectContaining({ headSha: 'head-new' }));
     expect(harness.setStorageError).toHaveBeenCalledWith(null);
+  });
+
+
+  it('persists the latest branch manifest when the open file is unchanged but other remote paths changed', async () => {
+    const snapshot = {
+      headSha: 'head-new',
+      files: [
+        { path: 'note.md', sha: 'sha-old', size: 5, mode: '100644' as const },
+        { path: 'new-remote-file.md', sha: 'sha-added', size: 8, mode: '100644' as const },
+      ],
+    };
+    const client = { getRepositorySnapshot: vi.fn().mockResolvedValue(snapshot) } as unknown as GitHubClient;
+    const harness = createHarness({
+      createClient: vi.fn(() => client),
+      getNotes: () => [{ ...note, syncState: 'clean' }],
+      readNote: vi.fn().mockResolvedValue({ ...note, syncState: 'clean' }),
+    });
+    const refresh = createRemoteDocumentRefreshController(harness.dependencies);
+
+    await refresh(note.id, 'note', repository.id, 'main', 7);
+
+    expect(harness.dependencies.downloadRemoteFile).not.toHaveBeenCalled();
+    expect(harness.persistManifest).toHaveBeenCalledWith(expect.objectContaining({ headSha: 'head-new' }));
+    expect(harness.registerRepository).toHaveBeenCalledWith({ ...repository, lastKnownHead: 'head-new' });
+    expect(harness.dependencies.refreshFileNodes).toHaveBeenCalledWith(repository.id);
   });
 
   it('reports an ambiguous remote move instead of choosing an arbitrary same-name file', async () => {
