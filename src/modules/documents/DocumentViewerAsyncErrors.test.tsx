@@ -53,7 +53,7 @@ describe('asynchronous document viewer errors', () => {
 
   it('reports native PDF iframe load failures to the workspace', async () => {
     const onError = vi.fn();
-    render(<PdfDocumentViewer document={createBinaryDocument('report.pdf', 'application/pdf')} printRequest={0} onError={onError} />);
+    render(<PdfDocumentViewer document={createBinaryDocument('report.pdf', 'application/pdf')} printRequest={0} onViewerError={onError} />);
 
     const frame = await screen.findByTitle('report.pdf');
     fireEvent.error(frame);
