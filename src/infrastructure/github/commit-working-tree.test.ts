@@ -68,4 +68,44 @@ describe('Working Tree commit plan', () => {
     ]);
     expect(plan.documents.map(document => document.id)).toEqual(['moved']);
   });
+
+  it('reuses a remote-only moved blob and deletes its source without a local document', async () => {
+    const plan = await buildWorkingTreeCommitPlan([{
+      id: 'remote-path:move-a', kind: 'renamed', documentKind: 'note',
+      path: 'Archive/readme.md', previousPath: 'docs/readme.md',
+      baseSha: 'remote-blob', baseMode: '100755', remoteOnly: true,
+    }], [], []);
+    expect(plan.changes).toEqual([
+      { path: 'Archive/readme.md', action: 'reuse', blobSha: 'remote-blob', mode: '100755' },
+      { path: 'docs/readme.md', action: 'delete' },
+    ]);
+    expect(plan.documents).toEqual([]);
+  });
+
+  it('commits a remote-only tombstone as a delete without requiring a local document', async () => {
+    const plan = await buildWorkingTreeCommitPlan([{
+      id: 'remote-path:delete-a', kind: 'deleted', documentKind: 'binary',
+      path: 'assets/archive.zip', baseSha: 'archive-blob', baseMode: '100644', remoteOnly: true,
+    }], [], []);
+    expect(plan.changes).toEqual([{ path: 'assets/archive.zip', action: 'delete' }]);
+    expect(plan.documents).toEqual([]);
+  });
+
+  it('does not delete a remote source path replaced by a staged local document', async () => {
+    const plan = await buildWorkingTreeCommitPlan([
+      {
+        id: 'remote-path:move-a', kind: 'renamed', documentKind: 'note',
+        path: 'Archive/readme.md', previousPath: 'docs/readme.md',
+        baseSha: 'remote-blob', baseMode: '100644', remoteOnly: true,
+      },
+      { id: 'added:replacement', kind: 'added', documentId: 'replacement', documentKind: 'note', path: 'docs/readme.md' },
+    ], [], [
+      { id: 'replacement', repositoryId: 'repo', title: 'Replacement', path: 'docs/readme.md',
+        content: 'new local content', syncState: 'local', createdAt: 1, updatedAt: 2, kind: 'note' },
+    ]);
+    expect(plan.changes).toEqual([
+      { path: 'Archive/readme.md', action: 'reuse', blobSha: 'remote-blob', mode: '100644' },
+      { path: 'docs/readme.md', action: 'write', contentBase64: 'bmV3IGxvY2FsIGNvbnRlbnQ=', mode: '100644' },
+    ]);
+  });
 });

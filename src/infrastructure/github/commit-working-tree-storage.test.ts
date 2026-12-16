@@ -1,0 +1,122 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { records, tables, databaseMock } = vi.hoisted(() => {
+  const names = ['remoteFiles', 'notes', 'binaryDocuments', 'remotePathOperations', 'remoteManifests'];
+  const records = Object.fromEntries(names.map(name => [name, new Map<string, Record<string, any>>()])) as
+    Record<string, Map<string, Record<string, any>>>;
+  const byRepository = (table: Map<string, Record<string, any>>) => ({
+    where: vi.fn(() => ({
+      equals: vi.fn((repositoryId: string) => ({
+        toArray: vi.fn(async () => [...table.values()].filter(record => record.repositoryId === repositoryId)),
+      })),
+    })),
+  });
+  const makeTable = (name: string) => ({
+    ...byRepository(records[name]),
+    get: vi.fn(async (id: string) => records[name].get(id)),
+    put: vi.fn(async (record: Record<string, any>) => { records[name].set(String(record.id), record); }),
+    bulkPut: vi.fn(async (items: Record<string, any>[]) => { items.forEach(item => records[name].set(String(item.id), item)); }),
+    bulkDelete: vi.fn(async (ids: string[]) => { ids.forEach(id => records[name].delete(id)); }),
+    delete: vi.fn(async (id: string) => { records[name].delete(id); }),
+  });
+  const tables = Object.fromEntries(names.map(name => [name, makeTable(name)]));
+  const databaseMock = {
+    ...tables,
+    transaction: vi.fn(async (_mode: string, ...args: unknown[]) => {
+      const callback = args.at(-1) as () => Promise<unknown>;
+      return callback();
+    }),
+  };
+  return { records, tables, databaseMock };
+});
+vi.mock('../storage/database', () => ({ database: databaseMock }));
+
+import type { GitHubClient } from './github-client';
+import { commitWorkingTree } from './commit-working-tree';
+
+const repositoryId = 'github:owner/repo#main';
+const manifestId = 'remote-manifest:' + repositoryId + '#main';
+const originalFile = {
+  path: 'docs/readme.md', sha: 'readme-blob', size: 12, mode: '100755' as const, kind: 'note' as const,
+};
+const manifest = {
+  id: manifestId, repositoryId, branch: 'main', headSha: 'head-one', capturedAt: 1, files: [originalFile],
+};
+const movedOperation = {
+  id: 'remote-path:' + repositoryId + ':' + originalFile.path,
+  repositoryId, sourcePath: originalFile.path, currentPath: 'Archive/readme.md',
+  sha: originalFile.sha, size: originalFile.size, mode: originalFile.mode, kind: originalFile.kind, updatedAt: 2,
+};
+
+describe('commitWorkingTree remote-only operations', () => {
+  beforeEach(() => {
+    Object.values(records).forEach(table => table.clear());
+    records.remoteManifests.set(manifestId, { ...manifest, files: [originalFile] });
+    records.remotePathOperations.set(movedOperation.id, movedOperation);
+  });
+
+  it('commits a remote-only move by reusing its blob and atomically reconciles the branch manifest', async () => {
+    const client = {
+      commitChanges: vi.fn(async () => ({
+        sha: 'head-two', url: 'https://github.com/owner/repo/commit/head-two',
+        files: [
+          { path: 'Archive/readme.md', sha: originalFile.sha },
+          { path: 'docs/readme.md', sha: null },
+        ],
+      })),
+    } as unknown as GitHubClient;
+
+    const result = await commitWorkingTree(client, repositoryId, 'main', 'head-one', 'Move remote file');
+
+    expect(client.commitChanges).toHaveBeenCalledWith('main', 'Move remote file', [
+      { path: 'Archive/readme.md', action: 'reuse', blobSha: originalFile.sha, mode: originalFile.mode },
+      { path: 'docs/readme.md', action: 'delete' },
+    ], 'head-one');
+    expect(result.changeCount).toBe(1);
+    expect(result.documents).toEqual([]);
+    expect(records.remoteManifests.get(manifestId)).toMatchObject({
+      headSha: 'head-two',
+      files: [{ ...originalFile, path: 'Archive/readme.md' }],
+    });
+    expect(records.remotePathOperations.size).toBe(0);
+  });
+
+  it('commits a remote-only deletion and removes the manifest entry', async () => {
+    const operation = { ...movedOperation, currentPath: null };
+    records.remotePathOperations.clear();
+    records.remotePathOperations.set(operation.id, operation);
+    const client = {
+      commitChanges: vi.fn(async () => ({
+        sha: 'head-two', url: 'https://github.com/owner/repo/commit/head-two',
+        files: [{ path: 'docs/readme.md', sha: null }],
+      })),
+    } as unknown as GitHubClient;
+
+    await commitWorkingTree(client, repositoryId, 'main', 'head-one', 'Delete remote file');
+
+    expect(client.commitChanges).toHaveBeenCalledWith('main', 'Delete remote file', [
+      { path: 'docs/readme.md', action: 'delete' },
+    ], 'head-one');
+    expect(records.remoteManifests.get(manifestId)).toMatchObject({ headSha: 'head-two', files: [] });
+    expect(records.remotePathOperations.size).toBe(0);
+  });
+
+  it('refuses to commit when the branch manifest is stale', async () => {
+    records.remoteManifests.set(manifestId, { ...manifest, headSha: 'older-head' });
+    const client = { commitChanges: vi.fn() } as unknown as GitHubClient;
+
+    await expect(commitWorkingTree(client, repositoryId, 'main', 'head-one', 'Move remote file'))
+      .rejects.toThrow('manifest is stale');
+    expect(client.commitChanges).not.toHaveBeenCalled();
+    expect(records.remotePathOperations.size).toBe(1);
+  });
+
+  it('refuses to commit when the source blob no longer matches the manifest', async () => {
+    records.remotePathOperations.set(movedOperation.id, { ...movedOperation, sha: 'stale-blob' });
+    const client = { commitChanges: vi.fn() } as unknown as GitHubClient;
+
+    await expect(commitWorkingTree(client, repositoryId, 'main', 'head-one', 'Move remote file'))
+      .rejects.toThrow('no longer matches');
+    expect(client.commitChanges).not.toHaveBeenCalled();
+  });
+});
