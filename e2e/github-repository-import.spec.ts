@@ -88,8 +88,14 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
   await expect(page.getByRole('button', { name: 'Репозиторії GitHub', exact: true })).toHaveCount(0);
   const readme = page.getByRole('button', { name: 'README.md', exact: true });
   await expect(readme).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Дії: README.md' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Дії: assets' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Дії: README.md' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Дії: assets' })).toBeVisible();
+  await page.getByRole('button', { name: 'Дії: README.md' }).click();
+  await expect(page.getByRole('menu', { name: 'Дії для README.md' })).toContainText('Перейменувати');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Дії: assets' }).click();
+  await expect(page.getByRole('menu', { name: 'Дії для assets' })).toContainText('Перемістити до');
+  await page.keyboard.press('Escape');
   expect(blobRequests).toEqual([]);
   const initialRemoteState = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {

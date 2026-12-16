@@ -16,7 +16,7 @@ interface Props {
   onDelete: (node: WorkspaceFileNode) => void;
   disabled?: boolean;
   loadingPaths?: ReadonlySet<string>;
-  changeStatusByPath?: Readonly<Record<string, 'M' | 'A'>>;
+  changeStatusByPath?: Readonly<Record<string, 'M' | 'A' | 'R'>>;
 }
 
 export function WorkspaceFileTree({
@@ -115,11 +115,7 @@ export function WorkspaceFileTree({
     onMove(source, targetParentPath);
   };
 
-  const hasRemoteOnlyDescendants = (node: WorkspaceFileNode) => node.kind === 'folder'
-    && visibleNodes.some(item => item.kind === 'file' && !item.documentId && item.path.startsWith(node.path + '/'));
-
   const renderActions = (node: WorkspaceFileNode): ReactNode => {
-    if ((node.kind === 'file' && !node.documentId) || hasRemoteOnlyDescendants(node)) return null;
     const menuOpen = openMenuPath === node.path;
     const validTargets = folderOptions.filter(option => option.path !== node.path
       && !(node.kind === 'folder' && option.path.startsWith(node.path + '/')));
@@ -191,8 +187,8 @@ export function WorkspaceFileTree({
                 className={`file-tree-row folder-row${selected ? ' selected' : ''}`}
                 style={{ paddingLeft: 8 + depth * 16 }}
                 aria-expanded={isExpanded}
-                draggable={!disabled && !hasRemoteOnlyDescendants(node)}
-                onDragStart={event => { if (hasRemoteOnlyDescendants(node)) return; event.dataTransfer.setData('text/plain', node.path); event.dataTransfer.effectAllowed = 'move'; }}
+                draggable={!disabled}
+                onDragStart={event => { event.dataTransfer.setData('text/plain', node.path); event.dataTransfer.effectAllowed = 'move'; }}
                 onDragEnd={() => setDropTargetPath(null)}
                 onDragOver={event => { if (!disabled) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setDropTargetPath(node.path); } }}
                 onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTargetPath(null); }}
@@ -213,7 +209,7 @@ export function WorkspaceFileTree({
       const loadingKey = `${node.repositoryId}\u0000${node.path}`;
       const isLoading = loadingPaths?.has(loadingKey) ?? false;
       const changeStatus = changeStatusByPath?.[node.path];
-      const changeLabel = changeStatus === 'M' ? 'Змінено' : changeStatus === 'A' ? 'Додано' : '';
+      const changeLabel = changeStatus === 'M' ? 'Змінено' : changeStatus === 'A' ? 'Додано' : changeStatus === 'R' ? 'Перейменовано' : '';
       return (
         <div className="file-tree-entry" key={node.id}>
           <button
@@ -223,8 +219,8 @@ export function WorkspaceFileTree({
             aria-busy={isLoading || undefined}
             style={{ paddingLeft: 28 + depth * 16 }}
             disabled={isLoading}
-            draggable={!disabled && Boolean(node.documentId) && !isLoading}
-            onDragStart={event => { if (!node.documentId || isLoading) return; event.dataTransfer.setData('text/plain', node.path); event.dataTransfer.effectAllowed = 'move'; }}
+            draggable={!disabled && !isLoading}
+            onDragStart={event => { if (isLoading) return; event.dataTransfer.setData('text/plain', node.path); event.dataTransfer.effectAllowed = 'move'; }}
             onDragEnd={() => setDropTargetPath(null)}
             onClick={() => { setOpenMenuPath(null); onOpenFile(node); }}
             title={isLoading ? `Завантаження ${node.path}…` : changeLabel ? `${node.path} · ${changeLabel}` : node.path}

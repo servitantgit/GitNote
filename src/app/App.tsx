@@ -261,10 +261,11 @@ export function App() {
     ? binaryUiState[activeBinaryDocument.id] ?? { dirty: false, saveState: 'saved' as SaveState, printRequest: 0, downloadRequest: 0 }
     : null;
   const fileChangeStatusByPath = useMemo(() => {
-    const statuses: Record<string, 'M' | 'A'> = {};
+    const statuses: Record<string, 'M' | 'A' | 'R'> = {};
     for (const change of workingTreeChanges) {
       if (change.kind === 'added') statuses[change.path] = 'A';
-      else if (change.kind === 'modified' || change.kind === 'renamed') statuses[change.path] = 'M';
+      else if (change.kind === 'renamed') statuses[change.path] = 'R';
+      else if (change.kind === 'modified') statuses[change.path] = 'M';
     }
     for (const note of notes) {
       if (
