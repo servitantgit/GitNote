@@ -1,6 +1,6 @@
 # Stage 4 — HTML Preview security boundary
 
-**Status:** Complete (2026-12-16).  
+**Status:** Complete and verified (2026-12-16).  
 **Repository:** `servitantgit/GitNote`, `main`  
 **Audit item:** A-03 (P1).
 
@@ -22,8 +22,8 @@ Safe mode must deny form submission at the iframe capability boundary, not rely 
 1. [x] Preserve the existing default-deny CSP and explicit active-content control.
 2. [x] Remove `allow-forms` from the safe-mode iframe sandbox; add it only in active-content mode.
 3. [x] Expand browser regression coverage for fetch, XHR, external images, redirects and form submission in safe and active modes.
-4. [ ] Verify CSP and sandbox behavior in the complete Chromium E2E suite and run all five CI jobs.
-5. [ ] Reconcile architecture and audit documentation with the verified implementation and CI evidence.
+4. [x] Verify CSP and sandbox behavior in the complete Chromium E2E suite and run all five CI jobs.
+5. [x] Reconcile architecture and audit documentation with the verified implementation and CI evidence.
 
 ## Acceptance criteria
 
@@ -52,3 +52,5 @@ Safe mode must deny form submission at the iframe capability boundary, not rely 
 - Chromium E2E covers blocked safe-mode form submission and outbound requests, active-mode script/network/form behavior, parent DOM isolation and the print bridge.
 
 A-03 is closed for the tested sandbox boundary. This does not claim that active-content mode is safe for untrusted HTML; it remains an explicit trust decision.
+
+Verification: commit `74e205dae091bddbe0931a0f8cf282940f0e46a6`, GitHub Actions run #985 (`49704087134`); all five jobs passed (Production build, Unit tests, Chromium E2E, Firefox smoke and WebKit smoke). The exact evidence is also tracked in [ACTIVE-IMPLEMENTATION-PLAN-2026-12-16.md](./ACTIVE-IMPLEMENTATION-PLAN-2026-12-16.md).

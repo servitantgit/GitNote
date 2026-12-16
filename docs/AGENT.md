@@ -12,6 +12,8 @@ These instructions are mandatory for every task in this repository.
 6. Check the current branch head before writing. Use compare-and-swap when advancing a branch; never force-push.
 7. If either required document is missing or stale, restore/update it before feature work.
 
+**Active plan authority:** follow `docs/ACTIVE-IMPLEMENTATION-PLAN-2026-12-16.md` for the current execution order and stage scope. Older implementation plans that conflict with it are historical/superseded and must not be resumed. Preserve completed-stage evidence and architecture/product contracts; do not delete historical records merely because a plan is superseded.
+
 ## 2. Scope and change discipline
 
 - Implement only the task explicitly requested.
