@@ -717,7 +717,7 @@ function Viewer(props: DocViewerProps) {
         ref={htmlPreviewFrameRef}
         className="de-html-preview"
         title={`${title || 'HTML'} preview`}
-        sandbox="allow-scripts allow-forms allow-modals"
+        sandbox={props.htmlPreviewAllowActiveContent ? 'allow-scripts allow-forms allow-modals' : 'allow-scripts allow-modals'}
         referrerPolicy="no-referrer"
         srcDoc={htmlPreviewDocument}
         style={{ display: 'block', width: '100%', height: '100%', minWidth: 0, minHeight: 0, border: 0, background: '#fff' }}

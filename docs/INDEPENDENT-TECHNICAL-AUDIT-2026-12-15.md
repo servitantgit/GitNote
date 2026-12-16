@@ -77,19 +77,20 @@
 ### A-03. HTML preview може передавати вміст документа зовнішнім серверам
 
 **Пріоритет: P1 — security boundary для недовірених документів.**  
-**Статус: підтверджене задокументоване обмеження, не нова вразливість у сенсі доступу до parent origin.**
+**Статус:** safe-mode CSP та explicit active-content opt-in уже реалізовані; під час Stage 4 знайдено окремий form-submission gap.
 
-Докази:
+Докази поточного стану:
 
-- `src/modules/documents/html/HtmlDocumentViewer.tsx` використовує окремий sandboxed iframe.
-- `docs/ARCHITECTURE.md` та `docs/PROJECT_DOCS.md` фіксують `sandbox="allow-scripts allow-forms allow-modals"` без `allow-same-origin`.
-- Та сама документація прямо зазначає, що CSP дозволяє HTTP(S) scripts/resources і fetch/XHR, а скрипти можуть відправляти вміст документа на зовнішні адреси.
+- `src/vendor/office-engine/src/react/source/html-preview.ts` задає default-deny CSP: untrusted scripts, connect/fetch/XHR, зовнішні images/fonts/media, frames, workers та objects заблоковані.
+- `src/modules/documents/html/HtmlDocumentViewer.tsx` вимикає active content за замовчуванням і показує явний per-view дозвіл із попередженням про можливу передачу вмісту назовні.
+- `src/vendor/office-engine/src/react/DocViewer.tsx` ізолює preview в iframe без `allow-same-origin`; parent DOM та IndexedDB недоступні з preview.
+- Попередній E2E перевіряв блокування scripts/fetch і доступність мережі після opt-in, але не перевіряв незалежний form-submit канал.
 
-Opaque origin захищає DOM, GitNotes JavaScript та IndexedDB батьківської програми, але не забороняє вихідні мережеві запити. Тому відкриття HTML із недовіреного GitHub repository може виконати код, який передасть вміст документа назовні.
+**Знайдений причинний механізм:** safe-mode iframe мав `allow-forms`. Директива CSP `form-action` не підтримується в CSP, доставленій через meta element, тому `form-action 'none'` не забезпечує блокування submit. Opaque origin не забороняє формі відправити POST на зовнішній endpoint.
 
-**Потрібне продуктове рішення:** безпечний режим за замовчуванням із блокуванням script/network egress або явний режим довіри для активного HTML. Не вважати sandbox без `allow-same-origin` повною мережевою ізоляцією.
+**Виправлення Stage 4:** у safe mode iframe sandbox не має `allow-forms`; цей дозвіл додається лише в active-content mode після явної дії користувача. E2E має перевіряти fetch, XHR, image beacon, redirect та form submission, а також збереження opaque-origin boundary.
 
-**Acceptance test:** HTML fixture намагається виконати fetch/form/image beacon до контрольованого зовнішнього endpoint; у безпечному режимі запит не повинен виходити. Якщо активний режим залишиться, потрібні явне попередження/дозвіл і чітка індикація довіри.
+Детальний план: [HTML-PREVIEW-SECURITY-STAGE-4.md](./HTML-PREVIEW-SECURITY-STAGE-4.md).
 
 ### A-04. Немає Error Boundary на рівні вкладки документа
 
