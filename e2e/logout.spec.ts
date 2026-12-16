@@ -441,7 +441,7 @@ test('clears a GitHub note edited through the UI before a different account open
   await page.getByRole('button', { name: 'Відкрити owner-a/notes', exact: true }).click();
   await page.getByRole('button', { name: 'README-A.md', exact: true }).click();
   await expect(page.locator('.cm-content')).toContainText('# README-A.md');
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('README-A.md');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('README-A');
   await page.getByLabel('Назва нотатки').fill('Account A private draft');
   await page.locator('.cm-content').fill('# Account A private content');
 
