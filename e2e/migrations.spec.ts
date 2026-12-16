@@ -10,7 +10,7 @@ const repositoryId = 'local-workspace';
 
 async function seedLegacyDatabase(
   page: Page,
-  version: 1 | 2 | 3 | 4 | 6 | 11,
+  version: 1 | 2 | 3 | 4 | 6 | 11 | 13,
   data: {
     notes?: Array<Record<string, unknown>>;
     draft?: Record<string, unknown>;
@@ -18,6 +18,8 @@ async function seedLegacyDatabase(
     fileNodes?: Array<Record<string, unknown>>;
     binaryDocuments?: Array<Record<string, unknown>>;
     remoteFiles?: Array<Record<string, unknown>>;
+    remoteManifests?: Array<Record<string, unknown>>;
+    mutationLocks?: Array<Record<string, unknown>>;
   } = {},
 ) {
   // IndexedDB is unavailable on about:blank because it has an opaque origin.
@@ -93,6 +95,16 @@ async function seedLegacyDatabase(
         for (const index of ['repositoryId', 'path', 'documentId']) remoteFiles.createIndex(index, index);
         for (const record of data.remoteFiles ?? []) remoteFiles.add(record);
       }
+      if (version >= 12) {
+        const manifests = db.createObjectStore('remoteManifests', { keyPath: 'id' });
+        for (const index of ['repositoryId', 'branch', 'headSha', 'capturedAt']) manifests.createIndex(index, index);
+        for (const record of data.remoteManifests ?? []) manifests.add(record);
+      }
+      if (version >= 13) {
+        const locks = db.createObjectStore('mutationLocks', { keyPath: 'id' });
+        locks.createIndex('expiresAt', 'expiresAt');
+        for (const record of data.mutationLocks ?? []) locks.add(record);
+      }
       if (data.draft) drafts.add(data.draft);
     };
     request.onsuccess = () => {
@@ -114,6 +126,8 @@ async function readDatabase(page: Page) {
     nativeVersion: number;
     mutationLocksStoreExists: boolean;
     mutationLocks: Array<Record<string, unknown>>;
+    remotePathOperationsStoreExists: boolean;
+    remotePathOperations: Array<Record<string, unknown>>;
     drafts: Array<Record<string, unknown>>;
     notes: Array<Record<string, unknown>>;
     nodes: Array<Record<string, unknown>>;
@@ -127,11 +141,13 @@ async function readDatabase(page: Page) {
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
       const db = request.result;
-      const stores = ['drafts', 'notes', 'fileNodes', 'workspaces', 'binaryDocuments', 'searchDocuments', 'settings', 'noteAttachments', 'remoteFiles', 'remoteManifests', 'mutationLocks'].filter(name => db.objectStoreNames.contains(name));
+      const stores = ['drafts', 'notes', 'fileNodes', 'workspaces', 'binaryDocuments', 'searchDocuments', 'settings', 'noteAttachments', 'remoteFiles', 'remoteManifests', 'remotePathOperations', 'mutationLocks'].filter(name => db.objectStoreNames.contains(name));
       const result: {
         nativeVersion: number;
         mutationLocksStoreExists: boolean;
         mutationLocks: Array<Record<string, unknown>>;
+        remotePathOperationsStoreExists: boolean;
+        remotePathOperations: Array<Record<string, unknown>>;
         drafts: Array<Record<string, unknown>>;
         notes: Array<Record<string, unknown>>;
         nodes: Array<Record<string, unknown>>;
@@ -144,6 +160,8 @@ async function readDatabase(page: Page) {
         nativeVersion: db.version,
         mutationLocksStoreExists: db.objectStoreNames.contains('mutationLocks'),
         mutationLocks: [],
+        remotePathOperationsStoreExists: db.objectStoreNames.contains('remotePathOperations'),
+        remotePathOperations: [],
         drafts: [], notes: [], nodes: [], binaryDocuments: [], remoteFiles: [], remoteManifests: [],
       };
       const transaction = db.transaction(stores, 'readonly');
@@ -176,6 +194,9 @@ async function readDatabase(page: Page) {
       };
       if (stores.includes('mutationLocks')) transaction.objectStore('mutationLocks').getAll().onsuccess = event => {
         result.mutationLocks = (event.target as IDBRequest).result;
+      };
+      if (stores.includes('remotePathOperations')) transaction.objectStore('remotePathOperations').getAll().onsuccess = event => {
+        result.remotePathOperations = (event.target as IDBRequest).result;
       };
       if (stores.includes('searchDocuments')) {
         const store = transaction.objectStore('searchDocuments');
@@ -250,7 +271,8 @@ test('upgrades a version 6 database with search and remote baseline stores witho
   await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Version six note');
   const stored = await readDatabase(page);
-  expect(stored.nativeVersion).toBe(130);
+  expect(stored.nativeVersion).toBe(140);
+  expect(stored.remotePathOperationsStoreExists).toBe(true);
   expect(stored.mutationLocksStoreExists).toBe(true);
   expect(stored.mutationLocks).toEqual([]);
   expect(stored.notes).toContainEqual(expect.objectContaining({
@@ -440,6 +462,45 @@ test('upgrades version 4 paths safely, resolves duplicate paths and preserves sy
       documentId: note.id,
     }));
   }
+});
+
+
+test('upgrades schema v13 to v14 by adding remote path operations without changing branch data', async ({ page }) => {
+  const branchRepositoryId = 'github:owner/repo#main';
+  const noteId = 'legacy-note-v13';
+  const baseline = {
+    id: branchRepositoryId + ':README.md', repositoryId: branchRepositoryId, path: 'README.md',
+    sha: 'v13-blob-sha', mode: '100644', documentId: noteId, kind: 'note',
+  };
+  const manifest = {
+    id: 'remote-manifest:' + branchRepositoryId + '#main',
+    repositoryId: branchRepositoryId, branch: 'main', headSha: 'v13-head', capturedAt: 1300,
+    files: [{ path: 'README.md', sha: baseline.sha, size: 24, mode: '100644', kind: 'note' }],
+  };
+  const mutationLock = { id: 'legacy-lock', owner: 'legacy-owner', expiresAt: 9999999999999 };
+  await seedLegacyDatabase(page, 13, {
+    notes: [{
+      id: noteId, repositoryId: branchRepositoryId, title: 'Version thirteen note',
+      content: 'v13 data must survive', path: 'README.md', syncState: 'clean',
+      baseSha: baseline.sha, baseMode: '100644', createdAt: 1300, updatedAt: 1400,
+    }],
+    remoteFiles: [baseline],
+    remoteManifests: [manifest],
+    mutationLocks: [mutationLock],
+  });
+
+  await page.goto('/app');
+  await expect(page.getByRole('button', { name: 'Активний репозиторій' })).toBeVisible();
+  const stored = await readDatabase(page);
+  expect(stored.nativeVersion).toBe(140);
+  expect(stored.remotePathOperationsStoreExists).toBe(true);
+  expect(stored.remotePathOperations).toEqual([]);
+  expect(stored.notes).toContainEqual(expect.objectContaining({
+    id: noteId, content: 'v13 data must survive', path: 'README.md', baseSha: baseline.sha,
+  }));
+  expect(stored.remoteFiles).toContainEqual(baseline);
+  expect(stored.remoteManifests).toContainEqual(manifest);
+  expect(stored.mutationLocks).toContainEqual(mutationLock);
 });
 
 test('adds remote manifest and mutation lock stores to schema version 11 without changing existing repository data', async ({ page }) => {
