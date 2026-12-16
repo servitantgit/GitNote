@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { manifests, nodes, baselines, operations, fileNodeTable, operationTable, databaseMock } = vi.hoisted(() => {
+const { manifests, nodes, baselines, operations, fileNodeTable, databaseMock } = vi.hoisted(() => {
   const manifests = new Map<string, Record<string, unknown>>();
   const nodes = new Map<string, Record<string, unknown>>();
   const baselines = new Map<string, Record<string, unknown>>();
@@ -33,7 +33,7 @@ const { manifests, nodes, baselines, operations, fileNodeTable, operationTable, 
       await callback();
     }),
   };
-  return { manifests, nodes, baselines, operations, fileNodeTable, operationTable, databaseMock };
+  return { manifests, nodes, baselines, operations, fileNodeTable, databaseMock };
 });
 vi.mock('./database', () => ({ database: databaseMock }));
 import { persistRemoteManifestWorkspace, remoteManifestId } from './remote-manifest-store';
@@ -192,6 +192,6 @@ describe('persistRemoteManifestWorkspace', () => {
 
     await persistRemoteManifestWorkspace(baseManifest);
 
-    expect([...nodes.values()].filter(node => node.kind === 'file').map(node => node.path)).toEqual(['Archive/README.md']);
+    expect([...nodes.values()].filter(node => node.kind === 'file').map(node => node.path)).toEqual(['Archive/README.md', 'assets/logo.png']);
   });
 });

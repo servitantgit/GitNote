@@ -373,10 +373,10 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
 
   async remove(repositoryId: string, path: string): Promise<void> {
     const normalized = normalizeWorkspacePath(path);
-    await database.transaction(
-      'rw', database.fileNodes, database.notes, database.binaryDocuments, database.noteAttachments,
+    await database.transaction('rw', [
+      database.fileNodes, database.notes, database.binaryDocuments, database.noteAttachments,
       database.remoteManifests, database.remotePathOperations,
-      async () => {
+    ], async () => {
         const nodes = await database.fileNodes.where('repositoryId').equals(repositoryId).toArray();
         const target = nodes.find(node => node.path === normalized);
         if (!target) return;
