@@ -22,10 +22,10 @@
 
 ### 3.3 Documentation hygiene
 
-- [ ] Keep this document as the single active execution plan for stages 3–5.
-- [ ] Remove the obsolete Zustand/Application Shell implementation plan and remove active navigation to it.
-- [ ] Retain historical verification records, architecture contracts, product decisions and completed-stage evidence; do not delete technical history.
-- [ ] Mark superseded multi-account proposals as historical only; the approved model remains one active GitHub account per origin with explicit logout before switching.
+- [x] Keep this document as the single active execution plan for stages 3–5.
+- [x] Remove the obsolete Zustand/Application Shell implementation plan and remove active navigation to it.
+- [x] Retain historical verification records, architecture contracts, product decisions and completed-stage evidence; do not delete technical history.
+- [x] Mark superseded multi-account proposals as historical only; the approved model remains one active GitHub account per origin with explicit logout before switching.
 
 **Stage 3 exit gate:** all verification evidence is linked, obsolete active-plan pointers are removed, and documentation contains no instruction to resume superseded work.
 
