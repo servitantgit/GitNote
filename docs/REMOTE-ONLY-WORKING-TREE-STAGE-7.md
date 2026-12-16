@@ -177,14 +177,14 @@ This is a product decision and a Stage 7 gate:
 
 ## 12. Approved behavior details
 
-- Only an explicit Markdown rename/move invokes repository-wide link rewriting.
+- Any explicit rename/move that changes workspace paths may affect inbound Markdown links, even when the moved target is an image, PDF or other non-Markdown file. If unopened Markdown candidates exist, ask before scanning them. Repository open and refresh remain metadata-only.
 - Fetch the moved Markdown blob by its original SHA, rewrite its own relative links from the old directory to the destination directory, and include the updated content in the same commit as the path move.
-- Enumerate Markdown candidates from the branch manifest/tree metadata. Fetch candidate blob bodies one at a time (or with bounded concurrency); do not fetch non-Markdown blobs.
+- Enumerate unopened Markdown candidates from the branch manifest/tree metadata, excluding files already materialized locally (their links are rewritten by the existing local relocation path). Fetch only those Markdown blob bodies with bounded concurrency; do not fetch non-Markdown blobs.
 - Reuse the MD-Editor reference-rewriter semantics for Markdown links and wiki links, including skipping fenced code blocks and preserving link syntax.
 - Write only files whose contents actually change. Unchanged Markdown blobs are not rewritten.
-- Present an explicit pre-operation disclosure that repository Markdown files may be fetched. Show scan/update progress and a final summary including updated files and failures.
+- Present an explicit pre-operation disclosure with the number of unopened Markdown files that may be fetched. Show scan progress and a final summary with the number checked and rewritten. A scan failure aborts the relocation; an apply failure is surfaced as incomplete rather than success.
 - Do not claim complete link maintenance if any candidate could not be read or any required write could not be committed. Keep pending local operations recoverable; never partially push a sequence of per-file commits.
-- The path operation and all rewritten file contents must be committed atomically in one Git tree/commit/ref update. If scanning fails, abort before commit and retain the user's local pending operation.
+- The path operation and all rewritten file contents must be committed atomically in one Git tree/commit/ref update. If scanning fails, abort before relocation. Changed remote-only Markdown files are materialized as dirty notes in one IndexedDB transaction with their original source baselines; unchanged candidates remain remote-only.
 - Rename/move of non-Markdown files does not trigger a repository-wide scan unless Markdown references are known to be relevant; inbound references to any moved path still require the scan if the policy is to preserve MD-Editor behavior. (Implementation should determine this from candidate text rather than assume extension of moved file.)
 
 
@@ -195,5 +195,53 @@ This is a product decision and a Stage 7 gate:
 - Added the additive Dexie v14 `remotePathOperations` table.
 - Records are branch-scoped through the existing `repositoryId`; source metadata is immutable and the destination is nullable for tombstones.
 - The migration does not rewrite or move existing workspace rows.
-- Added domain-level operation constructors/composition helpers and unit tests before wiring VFS or commit behavior.
-- Next: atomically maintain this overlay during remote-only VFS move/delete, then project it without resurrecting source paths.
+- Added domain-level operation constructors/composition helpers and unit tests.
+
+### Step 2 — remote-only VFS lifecycle and Working Tree projection
+
+- Remote-only file and folder move/delete operations are stored as overlay records in the same IndexedDB transaction as VFS path changes.
+- Repeated moves compose over the immutable source path; moving back cancels the overlay; delete creates a tombstone.
+- Manifest projection applies the overlay and no longer resurrects moved/deleted source paths.
+- Working Tree reads remote path operations without creating placeholder documents.
+- Sparse commit planning reuses the original blob SHA for a remote-only move and emits a delete for its source; tombstones emit only a delete.
+- Commit integration tests verify branch-manifest reconciliation after the confirmed ref update, plus stale manifest/source rejection.
+
+### Step 3 — moved remote-only file materialization
+
+- Opening a moved remote-only file resolves the blob using the immutable source path/SHA from the overlay.
+- The body is downloaded once, cached at the destination path, and its baseline remains associated with the original source path.
+- The overlay is consumed in the same storage transaction, allowing normal document-identity Working Tree logic to represent the rename.
+- Commit: `8a55459034f957343c0b371fb9547210478616d8`; CI #1007 passed all five jobs.
+
+### Step 4 — repository-wide Markdown link scan service
+
+- Added a bounded-concurrency scanner over manifest Markdown entries. It fetches only unopened Markdown blob bodies by immutable SHA.
+- It rewrites links in the moved document itself and inbound links in other unopened notes, using the existing Lezer-based Markdown rewriter.
+- It returns only changed file bodies; it does not mutate storage during scanning.
+- The first test fixture incorrectly expected a relative link to change when both its source and target moved together. The fixture was corrected to move only the target.
+- Commits: `28abc078447eebf445c88f37db7f22658c44ed31`, `2ae296b39dd92305759420fac4a69d30be4ed6f6`; CI #1009 passed all five jobs.
+
+### Step 5 — atomic materialization of rewritten notes
+
+- Added one IndexedDB transaction to materialize all changed remote-only Markdown files as dirty notes.
+- Original SHA/mode/path remain the remote baseline; moved files retain their destination VFS path and consume their matching path overlay.
+- Unchanged scanned files remain remote-only and no fake local documents are created.
+- Commit: `fb0e0e993e89728e6192bdb164375b90cdea9cb2`; CI #1010 passed all five jobs.
+
+### Step 6 — explicit confirmation, progress and result UI
+
+- Rename/move now obtains the count of unopened Markdown candidates before fetching any bodies.
+- The user must confirm the repository-wide scan. Declining leaves the path unchanged.
+- During scanning, a non-dismissible progress dialog shows completed/total and the current path. A neutral result notice reports how many files were checked and rewritten.
+- Scan failure aborts before relocation. If applying the prepared rewrites fails after the path change, the UI reports the incomplete operation rather than claiming success.
+- The flow scans for inbound links when any workspace path moves, including non-Markdown targets, because Markdown references can point to images and other files.
+- Commits: `2a130ac77b73d470031fc1a20e666c12a617cb72`, `2c52792a3868964fd4205a1e6d8937ca79c3a01c`, `edca5643c4f06ac5144ded15e71369d7da8a87ab`.
+- CI #1013 passed all five jobs. CI #1012 exposed a duplicate import and test mock typing error; the Firefox/WebKit smoke failures were the same Vite parse error, confirmed in the logs, not independent browser regressions.
+
+### Remaining Stage 7 work
+
+1. Expose rename/move/delete actions and drag/drop for remote-only files and folders containing remote-only descendants. The current file tree still hides these actions.
+2. Reconcile the branch manifest when a moved remote-only Markdown file is materialized and then saved through the single-document Save path, not only through Working Tree Commit.
+3. Add E2E coverage for remote-only context actions, link rewrite confirmation/progress/results, scan failure, and one atomic Working Tree commit. Assert unchanged remote-only blobs are not fetched.
+4. Add a large-manifest fixture with at least 10,000 metadata entries and explicit branch-isolation/conflict coverage.
+5. Close Stage 7 only after the remaining acceptance criteria and all CI jobs are green.

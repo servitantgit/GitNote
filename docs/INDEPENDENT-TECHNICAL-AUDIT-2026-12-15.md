@@ -420,3 +420,20 @@ Verified on commit 2e367c4a70bdf53c4e8da7278514321f2d9e8876, CI run #994 (497115
 ## Stage 7 approved link rewrite policy (2026-12-16)
 
 The user approved Option A: explicit Markdown rename/move must preserve MD-Editor link behavior by rewriting the moved file's own relative links and scanning repository Markdown files for inbound links. This is an explicit operation only; opening or refreshing a repository remains metadata-only. The implementation must disclose possible Markdown blob fetches, report progress and failures, write only changed files, and commit path plus content changes atomically. No partial sequence of per-file GitHub commits is acceptable.
+
+
+## Addendum — Stage 7 progress (2026-12-16)
+
+A-07 remains open. The remote-only path overlay, VFS move/delete persistence, manifest projection, sparse Working Tree representation, remote-only commit planning and post-commit manifest reconciliation are implemented and covered by unit tests. Opening a moved remote-only file now fetches by its original source SHA and materializes it at the destination.
+
+The approved repository-wide Markdown link policy is now connected to explicit rename/move operations:
+- candidate count and confirmation precede blob fetches;
+- only unopened Markdown blobs are fetched, with bounded concurrency;
+- local materialized notes continue through the existing relocation rewriter;
+- changed remote-only Markdown notes are atomically materialized as dirty notes with their original remote baselines;
+- scan progress and a final checked/rewritten summary are visible;
+- scan failure aborts the relocation, and incomplete apply is reported as an error.
+
+Verified on commit `edca5643c4f06ac5144ded15e71369d7da8a87ab`, CI run #1013: Unit tests, Production build, Chromium, Firefox and WebKit all passed. A prior CI failure on #1012 was traced to a duplicate import that caused Vite parsing to fail in both Firefox and WebKit smoke jobs; it was corrected, not treated as a browser-specific defect.
+
+A-07 is not closed yet. Remote-only tree actions are still hidden, single-document Save still needs manifest reconciliation for a moved materialized document, and large-manifest plus end-to-end coverage remain outstanding.
