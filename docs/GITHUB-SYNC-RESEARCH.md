@@ -260,11 +260,12 @@ Regression coverage includes concurrent fallback callers, expired-lease recovery
 - Stage 6 is closed. Next in the independent audit is Stage 7, remote-only Working Tree contract; other Git sync research steps (commit snapshot/response validation, uncertain-result recovery, stale-response isolation and request-count audit) remain separate pending work.
 
 
-### 2026-12-16 — Keep branch manifest aligned after single-document remote refresh
+### 2026-12-16 — Remote refresh and repeated-save baseline regressions
 
-- Regression window: CI #1016 passed on `ff44588b801a728737faed2ee6242b20f8ead202`; CI #1018 failed on `8dbdb4379bc67dcf7bc78cda04693e5f43b58388`. The intervening runtime change was `71312b338da0fb28290bc7c721d92c3124b1db3a`; the final `8dbdb43` commit changed only a unit-test text encoder.
-- The failing Chromium scenario refreshes a document after the branch advances, accepts the remote version through Discard, then saves a new local edit. The refresh controller updated the workspace repository's `lastKnownHead` and the materialized document baseline, but did not persist the complete metadata-only branch manifest from the already-fetched tree snapshot.
-- The new single-document commit guard correctly rejected the stale manifest, so Save did not complete and the open commit-history view had no new commit to display. The failing history assertion was a downstream symptom, not a history-rendering defect.
-- The correction persists/projects the fetched branch manifest before advancing `lastKnownHead`, including when the opened document itself is unchanged but other remote paths changed. Added controller coverage for both conflict resolution and unrelated tree changes, plus a Chromium assertion that manifest HEAD matches the refreshed branch before Save.
-- Added a direct account-isolation E2E: edit a GitHub-backed draft through the UI as account A, verify its tree entry, log out, authenticate account B, and verify A's note is absent from the tree and IndexedDB after reload.
-- CI verification for the corrective commit: pending.
+- Regression window: CI #1018 failed on `8dbdb4379bc67dcf7bc78cda04693e5f43b58388`. The corrective work is on PR #8; final CI verification is pending.
+- First cause: the single-document remote refresh path updated the workspace repository's `lastKnownHead` and current document baseline from a fresh branch tree snapshot, but did not persist the complete metadata-only branch manifest. The single-document commit guard then rejected Save because the manifest HEAD lagged behind `lastKnownHead`. The missing commit-history entry was a downstream symptom.
+- Fix: persist/project the fetched branch manifest before advancing `lastKnownHead`, including when the opened document itself is unchanged but other remote paths changed. Controller coverage exercises the unchanged-open-file/changed-other-path case, and Chromium checks the manifest HEAD before Save.
+- Second cause: after a remote rename, conflict resolution retained the previous baseline record ID while updating its path. `commitWorkspaceDocument` then wrote a new canonical baseline ID but removed old records only when their path differed. Because the path already matched the new path, the old SHA record survived beside the new one. The next Save selected the stale duplicate and failed the manifest/baseline consistency check.
+- Fix: remove all previous baseline records for the document whose ID differs from the new canonical baseline ID, matching the existing Working Tree commit and conflict-resolution behavior. Chromium now checks that only one baseline remains and that its SHA equals the manifest SHA after the first Save, then performs a second Save.
+- Account-isolation coverage: a UI-level Chromium scenario edits a GitHub-backed note as account A, logs out, authenticates account B, and verifies A's note is absent from B's tree and IndexedDB after reload.
+- CI verification for the final corrective commit: pending.
