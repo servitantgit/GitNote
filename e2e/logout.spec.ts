@@ -491,9 +491,6 @@ test('clears a GitHub note edited through the UI before a different account open
   await expect(page).toHaveURL('/app');
   await expect(page.getByRole('button', { name: 'Обліковий запис' })).toBeVisible();
   const accountBRepositories = page.getByRole('dialog', { name: 'Репозиторії GitHub' });
-  if (await accountBRepositories.count() === 0) {
-    await page.getByRole('button', { name: 'Активний репозиторій' }).click();
-  }
   await expect(accountBRepositories).toBeVisible();
   await page.getByRole('button', { name: 'Відкрити owner-b/notes', exact: true }).click();
   await expect(page.getByRole('button', { name: 'README-B.md', exact: true })).toBeVisible();
