@@ -82,6 +82,40 @@ describe('withCrossTabLock IndexedDB fallback', () => {
     expect(mocks.records.has('closed-session')).toBe(false);
   });
 
+  it('rejects when the IndexedDB lease is lost during an operation', async () => {
+    vi.useFakeTimers();
+    let finishOperation!: () => void;
+    let markStarted!: () => void;
+    const started = new Promise<void>(resolve => { markStarted = resolve; });
+    const operationFinished = new Promise<void>(resolve => { finishOperation = resolve; });
+
+    const pending = withCrossTabLock('lease-loss', async () => {
+      markStarted();
+      await operationFinished;
+    });
+    await started;
+
+    mocks.records.set('lease-loss', {
+      id: 'lease-loss',
+      owner: 'replacement-owner',
+      expiresAt: Date.now() + 60_000,
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    finishOperation();
+
+    await expect(pending).rejects.toThrow('GitHub mutation lock was lost');
+    expect(mocks.records.get('lease-loss')?.owner).toBe('replacement-owner');
+    vi.useRealTimers();
+  });
+
+  it('releases its own lease when the protected operation fails', async () => {
+    await expect(withCrossTabLock('operation-error', async () => {
+      throw new Error('simulated mutation failure');
+    })).rejects.toThrow('simulated mutation failure');
+
+    expect(mocks.records.has('operation-error')).toBe(false);
+  });
+
   it('uses the native Web Locks API when it is available', async () => {
     const request = vi.fn(async (_name: string, _options: unknown, callback: () => Promise<string>) => callback());
     vi.stubGlobal('navigator', { locks: { request } });
