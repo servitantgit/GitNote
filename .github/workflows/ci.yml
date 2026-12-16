@@ -54,8 +54,6 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-chromium-${{ hashFiles('package-lock.json') }}
-      - name: Install Chromium system dependencies
-        run: npx playwright install-deps chromium
       - name: Install Chromium browser
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: npx playwright install chromium
@@ -95,8 +93,6 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ matrix.browser }}-${{ hashFiles('package-lock.json') }}
-      - name: Install browser system dependencies
-        run: npx playwright install-deps ${{ matrix.browser }}
       - name: Install browser
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: npx playwright install ${{ matrix.browser }}
