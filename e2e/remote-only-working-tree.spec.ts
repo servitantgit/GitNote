@@ -116,6 +116,9 @@ test('moves a remote-only binary and rewrites inbound links in an unopened Markd
 
   const readme = page.getByRole('button', { name: 'README.md', exact: true });
   await readme.click();
+  const versionDialog = page.getByRole('dialog', { name: 'Є локальна та віддалена версії' });
+  await expect(versionDialog).toBeVisible();
+  await versionDialog.getByRole('button', { name: 'Відкрити локальну' }).click();
   await expect(page.locator('.cm-content')).toContainText('[Download data](data.bin)');
   expect(blobRequests).toEqual(['/repos/owner/notes/git/blobs/readme-blob']);
 
