@@ -155,7 +155,8 @@ test('logout warns about local-only data, clears account data and preserves devi
   await page.getByRole('button', { name: 'Закрити репозиторії GitHub' }).click();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Обліковий запис' })).toBeVisible();
-  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+  // restoreTabs is deliberately false after logout, so the session returns with no document open.
+  await expect(page.getByText('Немає відкритого документа')).toBeVisible();
   const sameAccountLogoutButton = await openAccountMenu(page);
   await expect(sameAccountLogoutButton).toBeVisible();
   const cachedNoteIds = await page.evaluate(async () => {
