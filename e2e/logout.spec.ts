@@ -442,6 +442,10 @@ test('clears a GitHub note edited through the UI before a different account open
   await page.getByRole('button', { name: 'README-A.md', exact: true }).click();
   await expect(page.locator('.cm-content')).toContainText('# README-A.md');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('README-A');
+  // Opening a remote-only note starts a follow-up remote-baseline validation asynchronously.
+  // Wait for that request to settle before editing, or its version-choice dialog can cover Logout.
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByRole('dialog', { name: 'Є локальна та віддалена версії' })).toHaveCount(0);
   await page.getByLabel('Назва нотатки').fill('Account A private draft');
   await page.locator('.cm-content').fill('# Account A private content');
 
