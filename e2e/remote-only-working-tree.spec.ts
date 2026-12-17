@@ -127,7 +127,8 @@ test('moves a remote-only binary and rewrites inbound links in an unopened Markd
 
   await page.getByRole('tab', { name: 'Git' }).click();
   const workingTree = page.getByTestId('working-tree-panel');
-  await expect(workingTree).toContainText('Переміщено та змінено');
+  await expect(workingTree).toContainText('Перейменовано');
+  await expect(workingTree).toContainText('Змінено');
   await expect(workingTree).toContainText('data.bin');
   await expect(workingTree).toContainText('README.md');
   await page.getByRole('button', { name: 'Коміт', exact: true }).click();
