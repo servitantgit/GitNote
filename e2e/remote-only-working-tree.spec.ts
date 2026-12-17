@@ -277,11 +277,10 @@ test('moves a 10,000-file remote-only folder using metadata without fetching fil
   await menu.getByRole('button', { name: 'Перемістити', exact: true }).click();
 
   const movedFolder = page.locator('.file-tree-row.folder-row[title="Archive/Large"]');
-  await expect(movedFolder).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('.file-tree-row.folder-row[title="Large"]')).toHaveCount(0, { timeout: 60_000 });
   const archive = page.getByRole('button', { name: 'Archive', exact: true });
   await archive.click();
   await expect(movedFolder).toBeVisible({ timeout: 60_000 });
-  await expect(page.locator('.file-tree-row.folder-row[title="Large"]')).toHaveCount(0);
   expect(blobRequests).toEqual([]);
 });
 
