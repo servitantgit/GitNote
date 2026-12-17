@@ -188,7 +188,7 @@ describe('remote-only workspace path operations', () => {
     });
 
     await expect(fileSystem.createDocument({
-      id: 'local-note', repositoryId, title: 'readme', content: '# Local',
+      id: 'local-note', repositoryId, title: 'readme', content: '# Local', syncState: 'local',
       createdAt: 1, updatedAt: 1,
     }, fileA.path)).rejects.toThrow('reserved by a pending remote deletion');
 
@@ -259,7 +259,7 @@ describe('remote-only workspace path operations', () => {
     });
 
     const node = await fileSystem.createDocument({
-      id: 'main-note', repositoryId, title: 'readme', content: '# Main',
+      id: 'main-note', repositoryId, title: 'readme', content: '# Main', syncState: 'local',
       createdAt: 1, updatedAt: 1,
     }, fileA.path);
 
