@@ -124,7 +124,7 @@ describe('createRemoteDocumentRefreshController', () => {
   });
 
   it('does not interrupt edits made after open began when the remote baseline is unchanged', async () => {
-    let currentNote = { ...note, syncState: 'clean' as const };
+    let currentNote: DocumentRecord = { ...note, syncState: 'clean' };
     let releaseRead: (() => void) | undefined;
     const dirtyNoteIds = new Set<string>();
     const snapshot = {
@@ -136,7 +136,7 @@ describe('createRemoteDocumentRefreshController', () => {
       createClient: vi.fn(() => client),
       getNotes: () => [currentNote],
       dirtyNoteIds,
-      readNote: vi.fn(() => new Promise(resolve => {
+      readNote: vi.fn(() => new Promise<DocumentRecord | null>(resolve => {
         releaseRead = () => resolve(currentNote);
       })),
     });
