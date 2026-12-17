@@ -228,4 +228,71 @@ describe('remote-only workspace path operations', () => {
       tables.remoteFiles, tables.remotePathOperations, expect.any(Function),
     );
   });
+
+  it('composes repeated folder moves from the original manifest paths', async () => {
+    records.fileNodes.set('docs-folder', folder('docs-folder', 'docs'));
+    records.fileNodes.set('sub-folder', folder('sub-folder', 'docs/sub'));
+    records.fileNodes.set('archive-folder', folder('archive-folder', 'Archive'));
+    records.fileNodes.set('done-folder', folder('done-folder', 'Done'));
+    records.fileNodes.set('remote-a', remoteNode('remote-a', fileA.path));
+    records.fileNodes.set('remote-b', remoteNode('remote-b', fileB.path));
+
+    await fileSystem.move(repositoryId, 'docs', 'Archive');
+    await fileSystem.move(repositoryId, 'Archive/docs', 'Done');
+
+    expect(records.fileNodes.get('docs-folder')).toMatchObject({ path: 'Done/docs' });
+    expect(records.fileNodes.get('remote-a')).toMatchObject({ path: 'Done/docs/readme.md' });
+    expect(records.fileNodes.get('remote-b')).toMatchObject({ path: 'Done/docs/sub/guide.md' });
+    expect([...records.remotePathOperations.values()].map(operation => ({
+      sourcePath: operation.sourcePath, currentPath: operation.currentPath, sha: operation.sha,
+    })).sort((a, b) => a.sourcePath.localeCompare(b.sourcePath))).toEqual([
+      { sourcePath: fileA.path, currentPath: 'Done/docs/readme.md', sha: fileA.sha },
+      { sourcePath: fileB.path, currentPath: 'Done/docs/sub/guide.md', sha: fileB.sha },
+    ]);
+  });
+
+  it('keeps original source paths when deleting a folder after moving it', async () => {
+    records.fileNodes.set('docs-folder', folder('docs-folder', 'docs'));
+    records.fileNodes.set('sub-folder', folder('sub-folder', 'docs/sub'));
+    records.fileNodes.set('archive-folder', folder('archive-folder', 'Archive'));
+    records.fileNodes.set('remote-a', remoteNode('remote-a', fileA.path));
+    records.fileNodes.set('remote-b', remoteNode('remote-b', fileB.path));
+
+    await fileSystem.move(repositoryId, 'docs', 'Archive');
+    await fileSystem.remove(repositoryId, 'Archive/docs');
+
+    expect([...records.remotePathOperations.values()].map(operation => ({
+      sourcePath: operation.sourcePath, currentPath: operation.currentPath, sha: operation.sha,
+    })).sort((a, b) => a.sourcePath.localeCompare(b.sourcePath))).toEqual([
+      { sourcePath: fileA.path, currentPath: null, sha: fileA.sha },
+      { sourcePath: fileB.path, currentPath: null, sha: fileB.sha },
+    ]);
+    expect([...records.fileNodes.values()].map(node => node.path)).toEqual(['Archive']);
+  });
+
+  it('isolates path operations to the selected repository branch', async () => {
+    const featureRepositoryId = 'github:owner/repo#feature';
+    const featureFile = { ...fileA, sha: 'feature-sha' };
+    records.remoteManifests.set('manifest-feature', {
+      id: 'manifest-feature', repositoryId: featureRepositoryId, branch: 'feature',
+      headSha: 'feature-head', capturedAt: 1, files: [featureFile],
+    });
+    records.fileNodes.set('docs-folder', folder('docs-folder', 'docs'));
+    records.fileNodes.set('archive-folder', folder('archive-folder', 'Archive'));
+    records.fileNodes.set('main-file', remoteNode('main-file', fileA.path));
+    records.fileNodes.set('feature-file', {
+      ...remoteNode('feature-file', fileA.path), repositoryId: featureRepositoryId,
+    });
+
+    await fileSystem.move(repositoryId, fileA.path, 'Archive');
+
+    expect(records.fileNodes.get('main-file')).toMatchObject({ repositoryId, path: 'Archive/readme.md' });
+    expect(records.fileNodes.get('feature-file')).toMatchObject({
+      repositoryId: featureRepositoryId, path: fileA.path,
+    });
+    expect([...records.remotePathOperations.values()]).toEqual([expect.objectContaining({
+      repositoryId, sourcePath: fileA.path, currentPath: 'Archive/readme.md', sha: fileA.sha,
+    })]);
+  });
+
 });
