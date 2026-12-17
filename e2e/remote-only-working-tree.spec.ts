@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('moves a remote-only binary and rewrites inbound links in an unopened Markdown file', async ({ page }) => {
+test('moves, renames and deletes remote-only files in one atomic commit while rewriting Markdown links', async ({ page }) => {
   const markdown = '# Repository notes\n\n[Download data](assets/data.bin)\n\n[Other](assets/rename.bin)\n';
   const markdownBytes = Buffer.from(markdown, 'utf8');
   const binaryBytes = Buffer.from([0, 1, 2, 255]);
