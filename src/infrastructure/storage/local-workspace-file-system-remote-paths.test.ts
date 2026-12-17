@@ -180,6 +180,93 @@ describe('remote-only workspace path operations', () => {
     expect(records.fileNodes.has('docs-folder')).toBe(true);
   });
 
+  it('rejects creating a local note at a path reserved by a remote tombstone', async () => {
+    records.fileNodes.set('docs-folder', folder('docs-folder', 'docs'));
+    records.remotePathOperations.set('tombstone', {
+      id: 'tombstone', repositoryId, sourcePath: fileA.path, currentPath: null,
+      sha: fileA.sha, mode: fileA.mode, size: fileA.size, kind: fileA.kind, updatedAt: 2,
+    });
+
+    await expect(fileSystem.createDocument({
+      id: 'local-note', repositoryId, title: 'readme', content: '# Local',
+      createdAt: 1, updatedAt: 1,
+    }, fileA.path)).rejects.toThrow('reserved by a pending remote deletion');
+
+    expect(records.notes.size).toBe(0);
+    expect(records.fileNodes.has('local-note')).toBe(false);
+  });
+
+  it('rejects creating a binary document at a path reserved by a remote tombstone', async () => {
+    records.fileNodes.set('docs-folder', folder('docs-folder', 'docs'));
+    records.remotePathOperations.set('tombstone', {
+      id: 'tombstone', repositoryId, sourcePath: fileA.path, currentPath: null,
+      sha: fileA.sha, mode: fileA.mode, size: fileA.size, kind: fileA.kind, updatedAt: 2,
+    });
+
+    await expect(fileSystem.createBinaryDocument({
+      id: 'local-binary', repositoryId, title: 'readme.md', path: fileA.path,
+      content: new Blob(['local']), mediaType: 'text/plain', size: 5,
+      syncState: 'local', createdAt: 1, updatedAt: 1,
+    }, fileA.path)).rejects.toThrow('reserved by a pending remote deletion');
+
+    expect(records.binaryDocuments.size).toBe(0);
+    expect(records.fileNodes.has('local-binary')).toBe(false);
+  });
+
+  it('rejects moving a local file into a path reserved by a remote tombstone', async () => {
+    records.fileNodes.set('docs-folder', folder('docs-folder', 'docs'));
+    records.fileNodes.set('local-node', {
+      ...remoteNode('local-node', 'readme.md'), documentId: 'local-note',
+    });
+    records.notes.set('local-note', {
+      id: 'local-note', repositoryId, title: 'readme', path: 'readme.md',
+      content: '# Local', syncState: 'local', createdAt: 1, updatedAt: 1,
+    });
+    records.remotePathOperations.set('tombstone', {
+      id: 'tombstone', repositoryId, sourcePath: fileA.path, currentPath: null,
+      sha: fileA.sha, mode: fileA.mode, size: fileA.size, kind: fileA.kind, updatedAt: 2,
+    });
+
+    await expect(fileSystem.move(repositoryId, 'readme.md', 'docs'))
+      .rejects.toThrow('reserved by a pending remote deletion');
+
+    expect(records.fileNodes.get('local-node')?.path).toBe('readme.md');
+    expect(records.notes.get('local-note')?.path).toBe('readme.md');
+  });
+
+  it('does not materialize a remote file whose path is staged for deletion', async () => {
+    records.remotePathOperations.set('tombstone', {
+      id: 'tombstone', repositoryId, sourcePath: fileA.path, currentPath: null,
+      sha: fileA.sha, mode: fileA.mode, size: fileA.size, kind: fileA.kind, updatedAt: 2,
+    });
+    const { cacheRemoteWorkspaceFile } = await import('./local-workspace-file-system');
+
+    await expect(cacheRemoteWorkspaceFile(repositoryId, {
+      kind: 'note', path: fileA.path, sha: fileA.sha, mode: fileA.mode, content: '# Remote',
+    }, fileA)).rejects.toThrow('staged for deletion');
+
+    expect(records.notes.size).toBe(0);
+    expect(records.fileNodes.size).toBe(0);
+  });
+
+  it('keeps tombstone path reservations isolated between repository branches', async () => {
+    const featureRepositoryId = 'github:owner/repo#feature';
+    records.fileNodes.set('docs-folder', folder('docs-folder', 'docs'));
+    records.remotePathOperations.set('feature-tombstone', {
+      id: 'feature-tombstone', repositoryId: featureRepositoryId,
+      sourcePath: fileA.path, currentPath: null, sha: 'feature-sha',
+      mode: fileA.mode, size: fileA.size, kind: fileA.kind, updatedAt: 2,
+    });
+
+    const node = await fileSystem.createDocument({
+      id: 'main-note', repositoryId, title: 'readme', content: '# Main',
+      createdAt: 1, updatedAt: 1,
+    }, fileA.path);
+
+    expect(node.path).toBe(fileA.path);
+    expect(records.notes.has('main-note')).toBe(true);
+  });
+
   it('materializes a moved remote-only file at its current path while transferring its baseline to the original path', async () => {
     records.fileNodes.set('archive-folder', folder('archive-folder', 'Archive'));
     records.fileNodes.set('moved-remote-file', remoteNode('moved-remote-file', 'Archive/readme.md'));
