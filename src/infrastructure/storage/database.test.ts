@@ -1,5 +1,7 @@
+import Dexie from 'dexie';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GitNotesDatabase, DATABASE_NAME, WORKSPACE_SESSION_GENERATION_STORAGE_KEY } from './database';
+import { createSearchGrams, createWorkspaceSearchGrams } from '../../modules/search/search-index';
 
 beforeEach(() => {
   localStorage.removeItem(WORKSPACE_SESSION_GENERATION_STORAGE_KEY);
@@ -7,6 +9,46 @@ beforeEach(() => {
 
 afterEach(() => {
   localStorage.removeItem(WORKSPACE_SESSION_GENERATION_STORAGE_KEY);
+});
+
+describe('workspace-scoped search index migration', () => {
+  it('associates existing search rows with their document workspace and removes orphans', async () => {
+    const name = 'gitnote-test-search-workspace-migration';
+    const legacy = new Dexie(name);
+    legacy.version(14).stores({
+      notes: 'id, repositoryId',
+      binaryDocuments: 'id, repositoryId',
+      searchDocuments: 'id, documentType, sourceUpdatedAt, *grams',
+    });
+    await legacy.open();
+    await legacy.table('notes').bulkAdd([
+      { id: 'local-note', repositoryId: 'local-workspace' },
+      { id: 'remote-note', repositoryId: 'github:owner/repo#main' },
+    ]);
+    await legacy.table('searchDocuments').bulkAdd([
+      { id: 'local-note', documentType: 'note', sourceUpdatedAt: 1, grams: createSearchGrams('shared phrase') },
+      { id: 'remote-note', documentType: 'note', sourceUpdatedAt: 1, grams: createSearchGrams('shared phrase') },
+      { id: 'orphan', documentType: 'note', sourceUpdatedAt: 1, grams: createSearchGrams('stale') },
+    ]);
+    legacy.close();
+
+    const database = new GitNotesDatabase(name);
+    try {
+      await database.open();
+      const local = await database.searchDocuments.get('local-note');
+      const remote = await database.searchDocuments.get('remote-note');
+      expect(local?.repositoryId).toBe('local-workspace');
+      expect(local?.workspaceGrams).toEqual(createWorkspaceSearchGrams('local-workspace', 'shared phrase'));
+      expect(remote?.repositoryId).toBe('github:owner/repo#main');
+      expect(remote?.workspaceGrams).toEqual(createWorkspaceSearchGrams('github:owner/repo#main', 'shared phrase'));
+      expect(await database.searchDocuments.get('orphan')).toBeUndefined();
+      expect(database.searchDocuments.schema.indexes.map(index => index.name)).toContain('repositoryId');
+      expect(database.searchDocuments.schema.indexes.map(index => index.name)).toContain('workspaceGrams');
+    } finally {
+      database.close();
+      await Dexie.delete(name);
+    }
+  });
 });
 
 describe('single active workspace database', () => {
