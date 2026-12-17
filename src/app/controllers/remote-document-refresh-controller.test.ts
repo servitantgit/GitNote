@@ -123,6 +123,40 @@ describe('createRemoteDocumentRefreshController', () => {
     expect(harness.dependencies.refreshFileNodes).toHaveBeenCalledWith(repository.id);
   });
 
+  it('does not interrupt edits made after open began when the remote baseline is unchanged', async () => {
+    let currentNote = { ...note, syncState: 'clean' as const };
+    let releaseRead: (() => void) | undefined;
+    const dirtyNoteIds = new Set<string>();
+    const snapshot = {
+      headSha: 'head-new',
+      files: [{ path: 'note.md', sha: 'sha-old', size: 5, mode: '100644' as const }],
+    };
+    const client = { getRepositorySnapshot: vi.fn().mockResolvedValue(snapshot) } as unknown as GitHubClient;
+    const harness = createHarness({
+      createClient: vi.fn(() => client),
+      getNotes: () => [currentNote],
+      dirtyNoteIds,
+      readNote: vi.fn(() => new Promise(resolve => {
+        releaseRead = () => resolve(currentNote);
+      })),
+    });
+    const refresh = createRemoteDocumentRefreshController(harness.dependencies);
+
+    const pending = refresh(note.id, 'note', repository.id, 'main', 7);
+    expect(releaseRead).toBeTypeOf('function');
+
+    currentNote = { ...currentNote, content: 'edited after open started' };
+    dirtyNoteIds.add(note.id);
+    releaseRead!();
+    await pending;
+
+    expect(harness.dependencies.downloadRemoteFile).not.toHaveBeenCalled();
+    expect(harness.dependencies.requestVersionChoice).not.toHaveBeenCalled();
+    expect(harness.resolveConflict).not.toHaveBeenCalled();
+    expect(harness.persistManifest).toHaveBeenCalledWith(expect.objectContaining({ headSha: 'head-new' }));
+    expect(harness.dependencies.refreshFileNodes).toHaveBeenCalledWith(repository.id);
+  });
+
   it('reports an ambiguous remote move instead of choosing an arbitrary same-name file', async () => {
     const harness = createHarness({
       getBaseline: vi.fn().mockResolvedValue({ ...baseline, path: 'old/note.md' }),
