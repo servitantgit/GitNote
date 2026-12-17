@@ -205,7 +205,7 @@ describe('remote-only workspace path operations', () => {
     }, fileA.path)).rejects.toThrow('reserved by a pending remote deletion');
 
     expect(records.notes.size).toBe(0);
-    expect(records.fileNodes.has('local-note')).toBe(false);
+    expect(records.fileNodes.size).toBe(1);
   });
 
   it('rejects creating a binary document at a path reserved by a remote tombstone', async () => {
@@ -222,7 +222,7 @@ describe('remote-only workspace path operations', () => {
     }, fileA.path)).rejects.toThrow('reserved by a pending remote deletion');
 
     expect(records.binaryDocuments.size).toBe(0);
-    expect(records.fileNodes.has('local-binary')).toBe(false);
+    expect(records.fileNodes.size).toBe(1);
   });
 
   it('rejects registering an existing document at a path reserved by a remote tombstone', async () => {
