@@ -238,10 +238,24 @@ This is a product decision and a Stage 7 gate:
 - Commits: `2a130ac77b73d470031fc1a20e666c12a617cb72`, `2c52792a3868964fd4205a1e6d8937ca79c3a01c`, `edca5643c4f06ac5144ded15e71369d7da8a87ab`.
 - CI #1013 passed all five jobs. CI #1012 exposed a duplicate import and test mock typing error; the Firefox/WebKit smoke failures were the same Vite parse error, confirmed in the logs, not independent browser regressions.
 
-### Remaining Stage 7 work
+### Stage 7 completion record — 2026-12-17
 
-1. Expose rename/move/delete actions and drag/drop for remote-only files and folders containing remote-only descendants. The current file tree still hides these actions.
-2. Reconcile the branch manifest when a moved remote-only Markdown file is materialized and then saved through the single-document Save path, not only through Working Tree Commit.
-3. Add E2E coverage for remote-only context actions, link rewrite confirmation/progress/results, scan failure, and one atomic Working Tree commit. Assert unchanged remote-only blobs are not fetched.
-4. Add a large-manifest fixture with at least 10,000 metadata entries and explicit branch-isolation/conflict coverage.
-5. Close Stage 7 only after the remaining acceptance criteria and all CI jobs are green.
+**Status: Complete.** The Stage 7 contract and acceptance criteria are implemented and verified. The historical baseline and step-by-step implementation log above are retained; the former remaining-work list is superseded by this completion record.
+
+- Remote-only context actions and drag/drop are available for files and folders with remote-only descendants.
+- Working Tree and commit planning support remote-only move/delete without requiring local document bodies; moves reuse the original blob SHA and deletes use tombstones.
+- Branch manifest reconciliation is covered after Working Tree Commit and after single-document Save of a materialized moved file.
+- Unit/integration coverage includes stale manifest and source SHA rejection, folder descendants, repeated operations, branch isolation, conflicts/collisions, materialization, and 10,000-entry metadata projection.
+- E2E coverage includes rename/move/delete, explicit inbound-link rewrite confirmation/progress/failure, atomic commit, refresh persistence, no unchanged blob-body fetch, and drag/drop of a 10,000-descendant folder.
+
+**Merged PRs and exact CI evidence (all five required jobs succeeded):**
+
+| PR | Scope | Merge SHA | PR CI | Main push CI |
+|---|---|---|---|---|
+| #20 | Remote-only UI and E2E coverage | `2df10753b327ab224cdbd36df21d2add341d2e5a` | Passed | #1077, `50103643461`, passed |
+| #21 | Remote-open edit race regression | `1a1af7a4fb1d3d4ff3a0ca21f462a894130f9d66` | #1081, `50104685222`, passed | #1082, `50110106004`, passed |
+| #22 | Large-folder drag/drop E2E | `c9ffc7093f568541e9b5e4e3e8553e11dbfd84b4` | #1083, `50110386341`, passed | #1084, `50112164610`, passed |
+
+Final verification: main CI run #1084 passed Unit tests, Production build, Chromium browser tests, Firefox smoke and WebKit smoke on exact final main SHA `c9ffc7093f568541e9b5e4e3e8553e11dbfd84b4`.
+
+No unchanged remote-only blob bodies are downloaded for path-only operations. The approved explicit Markdown link-rewrite workflow remains the only operation that fetches candidate Markdown bodies, and its changes are committed atomically.
