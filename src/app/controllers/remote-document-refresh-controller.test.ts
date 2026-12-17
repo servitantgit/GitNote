@@ -112,6 +112,7 @@ describe('createRemoteDocumentRefreshController', () => {
       createClient: vi.fn(() => client),
       getNotes: () => [{ ...note, syncState: 'clean' }],
       readNote: vi.fn().mockResolvedValue({ ...note, syncState: 'clean' }),
+      downloadRemoteFile: vi.fn().mockResolvedValue({ path: 'note.md', sha: 'sha-old' }),
     });
     const refresh = createRemoteDocumentRefreshController(harness.dependencies);
 
@@ -192,6 +193,7 @@ describe('createRemoteDocumentRefreshController', () => {
       createClient: vi.fn(() => client),
       getNotes: () => [localDraft],
       readNote: vi.fn().mockResolvedValue(localDraft),
+      downloadRemoteFile: vi.fn().mockResolvedValue({ path: 'note.md', sha: 'sha-old' }),
     });
     const refresh = createRemoteDocumentRefreshController(harness.dependencies);
 
