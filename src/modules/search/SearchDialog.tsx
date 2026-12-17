@@ -5,12 +5,13 @@ import { searchWorkspaceDocuments, type WorkspaceSearchReport, type WorkspaceSea
 import './search.css';
 
 interface Props {
+  repositoryId: string;
   notes: DocumentRecord[];
   onClose: () => void;
   onOpenResult: (result: WorkspaceSearchResult) => void;
 }
 
-export function SearchDialog({ notes, onClose, onOpenResult }: Props) {
+export function SearchDialog({ repositoryId, notes, onClose, onOpenResult }: Props) {
   const [query, setQuery] = useState('');
   const [report, setReport] = useState<WorkspaceSearchReport | null>(null);
   const [searching, setSearching] = useState(false);
@@ -26,7 +27,7 @@ export function SearchDialog({ notes, onClose, onOpenResult }: Props) {
     setReport(null);
     setProgress({ completed: 0, total: 0, currentTitle: '' });
     try {
-      const next = await searchWorkspaceDocuments(notes, term, setProgress);
+      const next = await searchWorkspaceDocuments(repositoryId, notes, term, setProgress);
       setReport(next);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -89,10 +90,10 @@ export function SearchDialog({ notes, onClose, onOpenResult }: Props) {
               {report.results.some(result => result.matchKind === 'similar') && <p className="workspace-search-note">Точних збігів не знайдено. Показано результати за префіксом або близьким написанням слів.</p>}
               {report.skippedPdfCount > 0 && <p className="workspace-search-note">PDF-файли пропущено ({report.skippedPdfCount}): поточний браузерний переглядач не надає текст документа для індексації. OCR не виконується.</p>}
               {report.errors.length > 0 && <p className="workspace-search-note">Не вдалося прочитати {report.errors.length} документів. {report.errors.slice(0, 3).join('; ')}</p>}
-              <p className="workspace-search-note">Пошук охоплює всі локальні Markdown-нотатки та збережені версії підтримуваних документів. Незбережені зміни Office-файлів не включаються.</p>
+              <p className="workspace-search-note">Пошук охоплює документи лише поточного робочого простору. Незбережені зміни Office-файлів не включаються.</p>
             </>
           )}
-          {!searching && !report && !error && <p className="workspace-search-empty">Введіть фразу для пошуку по всіх локальних нотатках і документах.</p>}
+          {!searching && !report && !error && <p className="workspace-search-empty">Введіть фразу для пошуку в поточному робочому просторі.</p>}
         </div>
       </section>
     </div>
