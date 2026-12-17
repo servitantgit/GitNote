@@ -23,3 +23,8 @@ export function hasCurrentSearchGrams(stored: string[] | undefined, text: string
   const expected = createSearchGrams(text);
   return stored.length === expected.length && expected.every((gram, index) => stored[index] === gram);
 }
+
+/** Adds an owning workspace identity to every indexed gram. */
+export function createWorkspaceSearchGrams(repositoryId: string, text: string): string[] {
+  return createSearchGrams(text).map(gram => JSON.stringify([repositoryId, gram]));
+}
