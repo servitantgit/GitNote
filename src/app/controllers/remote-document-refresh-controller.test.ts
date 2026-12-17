@@ -157,6 +157,30 @@ describe('createRemoteDocumentRefreshController', () => {
     expect(harness.dependencies.refreshFileNodes).toHaveBeenCalledWith(repository.id);
   });
 
+  it('honors an explicit remote choice even when the baseline is unchanged', async () => {
+    const snapshot = {
+      headSha: 'head-new',
+      files: [{ path: 'note.md', sha: 'sha-old', size: 5, mode: '100644' as const }],
+    };
+    const client = { getRepositorySnapshot: vi.fn().mockResolvedValue(snapshot) } as unknown as GitHubClient;
+    const harness = createHarness({
+      createClient: vi.fn(() => client),
+      getNotes: () => [{ ...note, syncState: 'clean' }],
+      readNote: vi.fn().mockResolvedValue({ ...note, syncState: 'clean' }),
+    });
+    const refresh = createRemoteDocumentRefreshController(harness.dependencies);
+
+    await refresh(note.id, 'note', repository.id, 'main', 7, 'remote');
+
+    expect(harness.dependencies.downloadRemoteFile).toHaveBeenCalledOnce();
+    expect(harness.resolveConflict).toHaveBeenCalledWith(
+      repository.id,
+      expect.objectContaining({ path: 'note.md', remoteSha: 'sha-old' }),
+      expect.objectContaining({ path: 'note.md' }),
+      'take-remote',
+    );
+  });
+
   it('still asks about a draft that existed before open when the remote baseline is unchanged', async () => {
     const localDraft = { ...note, syncState: 'local' as const };
     const snapshot = {
