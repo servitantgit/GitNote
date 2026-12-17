@@ -33,6 +33,8 @@
 
 **Goal:** allow rename, move and delete of remote-only files without materializing their blob bodies, while preserving MD-Editor-compatible link behavior for explicit rename/move.
 
+**Status: Complete.** Stage 4 exit gate passed on main SHA `c9ffc7093f568541e9b5e4e3e8553e11dbfd84b4` after all five required CI jobs succeeded.
+
 ### Contract
 
 - A remote manifest entry is a first-class Working Tree item, independent of a locally materialized document.
@@ -42,29 +44,29 @@
 - Explicit Markdown rename/move follows the approved Option A policy: scan repository Markdown for inbound links, rewrite only changed content, show count/progress/failure, and commit path plus content changes atomically. Repository open/refresh and ordinary remote-only operations remain metadata-only.
 - No partial sequence of per-file GitHub commits; a failed scan aborts before relocation and pending local work remains recoverable.
 
-### Existing verified implementation
+### Verified implementation and completion evidence
 
-The following work is already recorded in [REMOTE-ONLY-WORKING-TREE-STAGE-7.md](./REMOTE-ONLY-WORKING-TREE-STAGE-7.md):
-- [x] Branch-scoped `remotePathOperations` persistence and additive Dexie v14 migration.
-- [x] Remote-only VFS move/delete overlay, tombstones and manifest projection.
-- [x] Sparse Working Tree representation and commit planning that reuses original blob SHA or emits delete without downloading unchanged bodies.
-- [x] Materialization of a moved remote-only file from its immutable source path/SHA.
-- [x] Bounded-concurrency Markdown link scan, atomic materialization of changed notes, explicit confirmation/progress/result handling.
-- [x] Unit/integration coverage and recorded green CI through CI #1013 (all five jobs).
-- [x] Added E2E proof for a remote-only binary move with inbound Markdown-link rewrite in one atomic GitHub commit, reuse of the original binary blob SHA, no binary-body download, and path preservation after refresh. PR #14 merged as `777e38230fa649c864b3e6547ea7932e4ce9b45d`; full push CI run #1050 (`50063375102`) passed on that exact SHA: Unit tests, Production build, Chromium, Firefox and WebKit. PR validation run #1049 also passed.
-- [x] Added domain regression tests for repeated folder moves, deleting a moved folder with remote descendants, and repository/branch isolation. PR #16 merged as `8557814eb444a9b30f1155e3f2cd4034ebe88cd1`; PR CI run #1052 (`50091111613`) passed all five jobs. Full push CI run #1053 (`50093579591`) is still running on the merge SHA; this does not yet close the domain-completion or Stage 4 gates.
+The implementation and verification details are retained in [REMOTE-ONLY-WORKING-TREE-STAGE-7.md](./REMOTE-ONLY-WORKING-TREE-STAGE-7.md). The five Stage 4 workstreams are complete:
 
-### Remaining implementation order
+- [x] **Domain:** branch-scoped `remotePathOperations`, immutable source metadata, composed folder/file moves, move-back cancellation, tombstones, collision rejection, materialization and branch isolation. Regression tests cover repeated folder moves, deleting moved folders with remote descendants, and stale source SHA.
+- [x] **Working Tree/commit plan:** remote-only rename/move uses original blob SHA reuse plus source delete; tombstones emit delete only. Confirmed commits reconcile manifest head/files and clear only committed overlays. Single-document Save after materialization also reconciles the branch manifest. Stale manifest/source checks prevent unverified writes.
+- [x] **Unit/integration tests:** cover path operation composition, folder descendants, branch isolation, collisions, stale manifest/source SHA, manifest projection, materialization, post-commit reconciliation and Save. The 10,000-entry projection test verifies metadata-only behavior.
+- [x] **UI:** remote-only file/folder context actions and drag-and-drop are enabled through `WorkspaceFileTree`.
+- [x] **E2E:** UI tests cover remote-only rename/move/delete, explicit link-rewrite confirmation/progress/failure, atomic commit, refresh persistence, unchanged blob bodies not fetched, and a 10,000-descendant folder move via drag-and-drop.
 
-1. [ ] **Domain completion:** finish and verify tombstone/relocate semantics for files and folders, including repeated operations and branch isolation. Reconcile any remaining edge cases against the existing overlay contract; do not duplicate already completed work.
-2. [ ] **Working Tree/commit plan:** verify `buildWorkingTree` and `buildWorkingTreeCommitPlan` handle remote-only rename, move and delete without requiring a local document. Include post-commit manifest reconciliation and single-document Save after materialization.
-3. [ ] **Unit tests:** cover rename-only, move-only and delete-only remote files, stale source SHA/manifest, folder descendants, branch isolation, conflicts and the guarantee that unchanged blobs are not fetched.
-4. [ ] **UI:** enable context actions and drag/drop in `WorkspaceFileTree` for remote-only files and folders containing remote-only descendants. Do not enable them before the domain and commit-plan gates pass.
-5. [ ] **E2E:** remote-only rename/move/delete through the UI, explicit link-rewrite confirmation/progress/failure, one atomic commit, refresh preserving the final path, and assertions that unchanged remote-only blobs are not fetched. Include a large manifest fixture (at least 10,000 entries).
+**Final merge and CI evidence (all five required jobs passed on each listed SHA):**
+
+| PR | Purpose | Merge SHA | PR validation | Main push CI |
+|---|---|---|---|---|
+| #20 | Remote-only Working Tree UI/E2E coverage | `2df10753b327ab224cdbd36df21d2add341d2e5a` | PR checks passed | #1077, `50103643461`, success |
+| #21 | Remote-open edit race regression | `1a1af7a4fb1d3d4ff3a0ca21f462a894130f9d66` | #1081, `50104685222`, success | #1082, `50110106004`, success |
+| #22 | 10,000-descendant remote-only drag-and-drop E2E | `c9ffc7093f568541e9b5e4e3e8553e11dbfd84b4` | #1083, `50110386341`, success | #1084, `50112164610`, success |
+
+The final main push CI #1084 passed Unit tests, Production build, Browser tests (Chromium), Browser smoke (Firefox) and Browser smoke (WebKit) on exact final main SHA `c9ffc7093f568541e9b5e4e3e8553e11dbfd84b4`.
 
 **Stop line:** do not mix this stage with account isolation, office-engine work, broad UI redesign, schema changes unrelated to the approved additive path-operation table, or local-workspace product decisions.
 
-**Stage 4 exit gate:** all five steps above complete, all required CI jobs green on the exact final commit, and remote-only path operations survive commit and refresh without fetching unchanged file bodies.
+**Stage 4 exit gate: PASSED.** All five steps are complete; required CI jobs are green on exact final main SHA `c9ffc7093f568541e9b5e4e3e8553e11dbfd84b4`; remote-only path operations survive commit and refresh without fetching unchanged file bodies.
 
 ## Stage 5 — Legacy local workspace (P2, separate track)
 
