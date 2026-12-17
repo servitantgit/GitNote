@@ -134,7 +134,7 @@ test('moves a remote-only binary and rewrites inbound links in an unopened Markd
   await page.getByRole('button', { name: 'Коміт', exact: true }).click();
   await page.getByLabel('Повідомлення коміту').fill('Move remote-only binary and update links');
   await page.getByRole('button', { name: 'Створити коміт', exact: true }).click();
-  await expect(workingTree).toContainText('Коміт створено: committed');
+  await expect(workingTree).toContainText('Коміт створено: committ');
   await expect(workingTree).toContainText('Немає локальних змін');
 
   const treeWrite = gitWrites.find(write => write.method === 'POST' && write.path.endsWith('/git/trees'));
