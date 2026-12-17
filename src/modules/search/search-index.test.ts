@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createSearchGrams } from './search-index';
+import { createSearchGrams, createWorkspaceSearchGrams } from './search-index';
 
 describe('createSearchGrams', () => {
   it('creates unique case-insensitive bigrams and trigrams', () => {
@@ -15,5 +15,12 @@ describe('createSearchGrams', () => {
 
   it('handles an empty string', () => {
     expect(createSearchGrams('')).toEqual([]);
+  });
+});
+
+describe('createWorkspaceSearchGrams', () => {
+  it('keeps otherwise identical search terms distinct between workspaces', () => {
+    expect(createWorkspaceSearchGrams('local-workspace', 'shared phrase'))
+      .not.toEqual(createWorkspaceSearchGrams('github:owner/repo#main', 'shared phrase'));
   });
 });
