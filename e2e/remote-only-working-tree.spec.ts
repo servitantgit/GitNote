@@ -272,10 +272,10 @@ test('moves a 10,000-file remote-only folder using metadata without fetching fil
   await expect(repositoryDialog).toHaveCount(0);
 
   await expect(page.getByRole('button', { name: 'Large', exact: true })).toBeVisible({ timeout: 60_000 });
-  await page.getByRole('button', { name: 'Дії: Large' }).click();
-  const menu = page.getByRole('menu', { name: 'Дії для Large' });
-  await menu.getByLabel('Перемістити Large до папки').selectOption('Archive');
-  await menu.getByRole('button', { name: 'Перемістити', exact: true }).click();
+  // Exercise drag/drop for a remote-only folder with 10,000 descendants.
+  await page.getByRole('button', { name: 'Large', exact: true }).dragTo(
+    page.getByRole('button', { name: 'Archive', exact: true }),
+  );
 
   const movedFolder = page.locator('.file-tree-row.folder-row[title="Archive/Large"]');
   await expect(page.locator('.file-tree-row.folder-row[title="Large"]')).toHaveCount(0, { timeout: 60_000 });
