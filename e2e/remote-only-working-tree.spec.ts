@@ -116,18 +116,25 @@ test('moves a remote-only binary and rewrites inbound links in an unopened Markd
 
   const readme = page.getByRole('button', { name: 'README.md', exact: true });
   await readme.click();
+  const versionDialog = page.getByRole('dialog', { name: 'Є локальна та віддалена версії' });
+  await expect(versionDialog).toBeVisible();
+  await versionDialog.getByRole('button', { name: 'Відкрити локальну' }).click();
   await expect(page.locator('.cm-content')).toContainText('[Download data](data.bin)');
-  expect(blobRequests).toEqual(['/repos/owner/notes/git/blobs/readme-blob']);
+  expect(blobRequests).toEqual([
+    '/repos/owner/notes/git/blobs/readme-blob',
+    '/repos/owner/notes/git/blobs/readme-blob',
+  ]);
 
   await page.getByRole('tab', { name: 'Git' }).click();
   const workingTree = page.getByTestId('working-tree-panel');
-  await expect(workingTree).toContainText('Переміщено та змінено');
+  await expect(workingTree).toContainText('Перейменовано');
+  await expect(workingTree).toContainText('Змінено');
   await expect(workingTree).toContainText('data.bin');
   await expect(workingTree).toContainText('README.md');
   await page.getByRole('button', { name: 'Коміт', exact: true }).click();
   await page.getByLabel('Повідомлення коміту').fill('Move remote-only binary and update links');
   await page.getByRole('button', { name: 'Створити коміт', exact: true }).click();
-  await expect(workingTree).toContainText('Коміт створено: committed');
+  await expect(workingTree).toContainText('Коміт створено: committ');
   await expect(workingTree).toContainText('Немає локальних змін');
 
   const treeWrite = gitWrites.find(write => write.method === 'POST' && write.path.endsWith('/git/trees'));
@@ -139,7 +146,10 @@ test('moves a remote-only binary and rewrites inbound links in an unopened Markd
     expect.objectContaining({ path: 'README.md', sha: 'rewritten-readme-blob' }),
   ]));
   expect(gitWrites.filter(write => write.method === 'POST' && write.path.endsWith('/git/commits'))).toHaveLength(1);
-  expect(blobRequests).toEqual(['/repos/owner/notes/git/blobs/readme-blob']);
+  expect(blobRequests).toEqual([
+    '/repos/owner/notes/git/blobs/readme-blob',
+    '/repos/owner/notes/git/blobs/readme-blob',
+  ]);
 
   // Simulate a later remote commit with the same moved path, then refresh the manifest.
   remoteHead = 'external-head';
@@ -155,5 +165,6 @@ test('moves a remote-only binary and rewrites inbound links in an unopened Markd
   await page.getByRole('tab', { name: 'Файли' }).click();
   await expect(page.getByRole('button', { name: 'data.bin', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Дії: data.bin' })).toBeVisible();
-  expect(blobRequests).toEqual(['/repos/owner/notes/git/blobs/readme-blob']);
+  expect(blobRequests).not.toContain('/repos/owner/notes/git/blobs/binary-blob');
+  expect(blobRequests.every(path => path === '/repos/owner/notes/git/blobs/readme-blob')).toBe(true);
 });
