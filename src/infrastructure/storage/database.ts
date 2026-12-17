@@ -31,6 +31,8 @@ export interface GitHubMutationLockRecord { id: string; owner: string; expiresAt
 
 export interface LocalSearchDocument {
   id: string;
+  repositoryId: string;
+  workspaceGrams: string[];
   documentType: 'note' | 'binary';
   title: string;
   path?: string;
@@ -241,6 +243,42 @@ export class GitNotesDatabase extends Dexie {
       remoteManifests: 'id, repositoryId, branch, headSha, capturedAt',
       remotePathOperations: 'id, repositoryId, sourcePath, currentPath, updatedAt, [repositoryId+sourcePath], [repositoryId+currentPath]',
       mutationLocks: 'id, expiresAt',
+    });
+
+    // Search records are workspace-scoped. Reassociate existing index rows
+    // with their owning document and discard orphaned rows during upgrade.
+    this.version(15).stores({
+      drafts: 'id, repositoryId, path, updatedAt', notes: 'id, repositoryId, title, createdAt, updatedAt, path, syncState',
+      workspaces: 'id, updatedAt', fileNodes: 'id, repositoryId, [repositoryId+path], [repositoryId+parentPath], [repositoryId+kind], documentId',
+      binaryDocuments: 'id, repositoryId, title, createdAt, updatedAt, path, syncState',
+      searchDocuments: 'id, repositoryId, documentType, sourceUpdatedAt, *grams, *workspaceGrams',
+      settings: 'id', noteAttachments: 'id, noteId, createdAt', remoteFiles: 'id, repositoryId, path, documentId',
+      remoteManifests: 'id, repositoryId, branch, headSha, capturedAt',
+      remotePathOperations: 'id, repositoryId, sourcePath, currentPath, updatedAt, [repositoryId+sourcePath], [repositoryId+currentPath]',
+      mutationLocks: 'id, expiresAt',
+    }).upgrade(async transaction => {
+      const [searchRows, notes, binaries] = await Promise.all([
+        transaction.table('searchDocuments').toArray(),
+        transaction.table('notes').toArray(),
+        transaction.table('binaryDocuments').toArray(),
+      ]);
+      const repositoryByDocumentId = new Map<string, string>([
+        ...notes.map((document: { id: string; repositoryId: string }) => [document.id, document.repositoryId] as const),
+        ...binaries.map((document: { id: string; repositoryId: string }) => [document.id, document.repositoryId] as const),
+      ]);
+      const searchTable = transaction.table('searchDocuments');
+      for (const row of searchRows as Array<{ id: string; grams?: string[] }>) {
+        const repositoryId = repositoryByDocumentId.get(row.id);
+        if (!repositoryId) {
+          await searchTable.delete(row.id);
+          continue;
+        }
+        const grams = Array.isArray(row.grams) ? row.grams : [];
+        await searchTable.update(row.id, {
+          repositoryId,
+          workspaceGrams: grams.map(gram => JSON.stringify([repositoryId, gram])),
+        });
+      }
     });
 
     // A logout lock blocks every Dexie mutation, including writes that resume
