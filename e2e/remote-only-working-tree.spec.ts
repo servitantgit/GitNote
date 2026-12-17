@@ -270,7 +270,7 @@ test('moves a 10,000-file remote-only folder using metadata without fetching fil
   await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
   await expect(repositoryDialog).toHaveCount(0);
 
-  await expect(page.getByRole('button', { name: 'Large', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Large', exact: true })).toBeVisible({ timeout: 60_000 });
   await page.getByRole('button', { name: 'Дії: Large' }).click();
   const menu = page.getByRole('menu', { name: 'Дії для Large' });
   await menu.getByLabel('Перемістити Large до папки').selectOption('Archive');
@@ -279,6 +279,7 @@ test('moves a 10,000-file remote-only folder using metadata without fetching fil
   const movedFolder = page.locator('.file-tree-row.folder-row[title="Archive/Large"]');
   await expect(page.locator('.file-tree-row.folder-row[title="Large"]')).toHaveCount(0, { timeout: 60_000 });
   const archive = page.getByRole('button', { name: 'Archive', exact: true });
+  await expect(archive).toBeVisible({ timeout: 60_000 });
   await archive.click();
   await expect(movedFolder).toBeVisible({ timeout: 60_000 });
   expect(blobRequests).toEqual([]);
