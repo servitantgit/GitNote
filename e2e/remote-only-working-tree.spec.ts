@@ -283,7 +283,7 @@ test('moves a 10,000-file remote-only folder using metadata without fetching fil
 });
 
 test('aborts a remote-only move when the inbound Markdown link scan fails', async ({ page }) => {
-  const markdown = '# Notes\\n\\n[Download](assets/data.bin)\\n';
+  const markdown = '# Notes\n\n[Download](assets/data.bin)\n';
   const markdownBytes = Buffer.from(markdown, 'utf8');
   const blobRequests: string[] = [];
   const gitWrites: string[] = [];
