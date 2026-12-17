@@ -239,6 +239,9 @@ export async function cacheRemoteWorkspaceFile(
         database.remoteFiles.where('repositoryId').equals(repositoryId).toArray(),
         database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray(),
       ]);
+      if (pathOperations.some(operation => operation.currentPath === null && operation.sourcePath === file.path)) {
+        throw new Error(`Remote file "${file.path}" is staged for deletion and cannot be materialized.`);
+      }
       const existingNode = nodes.find(node => node.path === file.path);
       if (existingNode) {
         if (existingNode.kind === 'file' && existingNode.documentId) return existingNode;
@@ -346,6 +349,16 @@ function nextPath(parentPath: string, name: string): string {
   return parentPath ? `${parentPath}/${name}` : name;
 }
 
+async function assertNoPendingRemoteDeletion(repositoryId: string, paths: Iterable<string>): Promise<void> {
+  const destinations = new Set(paths);
+  if (destinations.size === 0) return;
+  const operations = await database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray();
+  const tombstone = operations.find(operation => operation.currentPath === null && destinations.has(operation.sourcePath));
+  if (tombstone) {
+    throw new Error(`Path "${tombstone.sourcePath}" is reserved by a pending remote deletion. Commit or discard that deletion before reusing the path.`);
+  }
+}
+
 /** IndexedDB-backed virtual file system for the local workspace. */
 export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
   async list(repositoryId: string, parentPath = ''): Promise<WorkspaceFileNode[]> {
@@ -359,11 +372,12 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
   async createFolder(repositoryId: string, parentPath: string, name: string): Promise<WorkspaceFileNode> {
     const parent = normalizeWorkspacePath(parentPath);
     const safeName = validateWorkspaceName(name);
-    return database.transaction('rw', database.fileNodes, async () => {
+    return database.transaction('rw', database.fileNodes, database.remotePathOperations, async () => {
       const nodes = await database.fileNodes.where('repositoryId').equals(repositoryId).toArray();
       assertParentFolder(nodes, parent);
       const path = nextPath(parent, safeName);
       if (nodes.some(node => node.path === path)) throw new Error(`Path already exists: ${path}`);
+      await assertNoPendingRemoteDeletion(repositoryId, [path]);
       const now = Date.now();
       const node: WorkspaceFileNode = {
         id: makeId(), repositoryId, path, parentPath: parent, name: safeName,
@@ -380,13 +394,14 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
     if (document.path && normalizeWorkspacePath(document.path) !== normalized) {
       throw new Error('The document path does not match the requested workspace path.');
     }
-    return database.transaction('rw', database.fileNodes, database.notes, async () => {
+    return database.transaction('rw', database.fileNodes, database.notes, database.remotePathOperations, async () => {
       const nodes = await database.fileNodes.where('repositoryId').equals(document.repositoryId).toArray();
       const parent = parentWorkspacePath(normalized);
       assertParentFolder(nodes, parent);
       if (nodes.some(node => node.path === normalized)) {
         throw new Error(`Path already exists: ${normalized}`);
       }
+      await assertNoPendingRemoteDeletion(document.repositoryId, [normalized]);
       if (await database.notes.get(document.id)) {
         throw new Error(`Document already exists: ${document.id}`);
       }
@@ -409,11 +424,12 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
     if (document.path && normalizeWorkspacePath(document.path) !== normalized) {
       throw new Error('The document path does not match the requested workspace path.');
     }
-    return database.transaction('rw', database.fileNodes, database.notes, database.binaryDocuments, async () => {
+    return database.transaction('rw', database.fileNodes, database.notes, database.binaryDocuments, database.remotePathOperations, async () => {
       const nodes = await database.fileNodes.where('repositoryId').equals(document.repositoryId).toArray();
       const parent = parentWorkspacePath(normalized);
       assertParentFolder(nodes, parent);
       if (nodes.some(node => node.path === normalized)) throw new Error(`Path already exists: ${normalized}`);
+      await assertNoPendingRemoteDeletion(document.repositoryId, [normalized]);
       if (await database.notes.get(document.id) || await database.binaryDocuments.get(document.id)) {
         throw new Error(`Document already exists: ${document.id}`);
       }
@@ -433,7 +449,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
   async registerDocument(repositoryId: string, documentId: string, path: string): Promise<WorkspaceFileNode> {
     const normalized = normalizeWorkspacePath(path);
     if (!normalized) throw new Error('A document path is required.');
-    return database.transaction('rw', database.fileNodes, database.notes, async () => {
+    return database.transaction('rw', database.fileNodes, database.notes, database.remotePathOperations, async () => {
       const note = await database.notes.get(documentId);
       if (!note || note.repositoryId !== repositoryId) throw new Error(`Document not found in workspace: ${documentId}`);
       const nodes = await database.fileNodes.where('repositoryId').equals(repositoryId).toArray();
@@ -442,6 +458,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
       if (nodes.some(node => node.path === normalized && node.documentId !== documentId)) {
         throw new Error(`Path already exists: ${normalized}`);
       }
+      await assertNoPendingRemoteDeletion(repositoryId, [normalized]);
       const existing = nodes.find(node => node.documentId === documentId);
       if (existing && existing.path !== normalized) await database.fileNodes.delete(existing.id);
       const now = Date.now();
@@ -536,6 +553,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
       const moving = nodes.filter(node => node.path === oldPath || node.path.startsWith(`${oldPath}/`));
       const movingIds = new Set(moving.map(node => node.id));
       const destinationPaths = new Set(moving.map(node => normalizedNew + node.path.slice(oldPath.length)));
+      await assertNoPendingRemoteDeletion(repositoryId, destinationPaths);
       if (nodes.some(node => !movingIds.has(node.id) && destinationPaths.has(node.path))) {
         throw new Error(`Destination already exists: ${normalizedNew}`);
       }
