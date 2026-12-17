@@ -501,3 +501,14 @@ The in-app GitHub repository picker uses one dialog for repository and branch se
 - User approved Option A: on explicit rename/move, preserve MD-Editor behavior by updating the moved Markdown file's own relative links and scanning repository Markdown files for inbound links.
 - Repository open/refresh and ordinary remote-only operations remain metadata-only.
 - The operation must disclose possible Markdown downloads, report progress/failures, and commit all path/content changes atomically.
+
+
+## Stage 7 — remote-only Working Tree completed (2026-12-17)
+
+- Closed the remote-only Working Tree stage: branch-scoped path-operation overlays, tombstones, VFS/manifest projection, sparse commit planning, remote-only UI actions, explicit Markdown link rewriting, and post-commit/individual-Save manifest reconciliation are implemented.
+- Verification covers repeated file/folder moves, move-back cancellation, tombstones, folder descendants, branch isolation, stale manifest/source SHA rejection, collisions, materialization, and 10,000-entry metadata-only manifest projection.
+- Browser E2E covers remote-only rename/move/delete, link-rewrite confirmation/progress/failure, one atomic commit, refresh persistence, no unchanged blob-body fetch, and drag/drop of a folder with 10,000 descendants.
+- PR #20 merged as `2df10753b327ab224cdbd36df21d2add341d2e5a`; main CI #1077 (`50103643461`) passed all five required jobs.
+- PR #21 merged as `1a1af7a4fb1d3d4ff3a0ca21f462a894130f9d66`; PR CI #1081 (`50104685222`) and main CI #1082 (`50110106004`) passed all five required jobs.
+- PR #22 merged as `c9ffc7093f568541e9b5e4e3e8553e11dbfd84b4`; PR CI #1083 (`50110386341`) and main CI #1084 (`50112164610`) passed all five required jobs.
+- Final verified main SHA: `c9ffc7093f568541e9b5e4e3e8553e11dbfd84b4`. Stage 7 / Stage 4 exit gate is complete. Stage 5 remains the separate, unchanged next stage in the active implementation plan.
