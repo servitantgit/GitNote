@@ -51,6 +51,7 @@ The following work is already recorded in [REMOTE-ONLY-WORKING-TREE-STAGE-7.md](
 - [x] Materialization of a moved remote-only file from its immutable source path/SHA.
 - [x] Bounded-concurrency Markdown link scan, atomic materialization of changed notes, explicit confirmation/progress/result handling.
 - [x] Unit/integration coverage and recorded green CI through CI #1013 (all five jobs).
+- [x] Added E2E proof for a remote-only binary move with inbound Markdown-link rewrite in one atomic GitHub commit, reuse of the original binary blob SHA, no binary-body download, and path preservation after refresh. PR #14 merged as `777e38230fa649c864b3e6547ea7932e4ce9b45d`; full push CI run #1050 (`50063375102`) passed on that exact SHA: Unit tests, Production build, Chromium, Firefox and WebKit. PR validation run #1049 also passed.
 
 ### Remaining implementation order
 
