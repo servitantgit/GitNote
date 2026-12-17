@@ -67,6 +67,7 @@ All notable changes to GitNotes are documented here.
 - CodeMirror scroll restoration now applies each synchronized position in one measured write, avoiding an intermediate scroll event that could cancel small Preview wheel movements.
 
 ### Changed
+- Record the approved product decision that the persistent local workspace and GitHub-backed workspaces remain equally first-class and independent; redefine Stage 5 as a parity/isolation audit rather than local-workspace removal.
 - Document the workspace file-storage direction: reuse VFS/binary documents and the existing Git Working Tree for shared assets, while preserving compatibility and planning migration from browser-only note attachments. No product behavior changed.
 - Keep GitHub commit history compact and open a separate line-numbered diff dialog for a selected commit, showing changed files, statuses and per-file additions/deletions.
 - Route successful GitHub OAuth directly into the workspace, automatically show repository/branch selection on first connection, and restore an existing repository without reopening the picker; cover the complete flow in Chromium.
