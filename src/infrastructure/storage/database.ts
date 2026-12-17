@@ -44,6 +44,35 @@ export interface LocalSearchDocument {
   sourceUpdatedAt: number;
 }
 
+export interface WorkspaceSearchIndexMigrationPlan {
+  updates: Array<{ id: string; repositoryId: string; workspaceGrams: string[] }>;
+  orphanIds: string[];
+}
+
+/** Pure migration planner so workspace ownership can be tested without IndexedDB. */
+export function planWorkspaceSearchIndexMigration(
+  searchRows: Array<{ id: string; grams?: string[] }>,
+  documents: Array<{ id: string; repositoryId: string }>,
+): WorkspaceSearchIndexMigrationPlan {
+  const repositoryByDocumentId = new Map(documents.map(document => [document.id, document.repositoryId]));
+  const updates: WorkspaceSearchIndexMigrationPlan['updates'] = [];
+  const orphanIds: string[] = [];
+  for (const row of searchRows) {
+    const repositoryId = repositoryByDocumentId.get(row.id);
+    if (!repositoryId) {
+      orphanIds.push(row.id);
+      continue;
+    }
+    const grams = Array.isArray(row.grams) ? row.grams : [];
+    updates.push({
+      id: row.id,
+      repositoryId,
+      workspaceGrams: grams.map(gram => JSON.stringify([repositoryId, gram])),
+    });
+  }
+  return { updates, orphanIds };
+}
+
 export const DATABASE_NAME = 'gitnote-local';
 export const WORKSPACE_SESSION_GENERATION_STORAGE_KEY = 'gitnotes:workspace-session-generation';
 
@@ -262,21 +291,16 @@ export class GitNotesDatabase extends Dexie {
         transaction.table('notes').toArray(),
         transaction.table('binaryDocuments').toArray(),
       ]);
-      const repositoryByDocumentId = new Map<string, string>([
-        ...notes.map((document: { id: string; repositoryId: string }) => [document.id, document.repositoryId] as const),
-        ...binaries.map((document: { id: string; repositoryId: string }) => [document.id, document.repositoryId] as const),
-      ]);
+      const migration = planWorkspaceSearchIndexMigration(
+        searchRows as Array<{ id: string; grams?: string[] }>,
+        [...notes, ...binaries] as Array<{ id: string; repositoryId: string }>,
+      );
       const searchTable = transaction.table('searchDocuments');
-      for (const row of searchRows as Array<{ id: string; grams?: string[] }>) {
-        const repositoryId = repositoryByDocumentId.get(row.id);
-        if (!repositoryId) {
-          await searchTable.delete(row.id);
-          continue;
-        }
-        const grams = Array.isArray(row.grams) ? row.grams : [];
+      for (const id of migration.orphanIds) await searchTable.delete(id);
+      for (const row of migration.updates) {
         await searchTable.update(row.id, {
-          repositoryId,
-          workspaceGrams: grams.map(gram => JSON.stringify([repositoryId, gram])),
+          repositoryId: row.repositoryId,
+          workspaceGrams: row.workspaceGrams,
         });
       }
     });
