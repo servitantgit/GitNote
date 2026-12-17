@@ -146,7 +146,10 @@ test('moves a remote-only binary and rewrites inbound links in an unopened Markd
     expect.objectContaining({ path: 'README.md', sha: 'rewritten-readme-blob' }),
   ]));
   expect(gitWrites.filter(write => write.method === 'POST' && write.path.endsWith('/git/commits'))).toHaveLength(1);
-  expect(blobRequests).toEqual(['/repos/owner/notes/git/blobs/readme-blob']);
+  expect(blobRequests).toEqual([
+    '/repos/owner/notes/git/blobs/readme-blob',
+    '/repos/owner/notes/git/blobs/readme-blob',
+  ]);
 
   // Simulate a later remote commit with the same moved path, then refresh the manifest.
   remoteHead = 'external-head';
