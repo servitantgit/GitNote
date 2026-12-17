@@ -186,6 +186,7 @@ test('moves a remote-only binary and rewrites inbound links in an unopened Markd
   remoteFiles = [
     { path: 'README.md', type: 'blob', sha: 'rewritten-readme-blob', size: markdownBytes.length, mode: '100644' },
     { path: 'data.bin', type: 'blob', sha: 'binary-blob', size: binaryBytes.length, mode: '100644' },
+    { path: 'assets/renamed.bin', type: 'blob', sha: 'rename-blob', size: 3, mode: '100644' },
   ];
   await page.getByRole('button', { name: 'Перевірити GitHub' }).click();
   await expect(workingTree).toContainText('Гілка має новий коміт');
@@ -194,6 +195,8 @@ test('moves a remote-only binary and rewrites inbound links in an unopened Markd
   await page.getByRole('tab', { name: 'Файли' }).click();
   await expect(page.getByRole('button', { name: 'data.bin', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Дії: data.bin' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'renamed.bin', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'delete.bin', exact: true })).toHaveCount(0);
   expect(blobRequests).not.toContain('/repos/owner/notes/git/blobs/binary-blob');
   expect(blobRequests).not.toContain('/repos/owner/notes/git/blobs/rename-blob');
   expect(blobRequests).not.toContain('/repos/owner/notes/git/blobs/delete-blob');
