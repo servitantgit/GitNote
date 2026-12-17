@@ -195,6 +195,7 @@ test('moves, renames and deletes remote-only files in one atomic commit while re
   await page.getByRole('tab', { name: 'Файли' }).click();
   await expect(page.getByRole('button', { name: 'data.bin', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Дії: data.bin' })).toBeVisible();
+  await page.getByRole('button', { name: 'assets', exact: true }).click();
   await expect(page.getByRole('button', { name: 'renamed.bin', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'delete.bin', exact: true })).toHaveCount(0);
   expect(blobRequests).not.toContain('/repos/owner/notes/git/blobs/binary-blob');
