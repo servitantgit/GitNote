@@ -267,7 +267,7 @@ export async function searchWorkspaceDocuments(
     const rarest = frequencies.reduce((best, current) => current.count < best.count ? current : best);
     exactCandidates = await database.searchDocuments.where('workspaceGrams').equals(JSON.stringify([repositoryId, rarest.gram])).toArray();
   } else {
-    exactCandidates = await database.searchDocuments.toArray();
+    exactCandidates = await database.searchDocuments.where('repositoryId').equals(repositoryId).toArray();
   }
 
   const results: WorkspaceSearchResult[] = [];
