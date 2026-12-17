@@ -40,7 +40,7 @@
 - A remote manifest entry is a first-class Working Tree item, independent of a locally materialized document.
 - Rename/move is represented by branch-scoped path operations; delete is represented by a tombstone.
 - Commit uses the original blob SHA for a path reuse/move and a delete operation for the old path or tombstone. Unchanged blob bodies are not downloaded.
-- UI path actions for remote-only entries are enabled only after domain and commit-plan behavior is complete.
+- UI path actions for remote-only entries are enabled only after domain and commit-plan behavior are complete.
 - Explicit Markdown rename/move follows the approved Option A policy: scan repository Markdown for inbound links, rewrite only changed content, show count/progress/failure, and commit path plus content changes atomically. Repository open/refresh and ordinary remote-only operations remain metadata-only.
 - No partial sequence of per-file GitHub commits; a failed scan aborts before relocation and pending local work remains recoverable.
 
@@ -75,24 +75,31 @@ The final main push CI #1084 passed Unit tests, Production build, Browser tests 
 This stage is not a migration away from local-only mode. No local-workspace entry point, persistent local data model, or local-only workflow may be removed or downgraded as part of this stage.
 
 1. [x] Audit local-workspace behavior against the same core usability expectations as GitHub workspaces: create/open/edit/save, files and folders, attachments, search, tabs, refresh/restart persistence, and clear workspace identity.
-2. [ ] Verify isolation between local workspace data and every GitHub repository/branch workspace, including tabs, caches, file trees, attachments, search indexes and Working Tree state. File trees, documents, attachments and Working Tree are repository-scoped; tabs intentionally remain global with repository/branch identity and inactive-tab protections. Search isolation was a confirmed gap and is being fixed in this stage.
+2. [x] Verify isolation between local workspace data and every GitHub repository/branch workspace, including tabs, caches, file trees, attachments, search indexes and Working Tree state. File trees, documents, attachments and Working Tree are repository-scoped; tabs intentionally remain global with repository/branch identity and inactive-tab protections. Search isolation was fixed and regression-tested in this stage.
 3. [x] Verify logout behavior preserves the explicit user warning/confirmation contract and does not change remote GitHub content. Existing controller and browser tests confirm explicit confirmation, local cleanup and no GitHub remote writes. Treat local workspace data according to the existing approved logout cleanup behavior; do not silently change its lifecycle.
 4. [x] Identify concrete parity gaps or defects from code/tests. The confirmed defect was global search indexing/querying across all workspaces despite the UI describing a workspace search.
-5. [ ] Complete the evidence-backed search isolation fix with a migration and regression tests. Any change to persistence, import/export, logout retention, or workspace switching requires explicit approval if it changes the user-visible contract.
+5. [x] Complete the evidence-backed search isolation fix with a migration and regression tests. Any change to persistence, import/export, logout retention, or workspace switching requires explicit approval if it changes the user-visible contract.
 
 ### Stage 5 audit findings
 
-Audited on main SHA `5835dd1a9534a72c63b5b5b8eaeae1d66d489b10`:
+Audited initially on main SHA `5835dd1a9534a72c63b5b5b8eaeae1d66d489b10`:
 
 - The local workspace is registered at startup under `local-workspace`, stores documents and folders persistently in IndexedDB, and supports create/open/edit/save, file-tree operations, note-owned attachments and reload restoration.
 - GitHub repository/branch workspaces use stable branch-scoped IDs. Their file nodes, notes, binary documents, remote baselines, manifests, path operations and Working Tree reads are scoped by repository ID. Note attachments are scoped by globally unique note ID.
 - Tabs intentionally remain in the global tab strip under the existing approved UX. Every tab retains repository/branch identity; selecting an inactive tab does not silently activate remote operations. This is preserved, not treated as a defect.
 - Logout is explicit and destructive only after confirmation. It clears GitNotes-controlled workspace tables, including the persistent local workspace, but does not issue GitHub writes. This existing lifecycle is unchanged by the first-class local-workspace decision.
-- Search was not isolated: `LocalSearchDocument` had no repository identity, index synchronization included all notes and binary documents, and exact/fuzzy queries searched the shared index. This stage adds a repository identity, workspace-specific gram keys, an additive IndexedDB v15 migration and tests for cross-workspace search isolation.
+- Search was not isolated: `LocalSearchDocument` had no repository identity, index synchronization included all notes and binary documents, and exact/fuzzy queries searched the shared index. This stage added repository identity, workspace-specific gram keys, an additive IndexedDB v15 migration and tests for cross-workspace search isolation.
 
-Stage 5 remains in progress until the updated migration, unit tests, browser regression and final main verification pass.
+### Stage 5 completion evidence
 
-**Stage 5 exit gate:** local and GitHub workspaces remain independently usable and isolated; verified defects are fixed with tests; no workspace mode or user data is removed as an architectural cleanup.
+- PR #25: [workspace-scoped search](https://github.com/servitantgit/GitNote/pull/25), merged by squash.
+- Merge/main SHA: `e42abaa3a2d49fbe5cc796a14c83a0b96482fc51`.
+- Main CI run #1097, run ID `50156287562`: all five jobs succeeded on that exact SHA: Unit tests, Production build, Browser tests (Chromium), Browser smoke (Firefox), Browser smoke (WebKit).
+- Cloudflare Pages check completed successfully: deployment of `e42abaa` reported **Deployed successfully**.
+- Search isolation implementation: `LocalSearchDocument.repositoryId`, workspace-specific `workspaceGrams`, IndexedDB schema v15 migration, repository-scoped index synchronization and exact/fuzzy queries.
+- Regression evidence: unit tests for workspace-key and service isolation, migration planner tests, browser migration test v14→v15, and E2E search isolation for local and GitHub workspaces, including one-character fallback.
+
+**Stage 5 exit gate: PASSED.** Both workspace types remain first-class and independently usable; workspace-owned data and search are isolated; global tabs preserve their explicitly approved cross-workspace UX with repository/branch identity and inactive-tab protections; logout retains its existing confirmation and cleanup contract. The migration and regression tests passed on the exact deployed main SHA.
 
 ## Explicit non-goals
 
