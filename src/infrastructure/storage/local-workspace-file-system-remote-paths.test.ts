@@ -97,6 +97,17 @@ describe('remote-only workspace path operations', () => {
     );
   });
 
+  it('does not create a path operation when a file is moved or renamed to its current path', async () => {
+    records.fileNodes.set('docs-folder', folder('docs-folder', 'docs'));
+    records.fileNodes.set('remote-file', remoteNode('remote-file', fileA.path));
+
+    await fileSystem.move(repositoryId, fileA.path, 'docs');
+    await fileSystem.rename(repositoryId, fileA.path, 'readme.md');
+
+    expect(records.fileNodes.get('remote-file')).toMatchObject({ path: fileA.path });
+    expect(records.remotePathOperations.size).toBe(0);
+  });
+
   it('composes folder moves for every remote-only descendant without materializing documents', async () => {
     records.fileNodes.set('docs-folder', folder('docs-folder', 'docs'));
     records.fileNodes.set('sub-folder', folder('sub-folder', 'docs/sub'));
