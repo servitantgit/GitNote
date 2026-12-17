@@ -202,3 +202,82 @@ test('moves, renames and deletes remote-only files in one atomic commit while re
   expect(blobRequests).not.toContain('/repos/owner/notes/git/blobs/delete-blob');
   expect(blobRequests.every(path => path === '/repos/owner/notes/git/blobs/readme-blob')).toBe(true);
 });
+
+test('moves a 10,000-file remote-only folder using metadata without fetching file bodies', async ({ page }) => {
+  const remoteFiles = Array.from({ length: 10_000 }, (_, index) => ({
+    path: `Large/file-${String(index).padStart(5, '0')}.bin`,
+    type: 'blob',
+    sha: `large-blob-${index}`,
+    size: 1,
+    mode: '100644',
+  }));
+  remoteFiles.push({
+    path: 'Archive/anchor.bin',
+    type: 'blob',
+    sha: 'anchor-blob',
+    size: 1,
+    mode: '100644',
+  });
+  const blobRequests: string[] = [];
+
+  await page.addInitScript(() => {
+    sessionStorage.setItem('gitnotes.github.access-token', 'test-token');
+    sessionStorage.setItem('gitnotes.github.repository-picker-pending', 'true');
+  });
+
+  await page.route('https://api.github.com/**', async route => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS',
+        'access-control-allow-headers': 'authorization, x-github-api-version, accept, content-type',
+      }});
+      return;
+    }
+
+    const url = new URL(route.request().url());
+    const fulfillJson = (json: unknown, status = 200) => route.fulfill({
+      status, json, headers: { 'access-control-allow-origin': '*' },
+    });
+
+    if (url.pathname === '/user') {
+      await fulfillJson({ id: 12345, login: 'owner', name: 'Test Owner', avatar_url: 'https://avatars.githubusercontent.com/u/12345' });
+    } else if (url.pathname === '/user/repos') {
+      await fulfillJson([{
+        id: 42, name: 'notes', full_name: 'owner/notes', private: true,
+        description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' },
+      }]);
+    } else if (url.pathname === '/repos/owner/notes/branches') {
+      await fulfillJson([{ name: 'main', commit: { sha: 'large-head' } }]);
+    } else if (url.pathname === '/repos/owner/notes/git/ref/heads/main') {
+      await fulfillJson({ object: { sha: 'large-head' } });
+    } else if (url.pathname === '/repos/owner/notes/git/commits/large-head') {
+      await fulfillJson({ tree: { sha: 'large-tree' } });
+    } else if (url.pathname === '/repos/owner/notes/git/trees/large-tree') {
+      await fulfillJson({ tree: remoteFiles });
+    } else if (url.pathname.includes('/git/blobs/')) {
+      blobRequests.push(url.pathname);
+      await fulfillJson({ message: 'A metadata-only folder move must not fetch file bodies.' }, 500);
+    } else {
+      await fulfillJson({ message: `Unexpected endpoint: ${route.request().method()} ${url.pathname}` }, 404);
+    }
+  });
+
+  await page.goto('/app');
+  const repositoryDialog = page.getByRole('dialog', { name: 'Репозиторії GitHub' });
+  await expect(repositoryDialog).toBeVisible();
+  await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
+  await expect(repositoryDialog).toHaveCount(0);
+
+  await expect(page.getByRole('button', { name: 'Large', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Дії: Large' }).click();
+  const menu = page.getByRole('menu', { name: 'Дії для Large' });
+  await menu.getByLabel('Перемістити Large до папки').selectOption('Archive');
+  await menu.getByRole('button', { name: 'Перемістити', exact: true }).click();
+
+  const archive = page.getByRole('button', { name: 'Archive', exact: true });
+  await expect(archive).toBeVisible();
+  await archive.click();
+  await expect(page.getByRole('button', { name: 'large', exact: true })).toBeVisible();
+  expect(blobRequests).toEqual([]);
+});
