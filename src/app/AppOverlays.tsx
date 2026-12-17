@@ -41,6 +41,7 @@ export interface AppOverlaysProps {
   };
   search: {
     open: boolean;
+    repositoryId: string;
     notes: DocumentRecord[];
     onClose: () => void;
     onOpenResult: (result: WorkspaceSearchResult) => void;
@@ -58,7 +59,7 @@ export function AppOverlays({ repository, workspaceAction, linkRewriteProgress, 
       {attachments.open && attachments.note && <NoteAttachmentsDialog key={attachments.note.id} noteId={attachments.note.id} noteTitle={attachments.note.title} onClose={attachments.onClose} />}
       {search.open && (
         <Suspense fallback={<div className="workspace-search-loading" role="status">Завантаження пошуку…</div>}>
-          <SearchDialog notes={search.notes} onClose={search.onClose} onOpenResult={search.onOpenResult} />
+          <SearchDialog repositoryId={search.repositoryId} notes={search.notes} onClose={search.onClose} onOpenResult={search.onOpenResult} />
         </Suspense>
       )}
     </>
