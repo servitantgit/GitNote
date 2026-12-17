@@ -166,6 +166,12 @@ async function saveSearchDocument(
   await database.searchDocuments.put(record);
 }
 
+function hasCurrentWorkspaceGrams(stored: string[] | undefined, repositoryId: string, text: string): boolean {
+  const expected = createWorkspaceSearchGrams(repositoryId, text);
+  return Boolean(stored) && stored!.length === expected.length
+    && expected.every((gram, index) => stored![index] === gram);
+}
+
 async function syncSearchIndex(
   repositoryId: string,
   notes: DocumentRecord[],
@@ -185,7 +191,7 @@ async function syncSearchIndex(
 
   for (const note of workspaceNotes) {
     const cached = await database.searchDocuments.get(note.id);
-    if (!cached || cached.documentType !== 'note' || cached.sourceUpdatedAt !== note.updatedAt || cached.text !== note.content || !hasCurrentSearchGrams(cached.grams, note.content)) {
+    if (!cached || cached.repositoryId !== repositoryId || cached.documentType !== 'note' || cached.sourceUpdatedAt !== note.updatedAt || cached.text !== note.content || !hasCurrentSearchGrams(cached.grams, note.content) || !hasCurrentWorkspaceGrams(cached.workspaceGrams, repositoryId, note.content)) {
       await saveSearchDocument(note, 'note', 'markdown', note.content);
     } else if (cached.title !== note.title || cached.path !== note.path) {
       await database.searchDocuments.update(note.id, { title: note.title || 'Без назви', path: note.path });
@@ -213,6 +219,10 @@ async function syncSearchIndex(
         updates.format = format;
       }
       if (!hasCurrentSearchGrams(cached.grams, cached.text)) updates.grams = createSearchGrams(cached.text);
+      if (cached.repositoryId !== repositoryId || !hasCurrentWorkspaceGrams(cached.workspaceGrams, repositoryId, cached.text)) {
+        updates.repositoryId = repositoryId;
+        updates.workspaceGrams = createWorkspaceSearchGrams(repositoryId, cached.text);
+      }
       if (Object.keys(updates).length) await database.searchDocuments.update(meta.id, updates);
       completed += 1;
       onProgress?.({ completed, total, currentTitle: meta.title });
