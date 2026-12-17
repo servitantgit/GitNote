@@ -368,7 +368,9 @@ test('aborts a remote-only move when the inbound Markdown link scan fails', asyn
   await expect(progress).toHaveCount(0);
 
   await expect(page.getByRole('alert')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'data.bin', exact: true })).toBeVisible();
+  const dataFile = page.getByRole('button', { name: 'data.bin', exact: true });
+  await expect(dataFile).toBeVisible();
+  await expect(dataFile).toHaveAttribute('title', 'assets/data.bin');
   await expect(page.getByRole('button', { name: 'Дії: data.bin' })).toBeVisible();
   expect(blobRequests).toEqual(['/repos/owner/notes/git/blobs/readme-blob']);
   expect(gitWrites).toEqual([]);
