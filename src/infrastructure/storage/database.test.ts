@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GitNotesDatabase, DATABASE_NAME, WORKSPACE_SESSION_GENERATION_STORAGE_KEY } from './database';
+import { planWorkspaceSearchIndexMigration } from './database';
 
 beforeEach(() => {
   localStorage.removeItem(WORKSPACE_SESSION_GENERATION_STORAGE_KEY);
@@ -7,6 +8,39 @@ beforeEach(() => {
 
 afterEach(() => {
   localStorage.removeItem(WORKSPACE_SESSION_GENERATION_STORAGE_KEY);
+});
+
+describe('workspace-scoped search index migration', () => {
+  it('associates existing search rows with their document workspace and removes orphans', () => {
+    const migration = planWorkspaceSearchIndexMigration([
+      { id: 'local-note', grams: ['lo', 'loc'] },
+      { id: 'remote-note', grams: ['re', 'rem'] },
+      { id: 'orphan', grams: ['st', 'sta'] },
+    ], [
+      { id: 'local-note', repositoryId: 'local-workspace' },
+      { id: 'remote-note', repositoryId: 'github:owner/repo#main' },
+    ]);
+
+    expect(migration.updates).toEqual([
+      {
+        id: 'local-note',
+        repositoryId: 'local-workspace',
+        workspaceGrams: [
+          JSON.stringify(['local-workspace', 'lo']),
+          JSON.stringify(['local-workspace', 'loc']),
+        ],
+      },
+      {
+        id: 'remote-note',
+        repositoryId: 'github:owner/repo#main',
+        workspaceGrams: [
+          JSON.stringify(['github:owner/repo#main', 're']),
+          JSON.stringify(['github:owner/repo#main', 'rem']),
+        ],
+      },
+    ]);
+    expect(migration.orphanIds).toEqual(['orphan']);
+  });
 });
 
 describe('single active workspace database', () => {

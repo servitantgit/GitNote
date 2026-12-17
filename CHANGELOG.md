@@ -53,6 +53,7 @@ All notable changes to GitNotes are documented here.
 - Chromium regression coverage for Live layout, live rendering and bidirectional scroll synchronization.
 
 ### Fixed
+- Scope persisted search indexing and exact/fuzzy queries to the active local or GitHub repository/branch workspace. Add an additive IndexedDB v15 migration and unit/browser regression coverage; update search copy to describe the actual scope.
 - Fix immediate Markdown dirty-marker updates: derive the file-tree M marker from the current note dirty state and subscribe the memoized status map to note changes, rather than relying only on the asynchronous Working Tree diff.
 - Fix mobile image zoom regression test viewport setup: synchronize Playwright's 390×844 viewport with Chromium two-touch emulation so tab clicks use the correct coordinates; retain all pinch/pan/reset assertions.
 - Stabilize Chromium regression coverage for Dexie schema v12: expect the correct native database version, verify remote-backed migration records without assuming they are the active editor tab, and replace CodeMirror content only after confirming the loaded source and explicitly selecting it.
@@ -77,7 +78,7 @@ All notable changes to GitNotes are documented here.
 - Remove the misleading “Збережено локально” status from document headers and the landing-page preview. Keep save state internal, use the MD-Editor-style file-tree markers for changes, and update browser tests to wait for actual persistence rather than status text.
 - Reuse the Working Tree state for MD-Editor-style file change markers: bold filenames with `M` for modified/renamed files and `A` for additions; show a compact dirty dot on changed remote-backed tabs without marking clean files on open. Add a Chromium regression test.
 - Refocus the workspace around the active document: compact the sidebar and separate Files, Git Working Tree and read-only commit History into distinct navigation contexts. Keep Save/Discard with the active document and batch Commit in Git.
-- Document the approved cloud-workspace boundary: cloud repository content is persistent, browser storage is temporary working cache, and logout must explicitly handle unsaved work then clear GitNotes-controlled account data without changing cloud repositories.
+- Record the earlier cloud-workspace-only proposal as historical; it was superseded on 2026-12-17 by the approved decision to retain the persistent local workspace as an equally first-class mode.
 - Align branch-switch and remote-link regression fixtures with lazy materialization: wait for initial remote validation before editing and retain linked remote files in mocked branch snapshots.
 - When GitHub marks a recursive repository tree as truncated, traverse directory trees non-recursively to build a complete metadata snapshot without fetching blob contents; reject a truncated individual directory rather than accepting an incomplete tree. Covered by GitHub client regression tests.
 - Revalidate GitHub-backed documents when tabs are restored or files are reopened; fetch changed blobs on demand and ask before choosing between a pre-existing local draft and the remote version. Do not interrupt edits made after the current open request began when the remote baseline has not changed.

@@ -2,7 +2,7 @@ import type { DocumentRecord, BinaryDocumentRecord } from '../../core/domain/doc
 import { detectDocumentFormat, type DocumentFormatId } from '../../core/domain/document-format';
 import { binaryDocumentSource } from '../../infrastructure/storage/local-document-source';
 import { database, type LocalSearchDocument } from '../../infrastructure/storage/database';
-import { createSearchGrams, hasCurrentSearchGrams } from './search-index';
+import { createSearchGrams, createWorkspaceSearchGrams, hasCurrentSearchGrams } from './search-index';
 import { findSimilarTextMatches, type SearchMatchRange } from './search-query';
 import { DocumentClient } from '../../vendor/office-engine';
 import type { Block } from '../../vendor/office-engine/src/core/docx/types';
@@ -146,13 +146,15 @@ async function extractBinaryText(document: BinaryDocumentRecord, format: Documen
 }
 
 async function saveSearchDocument(
-  document: Pick<DocumentRecord, 'id' | 'title' | 'path' | 'updatedAt'> | Pick<BinaryDocumentRecord, 'id' | 'title' | 'path' | 'updatedAt'>,
+  document: Pick<DocumentRecord, 'id' | 'repositoryId' | 'title' | 'path' | 'updatedAt'> | Pick<BinaryDocumentRecord, 'id' | 'repositoryId' | 'title' | 'path' | 'updatedAt'>,
   documentType: 'note' | 'binary',
   format: DocumentFormatId,
   text: string,
 ): Promise<void> {
   const record: LocalSearchDocument = {
     id: document.id,
+    repositoryId: document.repositoryId,
+    workspaceGrams: createWorkspaceSearchGrams(document.repositoryId, text),
     documentType,
     title: document.title || 'Без назви',
     path: document.path,
@@ -164,24 +166,32 @@ async function saveSearchDocument(
   await database.searchDocuments.put(record);
 }
 
+function hasCurrentWorkspaceGrams(stored: string[] | undefined, repositoryId: string, text: string): boolean {
+  const expected = createWorkspaceSearchGrams(repositoryId, text);
+  return Boolean(stored) && stored!.length === expected.length
+    && expected.every((gram, index) => stored![index] === gram);
+}
+
 async function syncSearchIndex(
+  repositoryId: string,
   notes: DocumentRecord[],
   onProgress?: (progress: WorkspaceSearchProgress) => void,
 ): Promise<{ total: number; skippedPdfCount: number; errors: string[] }> {
-  const binaryMetas = await binaryDocumentSource.list();
-  const sourceIds = new Set([...notes.map(note => note.id), ...binaryMetas.map(document => document.id)]);
-  const indexedIds = await database.searchDocuments.toCollection().primaryKeys();
+  const workspaceNotes = notes.filter(note => note.repositoryId === repositoryId);
+  const binaryMetas = (await binaryDocumentSource.list()).filter(document => document.repositoryId === repositoryId);
+  const sourceIds = new Set([...workspaceNotes.map(note => note.id), ...binaryMetas.map(document => document.id)]);
+  const indexedIds = await database.searchDocuments.where('repositoryId').equals(repositoryId).primaryKeys();
   const staleIds = indexedIds.filter(id => !sourceIds.has(String(id)));
   if (staleIds.length) await database.searchDocuments.bulkDelete(staleIds);
 
-  const total = notes.length + binaryMetas.length;
+  const total = workspaceNotes.length + binaryMetas.length;
   const errors: string[] = [];
   let completed = 0;
   let skippedPdfCount = 0;
 
-  for (const note of notes) {
+  for (const note of workspaceNotes) {
     const cached = await database.searchDocuments.get(note.id);
-    if (!cached || cached.documentType !== 'note' || cached.sourceUpdatedAt !== note.updatedAt || cached.text !== note.content || !hasCurrentSearchGrams(cached.grams, note.content)) {
+    if (!cached || cached.repositoryId !== repositoryId || cached.documentType !== 'note' || cached.sourceUpdatedAt !== note.updatedAt || cached.text !== note.content || !hasCurrentSearchGrams(cached.grams, note.content) || !hasCurrentWorkspaceGrams(cached.workspaceGrams, repositoryId, note.content)) {
       await saveSearchDocument(note, 'note', 'markdown', note.content);
     } else if (cached.title !== note.title || cached.path !== note.path) {
       await database.searchDocuments.update(note.id, { title: note.title || 'Без назви', path: note.path });
@@ -209,6 +219,10 @@ async function syncSearchIndex(
         updates.format = format;
       }
       if (!hasCurrentSearchGrams(cached.grams, cached.text)) updates.grams = createSearchGrams(cached.text);
+      if (cached.repositoryId !== repositoryId || !hasCurrentWorkspaceGrams(cached.workspaceGrams, repositoryId, cached.text)) {
+        updates.repositoryId = repositoryId;
+        updates.workspaceGrams = createWorkspaceSearchGrams(repositoryId, cached.text);
+      }
       if (Object.keys(updates).length) await database.searchDocuments.update(meta.id, updates);
       completed += 1;
       onProgress?.({ completed, total, currentTitle: meta.title });
@@ -233,6 +247,7 @@ async function syncSearchIndex(
 }
 
 export async function searchWorkspaceDocuments(
+  repositoryId: string,
   notes: DocumentRecord[],
   query: string,
   onProgress?: (progress: WorkspaceSearchProgress) => void,
@@ -240,19 +255,19 @@ export async function searchWorkspaceDocuments(
   const term = query.trim();
   if (!term) return { results: [], scannedCount: 0, skippedPdfCount: 0, errors: [] };
 
-  const synced = await syncSearchIndex(notes, onProgress);
+  const synced = await syncSearchIndex(repositoryId, notes, onProgress);
   const grams = createSearchGrams(term);
   let exactCandidates: LocalSearchDocument[];
 
   if (grams.length) {
     const frequencies = await Promise.all(grams.map(async gram => ({
       gram,
-      count: await database.searchDocuments.where('grams').equals(gram).count(),
+      count: await database.searchDocuments.where('workspaceGrams').equals(JSON.stringify([repositoryId, gram])).count(),
     })));
     const rarest = frequencies.reduce((best, current) => current.count < best.count ? current : best);
-    exactCandidates = await database.searchDocuments.where('grams').equals(rarest.gram).toArray();
+    exactCandidates = await database.searchDocuments.where('workspaceGrams').equals(JSON.stringify([repositoryId, rarest.gram])).toArray();
   } else {
-    exactCandidates = await database.searchDocuments.toArray();
+    exactCandidates = await database.searchDocuments.where('repositoryId').equals(repositoryId).toArray();
   }
 
   const results: WorkspaceSearchResult[] = [];
@@ -278,7 +293,8 @@ export async function searchWorkspaceDocuments(
     const queryTokens = term.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
     const fuzzyGrams = [...new Set(queryTokens.flatMap(token => createSearchGrams(token)))];
     if (queryTokens.length && queryTokens.every(token => token.length >= 3) && fuzzyGrams.length) {
-      const fuzzyCandidateRows = await database.searchDocuments.where('grams').anyOf(fuzzyGrams).toArray();
+      const workspaceFuzzyGrams = fuzzyGrams.map(gram => JSON.stringify([repositoryId, gram]));
+      const fuzzyCandidateRows = await database.searchDocuments.where('workspaceGrams').anyOf(workspaceFuzzyGrams).toArray();
       // Multi-entry anyOf may return the same document once per matching gram.
       const candidatesById = new Map<string, LocalSearchDocument>();
       for (const candidate of fuzzyCandidateRows) candidatesById.set(candidate.id, candidate);

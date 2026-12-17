@@ -1449,6 +1449,7 @@ export function App() {
         }}
         search={{
           open: searchOpen,
+          repositoryId: activeRepositoryId,
           notes,
           onClose: () => setSearchOpen(false),
           onOpenResult: result => {
