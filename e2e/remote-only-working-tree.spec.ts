@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test('moves a remote-only binary and rewrites inbound links in an unopened Markdown file', async ({ page }) => {
-  const markdown = '# Repository notes\n\n[Download data](assets/data.bin)\n';
+  const markdown = '# Repository notes\n\n[Download data](assets/data.bin)\n\n[Other](assets/rename.bin)\n';
   const markdownBytes = Buffer.from(markdown, 'utf8');
   const binaryBytes = Buffer.from([0, 1, 2, 255]);
   const blobRequests: string[] = [];
@@ -11,6 +11,8 @@ test('moves a remote-only binary and rewrites inbound links in an unopened Markd
   let remoteFiles = [
     { path: 'README.md', type: 'blob', sha: 'readme-blob', size: markdownBytes.length, mode: '100644' },
     { path: 'assets/data.bin', type: 'blob', sha: 'binary-blob', size: binaryBytes.length, mode: '100644' },
+    { path: 'assets/rename.bin', type: 'blob', sha: 'rename-blob', size: 3, mode: '100644' },
+    { path: 'assets/delete.bin', type: 'blob', sha: 'delete-blob', size: 4, mode: '100644' },
   ];
   let holdMarkdownBlob = true;
   let releaseMarkdownBlob: (() => void) | null = null;
@@ -56,9 +58,11 @@ test('moves a remote-only binary and rewrites inbound links in an unopened Markd
       blobRequests.push(url.pathname);
       if (holdMarkdownBlob) await new Promise<void>(resolve => { releaseMarkdownBlob = resolve; });
       await fulfillJson({ encoding: 'base64', content: markdownBytes.toString('base64'), size: markdownBytes.length });
-    } else if (url.pathname === '/repos/owner/notes/git/blobs/binary-blob') {
+    } else if (url.pathname === '/repos/owner/notes/git/blobs/binary-blob'
+      || url.pathname === '/repos/owner/notes/git/blobs/rename-blob'
+      || url.pathname === '/repos/owner/notes/git/blobs/delete-blob') {
       blobRequests.push(url.pathname);
-      await fulfillJson({ message: 'The remote-only binary body must not be downloaded.' }, 500);
+      await fulfillJson({ message: 'An unchanged remote-only binary body must not be downloaded.' }, 500);
     } else if (url.pathname === '/repos/owner/notes/git/blobs' && route.request().method() === 'POST') {
       await fulfillJson({ sha: 'rewritten-readme-blob' });
     } else if (url.pathname === '/repos/owner/notes/git/trees' && route.request().method() === 'POST') {
@@ -71,6 +75,7 @@ test('moves a remote-only binary and rewrites inbound links in an unopened Markd
       remoteFiles = [
         { path: 'README.md', type: 'blob', sha: 'rewritten-readme-blob', size: markdownBytes.length, mode: '100644' },
         { path: 'data.bin', type: 'blob', sha: 'binary-blob', size: binaryBytes.length, mode: '100644' },
+        { path: 'assets/renamed.bin', type: 'blob', sha: 'rename-blob', size: 3, mode: '100644' },
       ];
       await fulfillJson({ ref: 'refs/heads/main', object: { sha: remoteHead } });
     } else {
@@ -114,12 +119,32 @@ test('moves a remote-only binary and rewrites inbound links in an unopened Markd
   await expect(movedFile).toBeVisible();
   await expect(page.getByRole('button', { name: 'Дії: data.bin' })).toBeVisible();
 
+  const renameFile = page.getByRole('button', { name: 'rename.bin', exact: true });
+  await expect(renameFile).toBeVisible();
+  await page.getByRole('button', { name: 'Дії: rename.bin' }).click();
+  const renameMenu = page.getByRole('menu', { name: 'Дії для rename.bin' });
+  await renameMenu.getByRole('menuitem', { name: 'Перейменувати' }).click();
+  const renameDialog = page.getByRole('dialog', { name: 'Перейменувати елемент' });
+  await renameDialog.getByLabel('Нова назва').fill('renamed.bin');
+  await renameDialog.getByRole('button', { name: 'Зберегти' }).click();
+  await expect(page.getByRole('button', { name: 'renamed.bin', exact: true })).toBeVisible();
+
+  const deleteFile = page.getByRole('button', { name: 'delete.bin', exact: true });
+  await expect(deleteFile).toBeVisible();
+  await page.getByRole('button', { name: 'Дії: delete.bin' }).click();
+  const deleteMenu = page.getByRole('menu', { name: 'Дії для delete.bin' });
+  await deleteMenu.getByRole('menuitem', { name: 'Видалити' }).click();
+  const deleteDialog = page.getByRole('dialog', { name: 'Видалити файл?' });
+  await deleteDialog.getByRole('button', { name: 'Видалити' }).click();
+  await expect(page.getByRole('button', { name: 'delete.bin', exact: true })).toHaveCount(0);
+
   const readme = page.getByRole('button', { name: 'README.md', exact: true });
   await readme.click();
   const versionDialog = page.getByRole('dialog', { name: 'Є локальна та віддалена версії' });
   await expect(versionDialog).toBeVisible();
   await versionDialog.getByRole('button', { name: 'Відкрити локальну' }).click();
   await expect(page.locator('.cm-content')).toContainText('[Download data](data.bin)');
+  await expect(page.locator('.cm-content')).toContainText('[Other](assets/renamed.bin)');
   expect(blobRequests).toEqual([
     '/repos/owner/notes/git/blobs/readme-blob',
     '/repos/owner/notes/git/blobs/readme-blob',
@@ -128,6 +153,7 @@ test('moves a remote-only binary and rewrites inbound links in an unopened Markd
   await page.getByRole('tab', { name: 'Git' }).click();
   const workingTree = page.getByTestId('working-tree-panel');
   await expect(workingTree).toContainText('Перейменовано');
+  await expect(workingTree).toContainText('Видалено');
   await expect(workingTree).toContainText('Змінено');
   await expect(workingTree).toContainText('data.bin');
   await expect(workingTree).toContainText('README.md');
@@ -143,6 +169,9 @@ test('moves a remote-only binary and rewrites inbound links in an unopened Markd
   expect(entries).toEqual(expect.arrayContaining([
     expect.objectContaining({ path: 'data.bin', sha: 'binary-blob' }),
     expect.objectContaining({ path: 'assets/data.bin', sha: null }),
+    expect.objectContaining({ path: 'assets/renamed.bin', sha: 'rename-blob' }),
+    expect.objectContaining({ path: 'assets/rename.bin', sha: null }),
+    expect.objectContaining({ path: 'assets/delete.bin', sha: null }),
     expect.objectContaining({ path: 'README.md', sha: 'rewritten-readme-blob' }),
   ]));
   expect(gitWrites.filter(write => write.method === 'POST' && write.path.endsWith('/git/commits'))).toHaveLength(1);
@@ -166,5 +195,7 @@ test('moves a remote-only binary and rewrites inbound links in an unopened Markd
   await expect(page.getByRole('button', { name: 'data.bin', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Дії: data.bin' })).toBeVisible();
   expect(blobRequests).not.toContain('/repos/owner/notes/git/blobs/binary-blob');
+  expect(blobRequests).not.toContain('/repos/owner/notes/git/blobs/rename-blob');
+  expect(blobRequests).not.toContain('/repos/owner/notes/git/blobs/delete-blob');
   expect(blobRequests.every(path => path === '/repos/owner/notes/git/blobs/readme-blob')).toBe(true);
 });
