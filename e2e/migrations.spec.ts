@@ -284,7 +284,7 @@ test('upgrades a version 6 database with search and remote baseline stores witho
   await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Version six note');
   const stored = await readDatabase(page);
-  expect(stored.nativeVersion).toBe(140);
+  expect(stored.nativeVersion).toBe(150);
   expect(stored.remotePathOperationsStoreExists).toBe(true);
   expect(stored.mutationLocksStoreExists).toBe(true);
   expect(stored.mutationLocks).toEqual([]);
@@ -336,7 +336,7 @@ test('upgrades a version 1 database without losing existing drafts', async ({ pa
   await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
   const stored = await readDatabase(page);
-  expect(stored.nativeVersion).toBe(140);
+  expect(stored.nativeVersion).toBe(150);
   expect(stored.remotePathOperationsStoreExists).toBe(true);
   expect(stored.mutationLocksStoreExists).toBe(true);
   expect(stored.mutationLocks).toEqual([]);
@@ -506,7 +506,7 @@ test('upgrades schema v13 to v14 by adding remote path operations without changi
   await page.goto('/app');
   await expect(page.getByRole('button', { name: 'Активний репозиторій' })).toBeVisible();
   const stored = await readDatabase(page);
-  expect(stored.nativeVersion).toBe(140);
+  expect(stored.nativeVersion).toBe(150);
   expect(stored.remotePathOperationsStoreExists).toBe(true);
   expect(stored.remotePathOperations).toEqual([]);
   expect(stored.notes).toContainEqual(expect.objectContaining({
@@ -588,7 +588,7 @@ test('adds remote manifest and mutation lock stores to schema version 11 without
   await page.goto('/app');
   await expect(page.getByRole('button', { name: 'Активний репозиторій' })).toBeVisible();
   const stored = await readDatabase(page);
-  expect(stored.nativeVersion).toBe(140);
+  expect(stored.nativeVersion).toBe(150);
   expect(stored.remotePathOperationsStoreExists).toBe(true);
   expect(stored.mutationLocksStoreExists).toBe(true);
   expect(stored.mutationLocks).toEqual([]);
