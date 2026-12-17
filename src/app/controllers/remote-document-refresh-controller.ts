@@ -124,7 +124,7 @@ export function createRemoteDocumentRefreshController(dependencies: RemoteDocume
       };
       // An unchanged remote baseline cannot conflict with edits made after this open began.
       // Only an explicit Take Remote/Discard request should replace the local draft in this case.
-      if (!remoteChanged && preferredChoice !== 'remote') {
+      if (!remoteChanged && !localDirtyAtOpen && preferredChoice !== 'remote') {
         await persistSnapshotManifest();
         await refreshFileNodes(repositoryId);
         updateKnownHead();
