@@ -2,7 +2,7 @@
 
 **Status:** Active execution plan. This document replaces earlier competing execution/refactor plans for the current work sequence.
 **Repository:** `servitantgit/GitNote`, target branch `main`
-**Product boundary:** remote-first GitHub workspace; browser storage is a temporary cache.
+**Product boundary:** local workspace and GitHub-backed workspaces are equally first-class, independent workspaces. Browser storage for a GitHub workspace is its local cache/working area; the local workspace is a separate persistent workspace.
 **Scope rule:** complete stages in order. Do not start unrelated refactors or expand scope without explicit approval.
 
 ## Stage 3 — Close open stage documents (P1)
@@ -68,14 +68,19 @@ The final main push CI #1084 passed Unit tests, Production build, Browser tests 
 
 **Stage 4 exit gate: PASSED.** All five steps are complete; required CI jobs are green on exact final main SHA `c9ffc7093f568541e9b5e4e3e8553e11dbfd84b4`; remote-only path operations survive commit and refresh without fetching unchanged file bodies.
 
-## Stage 5 — Legacy local workspace (P2, separate track)
+## Stage 5 — Local workspace and GitHub workspace parity (P2, separate track)
 
-This stage does not block stages 3–4.
+**Product decision: retain both workspace types as equally first-class, independent workspaces.** The decision is recorded in [PRODUCT-DECISION-FIRST-CLASS-LOCAL-WORKSPACE.md](./PRODUCT-DECISION-FIRST-CLASS-LOCAL-WORKSPACE.md). It supersedes the unresolved removal/temporary-mode proposal previously listed as R-03 in `ROADMAP.md`.
 
-1. [ ] Inventory every remaining `LOCAL_REPOSITORY_ID` first-class UX path and its runtime/storage dependencies.
-2. [ ] Make an explicit product decision: retain local-only access as a temporary guest/import surface or remove the entry point.
-3. [ ] Define a safe migration for existing local notes, including an optional “publish to new repository” flow. Never silently delete or overwrite local data.
-4. [ ] Record the decision and migration epic in [ROADMAP.md](./ROADMAP.md), not as an unrelated bugfix.
+This stage is not a migration away from local-only mode. No local-workspace entry point, persistent local data model, or local-only workflow may be removed or downgraded as part of this stage.
+
+1. [ ] Audit local-workspace behavior against the same core usability expectations as GitHub workspaces: create/open/edit/save, files and folders, attachments, search, tabs, refresh/restart persistence, and clear workspace identity.
+2. [ ] Verify isolation between local workspace data and every GitHub repository/branch workspace, including tabs, caches, file trees, attachments, search indexes and Working Tree state.
+3. [ ] Verify logout behavior preserves the explicit user warning/confirmation contract and does not change remote GitHub content. Treat local workspace data according to the existing approved logout cleanup behavior; do not silently change its lifecycle.
+4. [ ] Identify concrete parity gaps or defects from code/tests. Do not invent work solely to make the two implementations internally identical.
+5. [ ] Propose only evidence-backed fixes with regression tests. Any change to persistence, import/export, logout retention, or workspace switching requires explicit approval if it changes the user-visible contract.
+
+**Stage 5 exit gate:** local and GitHub workspaces remain independently usable and isolated; verified defects are fixed with tests; no workspace mode or user data is removed as an architectural cleanup.
 
 ## Explicit non-goals
 
@@ -84,7 +89,7 @@ This stage does not block stages 3–4.
 - Cross-format conversion.
 - Full offline service-worker mode.
 - Office-engine rewrite.
-- Expanding local-only into a second permanent product mode.
+- Removing or downgrading the persistent local workspace.
 - General Zustand/AppShell or App.tsx refactoring.
 - New UI redesign outside the specific remote-only file actions.
 
