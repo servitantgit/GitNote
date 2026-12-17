@@ -180,6 +180,18 @@ describe('remote-only workspace path operations', () => {
     expect(records.fileNodes.has('docs-folder')).toBe(true);
   });
 
+  it('rejects creating a folder at a path reserved by a remote tombstone', async () => {
+    records.remotePathOperations.set('tombstone', {
+      id: 'tombstone', repositoryId, sourcePath: 'Archive', currentPath: null,
+      sha: fileA.sha, mode: fileA.mode, size: fileA.size, kind: 'binary', updatedAt: 2,
+    });
+
+    await expect(fileSystem.createFolder(repositoryId, '', 'Archive'))
+      .rejects.toThrow('reserved by a pending remote deletion');
+
+    expect(records.fileNodes.size).toBe(0);
+  });
+
   it('rejects creating a local note at a path reserved by a remote tombstone', async () => {
     records.fileNodes.set('docs-folder', folder('docs-folder', 'docs'));
     records.remotePathOperations.set('tombstone', {
@@ -211,6 +223,26 @@ describe('remote-only workspace path operations', () => {
 
     expect(records.binaryDocuments.size).toBe(0);
     expect(records.fileNodes.has('local-binary')).toBe(false);
+  });
+
+  it('rejects registering an existing document at a path reserved by a remote tombstone', async () => {
+    records.fileNodes.set('local-node', {
+      ...remoteNode('local-node', 'old.md'), documentId: 'local-note',
+    });
+    records.notes.set('local-note', {
+      id: 'local-note', repositoryId, title: 'readme', path: 'old.md',
+      content: '# Local', syncState: 'local', createdAt: 1, updatedAt: 1,
+    });
+    records.remotePathOperations.set('tombstone', {
+      id: 'tombstone', repositoryId, sourcePath: fileA.path, currentPath: null,
+      sha: fileA.sha, mode: fileA.mode, size: fileA.size, kind: fileA.kind, updatedAt: 2,
+    });
+
+    await expect(fileSystem.registerDocument(repositoryId, 'local-note', fileA.path))
+      .rejects.toThrow('reserved by a pending remote deletion');
+
+    expect(records.fileNodes.get('local-node')?.path).toBe('old.md');
+    expect(records.notes.get('local-note')?.path).toBe('old.md');
   });
 
   it('rejects moving a local file into a path reserved by a remote tombstone', async () => {
