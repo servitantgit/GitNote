@@ -530,6 +530,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
       const nodes = await database.fileNodes.where('repositoryId').equals(repositoryId).toArray();
       const source = nodes.find(node => node.path === oldPath);
       if (!source) throw new Error(`Path not found: ${oldPath}`);
+      if (normalizedNew === oldPath) return;
       const targetParent = parentWorkspacePath(normalizedNew);
       assertParentFolder(nodes, targetParent);
       const moving = nodes.filter(node => node.path === oldPath || node.path.startsWith(`${oldPath}/`));
