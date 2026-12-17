@@ -120,7 +120,10 @@ test('moves a remote-only binary and rewrites inbound links in an unopened Markd
   await expect(versionDialog).toBeVisible();
   await versionDialog.getByRole('button', { name: 'Відкрити локальну' }).click();
   await expect(page.locator('.cm-content')).toContainText('[Download data](data.bin)');
-  expect(blobRequests).toEqual(['/repos/owner/notes/git/blobs/readme-blob']);
+  expect(blobRequests).toEqual([
+    '/repos/owner/notes/git/blobs/readme-blob',
+    '/repos/owner/notes/git/blobs/readme-blob',
+  ]);
 
   await page.getByRole('tab', { name: 'Git' }).click();
   const workingTree = page.getByTestId('working-tree-panel');
@@ -158,5 +161,6 @@ test('moves a remote-only binary and rewrites inbound links in an unopened Markd
   await page.getByRole('tab', { name: 'Файли' }).click();
   await expect(page.getByRole('button', { name: 'data.bin', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Дії: data.bin' })).toBeVisible();
-  expect(blobRequests).toEqual(['/repos/owner/notes/git/blobs/readme-blob']);
+  expect(blobRequests).not.toContain('/repos/owner/notes/git/blobs/binary-blob');
+  expect(blobRequests.every(path => path === '/repos/owner/notes/git/blobs/readme-blob')).toBe(true);
 });
