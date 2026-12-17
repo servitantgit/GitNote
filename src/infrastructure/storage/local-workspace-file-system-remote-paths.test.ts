@@ -226,6 +226,7 @@ describe('remote-only workspace path operations', () => {
   });
 
   it('rejects registering an existing document at a path reserved by a remote tombstone', async () => {
+    records.fileNodes.set('docs-folder', folder('docs-folder', 'docs'));
     records.fileNodes.set('local-node', {
       ...remoteNode('local-node', 'old.md'), documentId: 'local-note',
     });
