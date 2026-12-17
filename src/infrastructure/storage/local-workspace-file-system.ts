@@ -523,6 +523,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
   private async relocate(repositoryId: string, oldPath: string, newPath: string): Promise<void> {
     const normalizedNew = normalizeWorkspacePath(newPath);
     if (!normalizedNew) throw new Error('A destination path is required.');
+    if (normalizedNew === oldPath) return;
     await database.transaction(
       'rw', database.fileNodes, database.notes, database.binaryDocuments,
       database.remoteManifests, database.remotePathOperations,
