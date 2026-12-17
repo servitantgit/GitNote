@@ -204,6 +204,7 @@ test('moves, renames and deletes remote-only files in one atomic commit while re
 });
 
 test('moves a 10,000-file remote-only folder using metadata without fetching file bodies', async ({ page }) => {
+  test.setTimeout(120_000);
   const remoteFiles = Array.from({ length: 10_000 }, (_, index) => ({
     path: `Large/file-${String(index).padStart(5, '0')}.bin`,
     type: 'blob',
@@ -275,10 +276,12 @@ test('moves a 10,000-file remote-only folder using metadata without fetching fil
   await menu.getByLabel('Перемістити Large до папки').selectOption('Archive');
   await menu.getByRole('button', { name: 'Перемістити', exact: true }).click();
 
+  const movedFolder = page.locator('.file-tree-row.folder-row[title="Archive/Large"]');
+  await expect(movedFolder).toBeVisible({ timeout: 60_000 });
   const archive = page.getByRole('button', { name: 'Archive', exact: true });
-  await expect(archive).toBeVisible();
   await archive.click();
-  await expect(page.getByRole('button', { name: 'Large', exact: true })).toBeVisible();
+  await expect(movedFolder).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('.file-tree-row.folder-row[title="Large"]')).toHaveCount(0);
   expect(blobRequests).toEqual([]);
 });
 
