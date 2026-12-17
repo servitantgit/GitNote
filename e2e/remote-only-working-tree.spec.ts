@@ -278,6 +278,6 @@ test('moves a 10,000-file remote-only folder using metadata without fetching fil
   const archive = page.getByRole('button', { name: 'Archive', exact: true });
   await expect(archive).toBeVisible();
   await archive.click();
-  await expect(page.getByRole('button', { name: 'large', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Large', exact: true })).toBeVisible();
   expect(blobRequests).toEqual([]);
 });
