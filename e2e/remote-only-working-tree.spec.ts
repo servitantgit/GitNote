@@ -287,6 +287,7 @@ test('aborts a remote-only move when the inbound Markdown link scan fails', asyn
   const markdownBytes = Buffer.from(markdown, 'utf8');
   const blobRequests: string[] = [];
   const gitWrites: string[] = [];
+  let releaseReadmeBlob: (() => void) | null = null;
   const remoteFiles = [
     { path: 'README.md', type: 'blob', sha: 'readme-blob', size: markdownBytes.length, mode: '100644' },
     { path: 'assets/data.bin', type: 'blob', sha: 'binary-blob', size: 4, mode: '100644' },
@@ -330,6 +331,7 @@ test('aborts a remote-only move when the inbound Markdown link scan fails', asyn
       await fulfillJson({ tree: remoteFiles });
     } else if (url.pathname === '/repos/owner/notes/git/blobs/readme-blob') {
       blobRequests.push(url.pathname);
+      await new Promise<void>(resolve => { releaseReadmeBlob = resolve; });
       await fulfillJson({ message: 'GitHub blob unavailable' }, 500);
     } else if (url.pathname === '/repos/owner/notes/git/blobs/binary-blob') {
       blobRequests.push(url.pathname);
@@ -360,6 +362,7 @@ test('aborts a remote-only move when the inbound Markdown link scan fails', asyn
   const progress = page.getByRole('dialog', { name: 'Перевірка посилань' });
   await expect(progress).toBeVisible();
   await expect.poll(() => blobRequests).toEqual(['/repos/owner/notes/git/blobs/readme-blob']);
+  releaseReadmeBlob?.();
   await expect(progress).toHaveCount(0);
 
   await expect(page.getByRole('alert')).toBeVisible();
