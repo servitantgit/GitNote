@@ -10,7 +10,7 @@ const repositoryId = 'local-workspace';
 
 async function seedLegacyDatabase(
   page: Page,
-  version: 1 | 2 | 3 | 4 | 6 | 11 | 13,
+  version: 1 | 2 | 3 | 4 | 6 | 11 | 13 | 14,
   data: {
     notes?: Array<Record<string, unknown>>;
     draft?: Record<string, unknown>;
@@ -20,6 +20,7 @@ async function seedLegacyDatabase(
     remoteFiles?: Array<Record<string, unknown>>;
     remoteManifests?: Array<Record<string, unknown>>;
     mutationLocks?: Array<Record<string, unknown>>;
+    searchDocuments?: Array<Record<string, unknown>>;
   } = {},
 ) {
   // IndexedDB is unavailable on about:blank because it has an opaque origin.
@@ -83,6 +84,7 @@ async function seedLegacyDatabase(
         search.createIndex('documentType', 'documentType');
         search.createIndex('sourceUpdatedAt', 'sourceUpdatedAt');
         search.createIndex('grams', 'grams', { multiEntry: true });
+        for (const document of data.searchDocuments ?? []) search.add(document);
       }
       if (version >= 8) db.createObjectStore('settings', { keyPath: 'id' });
       if (version >= 9) {
@@ -104,6 +106,15 @@ async function seedLegacyDatabase(
         const locks = db.createObjectStore('mutationLocks', { keyPath: 'id' });
         locks.createIndex('expiresAt', 'expiresAt');
         for (const record of data.mutationLocks ?? []) locks.add(record);
+      }
+      if (version >= 14) {
+        const operations = db.createObjectStore('remotePathOperations', { keyPath: 'id' });
+        operations.createIndex('repositoryId', 'repositoryId');
+        operations.createIndex('sourcePath', 'sourcePath');
+        operations.createIndex('currentPath', 'currentPath');
+        operations.createIndex('updatedAt', 'updatedAt');
+        operations.createIndex('[repositoryId+sourcePath]', ['repositoryId', 'sourcePath']);
+        operations.createIndex('[repositoryId+currentPath]', ['repositoryId', 'currentPath']);
       }
       if (data.draft) drafts.add(data.draft);
     };
@@ -134,7 +145,7 @@ async function readDatabase(page: Page) {
     binaryDocuments: Array<{ id: string; repositoryId: string; title: string; mediaType: string; contentSize: number }>;
     remoteFiles: Array<Record<string, unknown>>;
     remoteManifests: Array<Record<string, unknown>>;
-    searchIndex?: { count: number; indexes: Array<{ name: string; multiEntry: boolean }> };
+    searchIndex?: { count: number; indexes: Array<{ name: string; multiEntry: boolean }>; rows: Array<Record<string, unknown>> };
     workspace?: Record<string, unknown>;
   }>((resolve, reject) => {
     const request = indexedDB.open(databaseName);
@@ -154,7 +165,7 @@ async function readDatabase(page: Page) {
         binaryDocuments: Array<{ id: string; repositoryId: string; title: string; mediaType: string; contentSize: number }>;
         remoteFiles: Array<Record<string, unknown>>;
         remoteManifests: Array<Record<string, unknown>>;
-        searchIndex?: { count: number; indexes: Array<{ name: string; multiEntry: boolean }> };
+        searchIndex?: { count: number; indexes: Array<{ name: string; multiEntry: boolean }>; rows: Array<Record<string, unknown>> };
         workspace?: Record<string, unknown>;
       } = {
         nativeVersion: db.version,
@@ -203,8 +214,10 @@ async function readDatabase(page: Page) {
         result.searchIndex = {
           count: 0,
           indexes: Array.from(store.indexNames).map(name => ({ name, multiEntry: store.index(name).multiEntry })),
+          rows: [],
         };
         store.count().onsuccess = event => { result.searchIndex!.count = (event.target as IDBRequest<number>).result; };
+        store.getAll().onsuccess = event => { result.searchIndex!.rows = (event.target as IDBRequest).result; };
       }
       transaction.oncomplete = () => {
         db.close();
@@ -502,6 +515,63 @@ test('upgrades schema v13 to v14 by adding remote path operations without changi
   expect(stored.remoteFiles).toContainEqual(baseline);
   expect(stored.remoteManifests).toContainEqual(manifest);
   expect(stored.mutationLocks).toContainEqual(mutationLock);
+});
+
+test('upgrades schema v14 search rows to workspace-scoped index entries without losing documents', async ({ page }) => {
+  const localId = 'legacy-local-search-v14';
+  const remoteId = 'legacy-remote-search-v14';
+  const localRepositoryId = 'local-workspace';
+  const remoteRepositoryId = 'github:owner/notes#main';
+  const sharedGrams = ['sh', 'sha', 'ha', 'har'];
+  await seedLegacyDatabase(page, 14, {
+    notes: [
+      {
+        id: localId, repositoryId: localRepositoryId, title: 'Local search note',
+        content: 'shared phrase in local workspace', path: 'Notes/local-search.md',
+        syncState: 'local', createdAt: 1400, updatedAt: 1400,
+      },
+      {
+        id: remoteId, repositoryId: remoteRepositoryId, title: 'Remote search note',
+        content: 'shared phrase in GitHub workspace', path: 'remote-search.md',
+        syncState: 'clean', baseSha: 'remote-search-sha', createdAt: 1410, updatedAt: 1410,
+      },
+    ],
+    searchDocuments: [
+      { id: localId, documentType: 'note', title: 'Local search note', path: 'Notes/local-search.md', format: 'markdown', text: 'shared phrase in local workspace', grams: sharedGrams, sourceUpdatedAt: 1400 },
+      { id: remoteId, documentType: 'note', title: 'Remote search note', path: 'remote-search.md', format: 'markdown', text: 'shared phrase in GitHub workspace', grams: sharedGrams, sourceUpdatedAt: 1410 },
+      { id: 'legacy-orphan-search-v14', documentType: 'note', title: 'Orphan', text: 'stale text', grams: ['st', 'sta'], sourceUpdatedAt: 1420 },
+    ],
+  });
+
+  await page.goto('/app');
+  await expect(page.getByRole('button', { name: 'Активний репозиторій' })).toBeVisible();
+  const stored = await readDatabase(page);
+  expect(stored.nativeVersion).toBe(150);
+  expect(stored.notes).toContainEqual(expect.objectContaining({
+    id: localId, content: 'shared phrase in local workspace', repositoryId: localRepositoryId,
+  }));
+  expect(stored.notes).toContainEqual(expect.objectContaining({
+    id: remoteId, content: 'shared phrase in GitHub workspace', repositoryId: remoteRepositoryId,
+    baseSha: 'remote-search-sha',
+  }));
+  expect(stored.searchIndex).toEqual(expect.objectContaining({
+    count: 2,
+    indexes: expect.arrayContaining([
+      expect.objectContaining({ name: 'repositoryId', multiEntry: false }),
+      expect.objectContaining({ name: 'workspaceGrams', multiEntry: true }),
+    ]),
+  }));
+  expect(stored.searchIndex?.rows).toContainEqual(expect.objectContaining({
+    id: localId,
+    repositoryId: localRepositoryId,
+    workspaceGrams: sharedGrams.map(gram => JSON.stringify([localRepositoryId, gram])),
+  }));
+  expect(stored.searchIndex?.rows).toContainEqual(expect.objectContaining({
+    id: remoteId,
+    repositoryId: remoteRepositoryId,
+    workspaceGrams: sharedGrams.map(gram => JSON.stringify([remoteRepositoryId, gram])),
+  }));
+  expect(stored.searchIndex?.rows.some(row => row.id === 'legacy-orphan-search-v14')).toBe(false);
 });
 
 test('adds remote manifest and mutation lock stores to schema version 11 without changing existing repository data', async ({ page }) => {
