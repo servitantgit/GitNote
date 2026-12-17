@@ -157,6 +157,31 @@ describe('createRemoteDocumentRefreshController', () => {
     expect(harness.dependencies.refreshFileNodes).toHaveBeenCalledWith(repository.id);
   });
 
+  it('still asks about a draft that existed before open when the remote baseline is unchanged', async () => {
+    const localDraft = { ...note, syncState: 'local' as const };
+    const snapshot = {
+      headSha: 'head-new',
+      files: [{ path: 'note.md', sha: 'sha-old', size: 5, mode: '100644' as const }],
+    };
+    const client = { getRepositorySnapshot: vi.fn().mockResolvedValue(snapshot) } as unknown as GitHubClient;
+    const harness = createHarness({
+      createClient: vi.fn(() => client),
+      getNotes: () => [localDraft],
+      readNote: vi.fn().mockResolvedValue(localDraft),
+    });
+    const refresh = createRemoteDocumentRefreshController(harness.dependencies);
+
+    await refresh(note.id, 'note', repository.id, 'main', 7);
+
+    expect(harness.dependencies.requestVersionChoice).toHaveBeenCalledOnce();
+    expect(harness.resolveConflict).toHaveBeenCalledWith(
+      repository.id,
+      expect.objectContaining({ kind: 'modified', path: 'note.md', baseSha: 'sha-old', remoteSha: 'sha-old' }),
+      expect.objectContaining({ path: 'note.md' }),
+      'take-remote',
+    );
+  });
+
   it('reports an ambiguous remote move instead of choosing an arbitrary same-name file', async () => {
     const harness = createHarness({
       getBaseline: vi.fn().mockResolvedValue({ ...baseline, path: 'old/note.md' }),
