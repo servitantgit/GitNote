@@ -16,3 +16,10 @@ This is the repository-level instruction file. The detailed mandatory rules are 
 - GitNotes source repository: `servitantgit/GitNote`.
 - Production site: https://gitnotes.pages.dev/.
 - MD-Editor is a separate reference implementation. Never modify its repository or deployment as part of GitNotes work.
+
+
+## Local repository preflight
+
+Run pwsh -File scripts/repo-preflight.ps1 from the repository root before local edits or commits. It verifies the exact GitHub origin (servitantgit/GitNote), branch main, clean worktree and equality between local HEAD and freshly fetched origin/main.
+
+For GitHub connector/API writes, the local script is not a substitute: independently fetch the live servitantgit/GitNote main head, verify the target file/blob SHA, and advance the branch only with compare-and-swap against that exact expected head. Abort and inspect if it changed. Never use MD-Editor as the write target.

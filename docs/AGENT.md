@@ -230,3 +230,23 @@ Use this sequence to shorten investigation time without skipping root-cause anal
 5. Keep an evidence note containing the regression window, causal code path, observed symptom and proof that the fix restores the intended contract. Do not repeat already completed investigation unless new evidence contradicts it.
 
 **Diagnostics are part of the behavior contract.** When extracting or reusing a workflow, preserve its structured progress stages, contextual details and failure information unless a deliberate replacement is specified. Treat diagnostic output as user-visible functionality when tests or support workflows depend on it. Add tests for both successful stage progression and failure rendering; do not replace detailed diagnostics with a generic error string.
+
+
+## 9. Mandatory external-write identity guard
+
+Before every GitHub connector/API write:
+
+1. Verify the exact repository name servitantgit/GitNote, branch main, and live full HEAD SHA from GitHub in the current operation. Do not trust a remembered SHA or a prior conversation summary.
+2. Re-read the target file and its current blob SHA when updating an existing file.
+3. Create the change against the observed parent and advance main with compare-and-swap using that exact expected SHA. Never force-push. If the lease fails, re-fetch and review the new commit before deciding whether to rebuild the change.
+4. Keep MD-Editor untouched. A local preflight script cannot guard connector/API writes; this explicit remote check remains mandatory.
+
+For local work, run pwsh -File scripts/repo-preflight.ps1 from the repository root before editing/committing. It checks origin, branch, worktree cleanliness and local-vs-remote HEAD.
+
+## 10. Compact task handoff
+
+Keep docs/CURRENT-TASK.md current. It must state the exact repo/branch, last observed HEAD and timestamp, one active task (or explicitly no approved implementation task), completed work, exact CI run/SHA, remaining verification and the next concrete action. Do not invent a next product stage when the active plan is complete. Refresh the live SHA before any write; this note is a handoff, not authority to write to a stale head.
+
+## 11. Root-cause gate
+
+For regressions, apply the full protocol in section 8.7 before editing. The minimum evidence record is: known-good SHA, first-bad SHA, first failing test/log, causal code path, confirmed mechanism (or explicitly unresolved hypothesis), minimal fix, regression coverage, exact final CI SHA/run, and browser/device verification. Never turn a failing test green by weakening it, and do not reopen closed audit findings without new evidence.
