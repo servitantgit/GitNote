@@ -4,9 +4,10 @@ These instructions are mandatory for every task in this repository.
 
 ## 1. Start with repository context
 
-1. Read this file (docs/AGENT.md) completely.
-2. Read docs/PROJECT_DOCS.md completely.
-3. For any GitHub synchronization, Save/Commit, conflict, concurrency, caching or request-count task, read `docs/GITHUB-SYNC-RESEARCH.md` completely and update its findings, step status and working log as work proceeds.
+1. Read `docs/PROJECT-MEMORY.md`, `docs/DECISIONS.md`, and the relevant entries in `docs/KNOWN-ISSUES.md` first.
+2. Read this file (`docs/AGENT.md`) for the mandatory working rules; search and read only relevant sections of `docs/PROJECT_DOCS.md` rather than loading its entire historical reference for unrelated tasks.
+3. For GitHub synchronization, Save/Commit, conflict, concurrency, caching or request-count work, search/read the relevant sections of `docs/GITHUB-SYNC-RESEARCH.md`; update its findings, step status and working log as work proceeds.
+4. Verify `servitantgit/GitNote`, branch `main`, and the current head SHA before any write.
 4. Read relevant source files and tests before proposing or changing implementation.
 5. Treat the current repository state on the target branch as authoritative. Do not rely on old chat summaries or assumptions when they contradict the code.
 6. Check the current branch head before writing. Use compare-and-swap when advancing a branch; never force-push.
