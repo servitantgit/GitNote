@@ -16,6 +16,7 @@ import {
   findIndexedWorkspaceMarkdownDependents,
   getWorkspaceMarkdownIndexVersion,
   rebuildWorkspaceMarkdownIndex,
+  replaceWorkspaceMarkdownIndexEntry,
 } from '../infrastructure/storage/workspace-link-index-store';
 import { DEFAULT_PREFERENCES, type AppPreferences } from '../modules/settings/preferences';
 import type { WorkspaceActionDialogRequest, WorkspaceActionDialogResult, WorkspaceActionDialogProgressRequest } from '../modules/workspace/WorkspaceActionDialog';
@@ -822,6 +823,9 @@ export function App() {
           ));
           return scanRemoteMarkdownLinkRewrites(
             manifest.files, materializedPaths, combinedPathChanges, { readTextBlob }, onProgress, candidateSourcePaths,
+            document => replaceWorkspaceMarkdownIndexEntry(repositoryId, branch, {
+              path: document.currentPath, content: document.content, sourceVersion: document.sha,
+            }),
           );
         },
         apply: (rewrites: RemoteMarkdownLinkRewrite[]) =>
