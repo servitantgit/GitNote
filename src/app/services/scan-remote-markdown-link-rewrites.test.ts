@@ -76,6 +76,28 @@ describe('scanRemoteMarkdownLinkRewrites', () => {
     )).rejects.toThrow('blob unavailable');
   });
 
+  it('reindexes a moved remote Markdown document even when its content does not change', async () => {
+    const readTextBlob = vi.fn(async () => '# No links');
+    const onIndexedDocument = vi.fn();
+    const rewrites = await scanRemoteMarkdownLinkRewrites(
+      files,
+      new Set(),
+      new Map([['Notes/guide.md', 'Archive/guide.md']]),
+      { readTextBlob },
+      undefined,
+      new Set(['Notes/guide.md']),
+      onIndexedDocument,
+    );
+
+    expect(rewrites).toEqual([]);
+    expect(onIndexedDocument).toHaveBeenCalledWith({
+      sourcePath: 'Notes/guide.md',
+      currentPath: 'Archive/guide.md',
+      sha: 'guide-sha',
+      content: '# No links',
+    });
+  });
+
   it('does not fetch anything when no path changes exist', async () => {
     const readTextBlob = vi.fn(async () => '');
     await expect(scanRemoteMarkdownLinkRewrites(files, new Set(), new Map(), { readTextBlob })).resolves.toEqual([]);
