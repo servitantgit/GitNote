@@ -111,6 +111,23 @@ describe('initializeApplicationWorkspace', () => {
     })]);
   });
 
+  it('keeps an intentionally empty saved tab strip empty', async () => {
+    const commands = createCommands({
+      repositories: [localRepository],
+      tabs: [],
+      activeRepositoryId: 'local-workspace',
+      activeTabId: null,
+    });
+    const dependencies = createDependencies({
+      loadWorkspace: vi.fn().mockResolvedValue(commands.getSnapshot()),
+    });
+
+    await initializeApplicationWorkspace(commands, dependencies);
+
+    expect(commands.getSnapshot().tabs).toEqual([]);
+    expect(commands.getSnapshot().activeTabId).toBeNull();
+  });
+
   it('removes restored local tabs whose documents no longer exist', async () => {
     const validTab: WorkspaceTab = {
       id: 'note:note-1',
