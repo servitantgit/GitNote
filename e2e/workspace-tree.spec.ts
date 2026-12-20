@@ -55,6 +55,46 @@ test('hides .gitkeep files from the workspace tree without deleting them', async
 
 import { expect, test } from '@playwright/test';
 
+test('shows the destination and creates folders and notes with the requested names', async ({ page }) => {
+  await page.goto('/app');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+
+  await page.getByLabel('Створити папку').click();
+  const rootDialog = page.getByRole('dialog', { name: 'Створити папку' });
+  await expect(rootDialog.getByText('Розташування: Корінь робочого простору')).toBeVisible();
+  await rootDialog.getByLabel('Назва папки').fill('Projects');
+  await rootDialog.getByRole('button', { name: 'Створити' }).click();
+
+  const projects = page.getByRole('button', { name: 'Projects', exact: true });
+  await expect(projects).toBeVisible();
+  await projects.click();
+
+  await page.getByLabel('Створити папку').click();
+  const childDialog = page.getByRole('dialog', { name: 'Створити папку' });
+  await expect(childDialog.getByText('Розташування: Projects')).toBeVisible();
+  await childDialog.getByLabel('Назва папки').fill('Specs');
+  await childDialog.getByRole('button', { name: 'Створити' }).click();
+  const specs = page.getByRole('button', { name: 'Specs', exact: true });
+  await expect(specs).toBeVisible();
+  await specs.click();
+
+  const trigger = page.locator('.create-menu > button[aria-label="Створити"]');
+  await trigger.click();
+  await page.getByRole('menuitem', { name: 'Створити нотатку' }).click();
+  const noteDialog = page.getByRole('dialog', { name: 'Створити нотатку' });
+  await expect(noteDialog.getByText('Розташування: Projects/Specs')).toBeVisible();
+  await noteDialog.getByLabel('Назва файлу').fill('Architecture notes');
+  await noteDialog.getByRole('button', { name: 'Створити' }).click();
+
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Architecture notes');
+  await expect(page.getByRole('button', { name: 'Architecture notes.md', exact: true })).toBeVisible();
+  const storedPath = await page.evaluate(async () => {
+    const { database } = await import('/src/infrastructure/storage/database.ts');
+    return (await database.notes.toArray()).find(note => note.title === 'Architecture notes')?.path ?? null;
+  });
+  expect(storedPath).toBe('Projects/Specs/Architecture notes.md');
+});
+
 test('renames, moves by drag and drop, and recursively deletes workspace tree entries', async ({ page }) => {
   await page.goto('/app');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
