@@ -6,7 +6,6 @@ import {
   workspaceTabDocumentType,
   type WorkspaceRepository,
   type WorkspaceSnapshot,
-  type WorkspaceTab,
 } from '../../core/domain/workspace';
 
 export interface ApplicationWorkspaceCommands {
