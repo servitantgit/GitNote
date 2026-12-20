@@ -81,8 +81,6 @@ describe('scanRemoteMarkdownLinkRewrites', () => {
     await expect(scanRemoteMarkdownLinkRewrites(files, new Set(), new Map(), { readTextBlob })).resolves.toEqual([]);
     expect(readTextBlob).not.toHaveBeenCalled();
   });
-});
-
 
   it('reads only the indexed remote dependents, not unrelated Markdown documents', async () => {
     const readTextBlob = vi.fn(async (sha: string) => ({
