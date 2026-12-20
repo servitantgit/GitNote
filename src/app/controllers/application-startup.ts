@@ -63,6 +63,7 @@ export async function initializeApplicationWorkspace(
   if (isCancelled()) return null;
 
   let notes = documentMetas;
+  let migratedWelcomeNoteId: string | undefined;
   const legacyWelcomeNote = notes.find(note => isPristineWelcomeNote(note, 'local-workspace'));
   if (legacyWelcomeNote) {
     const updatedWelcomeNote = await dependencies.updateWelcomeNote(
@@ -71,6 +72,7 @@ export async function initializeApplicationWorkspace(
       DEMONSTRATION_NOTE_CONTENT,
     );
     notes = notes.map(note => note.id === updatedWelcomeNote.id ? updatedWelcomeNote : note);
+    migratedWelcomeNoteId = updatedWelcomeNote.id;
   }
   if (notes.length === 0) {
     const welcomeNote = dependencies.createWelcomeNote();
@@ -81,7 +83,16 @@ export async function initializeApplicationWorkspace(
   const workspaceToRestore = preferences.restoreTabs
     ? savedWorkspace
     : savedWorkspace ? { ...savedWorkspace, tabs: [], activeTabId: null } : undefined;
-  commands.replaceWorkspace(workspaceToRestore ?? {
+  const workspaceWithUpdatedWelcomeTitle = workspaceToRestore && migratedWelcomeNoteId
+    ? {
+      ...workspaceToRestore,
+      tabs: workspaceToRestore.tabs.map(tab => workspaceTabDocumentType(tab) === 'note'
+        && workspaceTabDocumentId(tab) === migratedWelcomeNoteId
+        ? { ...tab, title: DEMONSTRATION_NOTE_TITLE }
+        : tab),
+    }
+    : workspaceToRestore;
+  commands.replaceWorkspace(workspaceWithUpdatedWelcomeTitle ?? {
     repositories: [], tabs: [], activeRepositoryId: null, activeTabId: null,
   });
   if (!commands.getSnapshot().repositories.some(repository => repository.id === 'local-workspace')) {
