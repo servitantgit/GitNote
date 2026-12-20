@@ -116,7 +116,7 @@ test('logout warns about local-only data, clears account data and preserves devi
   await expect(page.getByRole('menuitem', { name: 'Налаштування' })).toBeVisible();
   await expect(logoutButton).toBeVisible();
   await expect(page.getByTestId('active-repository-label')).not.toContainText('servitantgit');
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
 
   const storeNames = await seedGitNotesStorage(page);
   await logoutButton.click();
