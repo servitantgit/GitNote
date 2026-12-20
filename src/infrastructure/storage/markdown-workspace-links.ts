@@ -39,12 +39,12 @@ function resolveLinkTarget(documentPath: string, target: string): { path: string
 
 /**
  * Extracts resolved workspace paths from actual Markdown link and image nodes.
- * Code blocks, external URLs, fragments and unresolved targets are excluded.
+ * Code blocks, external URLs and fragment-only targets are excluded; dangling internal paths are retained.
  */
 export function extractWorkspaceMarkdownLinkTargets(
   content: string,
   documentPath: string,
-  ): string[] {
+): string[] {
   const tree = markdownLanguage.parser.parse(content);
   const targets = new Set<string>();
   tree.iterate({
