@@ -14,7 +14,6 @@ export interface ApplicationWorkspaceCommands {
   getSnapshot(): WorkspaceSnapshot;
   registerRepository(repository: WorkspaceRepository): void;
   closeTab(tabId: string): void;
-  openTab(tab: WorkspaceTab): void;
 }
 
 export interface ApplicationStartupDependencies {
@@ -92,21 +91,6 @@ export async function initializeApplicationWorkspace(
       ? validNoteIds.has(documentId)
       : validBinaryIds.has(documentId);
     if (!valid) commands.closeTab(tab.id);
-  }
-
-  const restoredSnapshot = commands.getSnapshot();
-  const activeExists = restoredSnapshot.tabs.some(tab => tab.id === restoredSnapshot.activeTabId);
-  if (!activeExists && !savedWorkspace && notes[0]) {
-    commands.openTab({
-      id: `note:${notes[0].id}`,
-      repositoryId: notes[0].repositoryId,
-      branch: 'main',
-      documentType: 'note',
-      documentId: notes[0].id,
-      noteId: notes[0].id,
-      title: notes[0].title || 'Без назви',
-      openedAt: Date.now(),
-    });
   }
 
   const current = commands.getSnapshot();
