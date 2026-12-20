@@ -71,7 +71,7 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
   });
 
   await page.goto('/app');
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
   await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Доступні репозиторії' })).toContainText('notes');
   await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
@@ -217,7 +217,7 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
     expect.objectContaining({ repositoryId: 'github:owner/notes#main', path: 'AI corrected/SWAM/SKID Weryfikacja temperatur.md', sha: 'linked-note-blob', mode: '100644', kind: 'note' }),
     expect.objectContaining({ repositoryId: 'github:owner/notes#main', path: 'assets/data.bin', sha: 'binary-blob', mode: '100644', kind: 'binary' }),
   ]));
-  const localNote = stored.notes.find(note => note.repositoryId === 'local-workspace' && note.title === 'Моя перша нотатка');
+  const localNote = stored.notes.find(note => note.repositoryId === 'local-workspace' && note.title === 'Демонстраційна вкладка');
   expect(localNote).toBeDefined();
   await page.locator('.cm-content').fill('# Local edit retained');
   await expect.poll(async () => page.evaluate(async () => {
