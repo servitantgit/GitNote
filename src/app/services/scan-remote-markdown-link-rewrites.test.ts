@@ -82,3 +82,21 @@ describe('scanRemoteMarkdownLinkRewrites', () => {
     expect(readTextBlob).not.toHaveBeenCalled();
   });
 });
+
+
+  it('reads only the indexed remote dependents, not unrelated Markdown documents', async () => {
+    const readTextBlob = vi.fn(async (sha: string) => ({
+      'guide-sha': '[Photo](../Images/photo.png)',
+    })[sha] ?? '');
+    await scanRemoteMarkdownLinkRewrites(
+      files,
+      new Set(),
+      new Map([['Images/photo.png', 'Media/photo.png']]),
+      { readTextBlob },
+      undefined,
+      new Set(['Notes/guide.md']),
+    );
+    expect(readTextBlob).toHaveBeenCalledTimes(1);
+    expect(readTextBlob).toHaveBeenCalledWith('guide-sha');
+  });
+});
