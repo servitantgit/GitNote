@@ -1,4 +1,5 @@
 import type { AppPreferences } from '../../modules/settings/preferences';
+import { DEMONSTRATION_NOTE_CONTENT, DEMONSTRATION_NOTE_TITLE, isPristineWelcomeNote } from '../welcome-note';
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import type { WorkspaceFileNode } from '../../core/domain/workspace-file-system';
 import {
@@ -24,6 +25,7 @@ export interface ApplicationStartupDependencies {
   loadBinaryMetadata(): Promise<Array<Pick<BinaryDocumentRecord, 'id'>>>;
   loadPreferences(): Promise<AppPreferences>;
   createWelcomeNote(): DocumentRecord;
+  updateWelcomeNote(note: DocumentRecord, title: string, content: string): Promise<DocumentRecord>;
   createDocument(note: DocumentRecord): Promise<void>;
   listWorkspaceTree(repositoryId: string): Promise<WorkspaceFileNode[]>;
   readBinaryDocument(documentId: string): Promise<BinaryDocumentRecord>;
@@ -61,6 +63,15 @@ export async function initializeApplicationWorkspace(
   if (isCancelled()) return null;
 
   let notes = documentMetas;
+  const legacyWelcomeNote = notes.find(note => isPristineWelcomeNote(note, 'local-workspace'));
+  if (legacyWelcomeNote) {
+    const updatedWelcomeNote = await dependencies.updateWelcomeNote(
+      legacyWelcomeNote,
+      DEMONSTRATION_NOTE_TITLE,
+      DEMONSTRATION_NOTE_CONTENT,
+    );
+    notes = notes.map(note => note.id === updatedWelcomeNote.id ? updatedWelcomeNote : note);
+  }
   if (notes.length === 0) {
     const welcomeNote = dependencies.createWelcomeNote();
     await dependencies.createDocument(welcomeNote);
