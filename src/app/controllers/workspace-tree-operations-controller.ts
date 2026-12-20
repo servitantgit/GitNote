@@ -39,6 +39,7 @@ export interface WorkspaceTreeCommands {
 
 export interface PreparedRemoteMarkdownLinkRewrite {
   candidateCount: number;
+  indexBuildRequired?: boolean;
   scan(pathChanges: ReadonlyMap<string, string>, onProgress: (progress: RemoteMarkdownLinkRewriteProgress) => void): Promise<RemoteMarkdownLinkRewrite[]>;
   apply(rewrites: RemoteMarkdownLinkRewrite[]): Promise<void>;
 }
@@ -124,7 +125,9 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
     const confirmed = await dependencies.requestConfirmation({
       title: 'Оновити посилання в Markdown-файлах?',
       message: 'GitNote перевірить лише Markdown-файли, які можуть посилатися на переміщені шляхи.',
-      details: `За індексом залежностей знайдено ${plan.candidateCount} ще не відкритих Markdown-файлів-кандидатів. GitHub завантажить лише їхній текст; локально збережуться тільки файли зі зміненими посиланнями.`,
+      details: plan.indexBuildRequired
+        ? `Індекс цієї гілки ще не побудовано. Перший раз GitNote прочитає до ${plan.candidateCount} віддалених Markdown-файлів, побудує індекс і збереже лише документи зі зміненими посиланнями. Надалі читатимуться тільки залежні файли.`
+        : `За індексом залежностей знайдено ${plan.candidateCount} ще не відкритих Markdown-файлів-кандидатів. GitHub завантажить лише їхній текст; локально збережуться тільки файли зі зміненими посиланнями.`,
       confirmLabel: 'Перемістити й оновити посилання',
       danger: false,
     });
