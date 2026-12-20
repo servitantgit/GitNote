@@ -126,7 +126,7 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       title: 'Оновити посилання в Markdown-файлах?',
       message: 'GitNote перевірить лише Markdown-файли, які можуть посилатися на переміщені шляхи.',
       details: plan.indexBuildRequired
-        ? `Індекс цієї гілки ще не побудовано. Перший раз GitNote прочитає до ${plan.candidateCount} віддалених Markdown-файлів, побудує індекс і збереже лише документи зі зміненими посиланнями. Надалі читатимуться тільки залежні файли.`
+        ? `Індекс цієї гілки ще не побудовано. Перший раз GitNote прочитає до ${plan.candidateCount} ще не відкритих Markdown-файлів для індексу; надалі завантажуватимуться лише залежні документи.`
         : `За індексом залежностей знайдено ${plan.candidateCount} ще не відкритих Markdown-файлів-кандидатів. GitHub завантажить лише їхній текст; локально збережуться тільки файли зі зміненими посиланнями.`,
       confirmLabel: 'Перемістити й оновити посилання',
       danger: false,
