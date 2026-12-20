@@ -42,7 +42,7 @@ test('search results are isolated to the active local or GitHub workspace', asyn
   });
 
   await page.goto('/app');
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
   await page.locator('.cm-content').fill('# shared needle from local workspace');
   await expect.poll(async () => page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -64,7 +64,7 @@ test('search results are isolated to the active local or GitHub workspace', asyn
   const searchDialog = page.getByRole('dialog', { name: 'Пошук у робочому просторі' });
   await searchDialog.getByLabel('Пошуковий запит').fill('shared needle');
   await searchDialog.getByRole('button', { name: 'Знайти' }).click();
-  await expect(searchDialog.getByText('Моя перша нотатка')).toBeVisible();
+  await expect(searchDialog.getByText('Демонстраційна вкладка')).toBeVisible();
   await expect(searchDialog.getByText('remote.md')).toHaveCount(0);
   await searchDialog.getByRole('button', { name: 'Закрити пошук' }).click();
 
@@ -78,6 +78,6 @@ test('search results are isolated to the active local or GitHub workspace', asyn
   await remoteSearch.getByLabel('Пошуковий запит').fill('shared needle');
   await remoteSearch.getByRole('button', { name: 'Знайти' }).click();
   await expect(remoteSearch.getByText('remote.md')).toBeVisible();
-  await expect(remoteSearch.getByText('Моя перша нотатка')).toHaveCount(0);
+  await expect(remoteSearch.getByText('Демонстраційна вкладка')).toHaveCount(0);
   await expect(remoteSearch.getByText('Пошук охоплює документи лише поточного робочого простору.')).toBeVisible();
 });
