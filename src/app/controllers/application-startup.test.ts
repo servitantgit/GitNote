@@ -111,8 +111,7 @@ describe('initializeApplicationWorkspace', () => {
     await initializeApplicationWorkspace(commands, dependencies);
 
     expect(commands.getSnapshot().tabs.map(tab => tab.id)).toEqual(['note:note-1']);
-    expect(commands.getSnapshot().tabs).toEqual([]);
-    expect(commands.getSnapshot().activeTabId).toBeNull();
+    expect(commands.getSnapshot().activeTabId).toBe('note:note-1');
   });
 
   it('does not publish workspace state when startup is cancelled during loading', async () => {
@@ -147,7 +146,8 @@ describe('initializeApplicationWorkspace', () => {
     expect(dependencies.createWelcomeNote).toHaveBeenCalledOnce();
     expect(dependencies.createDocument).toHaveBeenCalledWith(note);
     expect(result?.notes).toEqual([note]);
-    expect(commands.getSnapshot().activeTabId).toBe('note:note-1');
+    expect(commands.getSnapshot().tabs).toEqual([]);
+    expect(commands.getSnapshot().activeTabId).toBeNull();
   });
   it('publishes loaded workspace data before reporting a persistence failure', async () => {
     const commands = createCommands({
