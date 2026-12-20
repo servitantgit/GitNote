@@ -61,14 +61,14 @@ export async function initializeApplicationWorkspace(
   if (isCancelled()) return null;
 
   let notes = documentMetas;
-  let demoNote = notes.find(note =>
+  let demoNote = !savedWorkspace ? notes.find(note =>
     note.repositoryId === 'local-workspace'
     && note.title === 'Демонстраційна вкладка'
     && note.path === `${note.id}.md`
     && note.syncState === 'local'
     && note.baseSha === undefined,
-  );
-  if (!demoNote) {
+  ) : undefined;
+  if (!savedWorkspace && !demoNote) {
     demoNote = dependencies.createWelcomeNote();
     await dependencies.createDocument(demoNote);
     notes = [...notes, demoNote];
