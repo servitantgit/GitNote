@@ -160,7 +160,7 @@ function makePptxFixture(): Buffer {
   });
 }
 
-async function createNoteFromMenu(page: import('@playwright/test').Page) {
+async function createNoteFromMenu(page: import('@playwright/test').Page, name = 'Без назви') {
   const tabs = page.getByRole('tab');
   const previousTabCount = await tabs.count();
   const trigger = page.locator('.create-menu > button[aria-label="Створити"]');
@@ -168,7 +168,7 @@ async function createNoteFromMenu(page: import('@playwright/test').Page) {
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
   await page.getByRole('menuitem', { name: 'Створити нотатку' }).click();
   const createDialog = page.getByRole('dialog', { name: 'Створити нотатку' });
-  await createDialog.getByLabel('Назва файлу').fill('Без назви');
+  await createDialog.getByLabel('Назва файлу').fill(name);
   await createDialog.getByRole('button', { name: 'Створити' }).click();
   await expect(tabs).toHaveCount(previousTabCount + 1);
 }
@@ -721,8 +721,8 @@ test('restores each note editor state and undo history after switching tabs', as
   await editor.press('Home');
   await editor.press('ArrowRight');
 
-  await createNoteFromMenu(page);
-  await expect(page.getByRole('tab', { name: 'Без назви', exact: true })).toHaveCount(2);
+  await createNoteFromMenu(page, 'Без назви B');
+  await expect(page.getByRole('tab', { name: 'Без назви B', exact: true })).toHaveCount(1);
   await editor.fill('Note B');
 
   await page.getByRole('tab', { name: 'Без назви', exact: true }).first().click();
@@ -832,8 +832,8 @@ test('restores one logical scroll position per note across Source and Preview wh
       && matchesPosition(next.source, liveLogicalPosition));
   }).toBe(true);
 
-  await createNoteFromMenu(page);
-  await expect(page.getByRole('tab', { name: 'Без назви', exact: true })).toHaveCount(2);
+  await createNoteFromMenu(page, 'Без назви B');
+  await expect(page.getByRole('tab', { name: 'Без назви B', exact: true })).toHaveCount(1);
   await page.getByRole('tab', { name: 'Без назви', exact: true }).first().click();
   await expect.poll(() => source.evaluate(element => element.scrollTop))
     .toBeGreaterThan(initialSourceTop * 0.8);
@@ -1507,8 +1507,7 @@ test('shows local note backlinks and opens the referencing note', async ({ page 
   expect(targetPath).toBeTruthy();
   const targetName = targetPath!.split('/').pop()!;
 
-  await createNoteFromMenu(page);
-  await page.getByLabel('Назва нотатки').fill('Backlink source');
+  await createNoteFromMenu(page, 'Backlink source');
   await page.locator('.cm-content').fill([
     '[Target](./' + encodeURIComponent(targetName) + '#section)',
     '[External](https://example.com)',
@@ -1539,8 +1538,7 @@ test('suggests workspace files after [[ and inserts a title-based Markdown link'
   });
   expect(target?.path).toBeTruthy();
 
-  await createNoteFromMenu(page);
-  await page.getByLabel('Назва нотатки').fill('Wiki source');
+  await createNoteFromMenu(page, 'Wiki source');
   const editor = page.locator('.cm-content');
   await editor.click();
   await editor.pressSequentially('Reference: [[Wiki tar');
