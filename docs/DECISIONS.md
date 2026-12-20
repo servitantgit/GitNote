@@ -28,3 +28,9 @@
 - Preserve IndexedDB database name `gitnote-local`.
 - Maintain one-way MD-Editor interoperability through a separate legacy read/compatibility adapter; do not constrain native GitNotes writes to legacy conventions.
 - Local workspace persistence, UI and workflows must not be removed as an architectural cleanup shortcut.
+
+
+## Working Tree commit messages
+
+- The default commit message must describe the actual staged file operations rather than report only a file count. Group additions, modifications and deletions by folder; identify moves by source and destination path.
+- The generated message is an editable suggestion. The user remains in control of the final commit message and explicit commit action.

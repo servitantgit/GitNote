@@ -1,6 +1,6 @@
 # GitNotes — project memory
 
-**Last checked:** 2026-12-18  
+**Last checked:** 2026-12-20  
 **Repository:** `servitantgit/GitNote` (exact spelling: singular `GitNote`)  
 **Primary branch:** `main`  
 **Production site:** https://gitnotes.pages.dev/  
@@ -49,4 +49,4 @@
 - Main SHA `f53fbbd0e3ce72d9cbe5d9e6ff0a3cc89dcc5949` has successful CI run `50157416669` and successful Cloudflare Pages check.
 - Stage 4 remote-only Working Tree and Stage 5 local/GitHub workspace parity are documented complete. Stage 5 PR #25 merged at `e42abaa3a2d49fbe5cc796a14c83a0b96482fc51`; the later documentation-only main commit is `f53fbbd`.
 - The last independent audit contains older status text. Prefer newer completion evidence in the active plan and addenda; do not repeat already closed investigations.
-- No current code change is implied by this memory file. Re-check main and CI before the next task.
+- Working Tree commit dialog now generates an editable Ukrainian message from staged operations (grouped by folder; moves show source and destination). Verify the exact implementation SHA and CI before treating it as complete.

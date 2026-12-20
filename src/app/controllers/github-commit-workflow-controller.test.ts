@@ -120,7 +120,7 @@ describe('GitHub commit workflow controller', () => {
     await harness.controller.createWorkingTreeCommit();
 
     expect(harness.dependencies.refreshWorkingTree).toHaveBeenCalledOnce();
-    expect(harness.dependencies.requestCommitMessage).toHaveBeenCalledWith(expect.objectContaining({ initialValue: 'Update 1 files' }));
+    expect(harness.dependencies.requestCommitMessage).toHaveBeenCalledWith(expect.objectContaining({ initialValue: 'Оновлено файл «Notes/note.md»' }));
     expect(harness.dependencies.executeTreeCommit).toHaveBeenCalledWith(repository, 'head-1', 'Update notes', {
       flushPendingNoteSaves: harness.dependencies.flushPendingNoteSaves,
     });

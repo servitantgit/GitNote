@@ -1,21 +1,22 @@
 # Current task — GitNotes
 
-Last checked: 2026-12-18 17:04 CET
+Last checked: 2026-12-20 CET
 Repository: servitantgit/GitNote
 Branch: main
-Pre-change HEAD: 770c8ea0ee627d3db9327a2dd22c28248344bae2
-Pre-change CI: run #1099, ID 50330392650, conclusion success for that exact SHA.
+Pre-change HEAD: 6c04b850e5b008fbc729f5d9d1bef95f01cdb1d9
 
 ## Active implementation task
 
-No new product/code implementation task is approved. Stages 3–5 in docs/ACTIVE-IMPLEMENTATION-PLAN-2026-12-16.md remain complete. Do not invent a Stage 6 or reopen closed audit items without new evidence.
+Improve the default Working Tree commit message. Replace the generic `Update N files` placeholder with an editable Ukrainian summary derived from actual added, modified, deleted and moved paths. Group file operations by folder and preserve explicit user confirmation before commit.
 
-## Current maintenance work
+## Scope
 
-- Keep exact repository/branch/HEAD preflight and root-cause investigation rules mandatory.
-- Use pwsh -File scripts/repo-preflight.ps1 before local work. For connector/API writes, independently fetch live HEAD and use compare-and-swap; the script cannot protect remote connector operations.
-- Latest observed CI is green for pre-change SHA 770c8ea; verify the new documentation commit's CI separately.
+- Add a pure domain message generator and focused unit tests.
+- Use its output as the Working Tree commit dialog's initial value.
+- Preserve per-document Save messages and the existing explicit commit workflow.
+- Document the behavior in PROJECT_DOCS.md and DECISIONS.md.
 
-## Next action
+## Verification
 
-Wait for a concrete user-approved GitNotes task. Before starting it, refresh the live main SHA, read the active plan and relevant source/tests, then define the task's acceptance tests. MD-Editor remains read-only reference material.
+- Focused domain and controller tests, full unit tests, Chromium E2E, Firefox/WebKit smoke and production build must pass on the exact final SHA.
+- Do not claim completion until all required CI jobs succeed.

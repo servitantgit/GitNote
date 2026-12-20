@@ -503,3 +503,8 @@ The in-app GitHub repository picker uses one dialog for repository and branch se
 - PR #21 merged as `1a1af7a4fb1d3d4ff3a0ca21f462a894130f9d66`; PR CI #1081 (`50104685222`) and main CI #1082 (`50110106004`) passed all five required jobs.
 - PR #22 merged as `c9ffc7093f568541e9b5e4e3e8553e11dbfd84b4`; PR CI #1083 (`50110386341`) and main CI #1084 (`50112164610`) passed all five required jobs.
 - Final verified main SHA: `c9ffc7093f568541e9b5e4e3e8553e11dbfd84b4`. Stage 7 / Stage 4 exit gate is complete. Stage 5 remains the separate, unchanged next stage in the active implementation plan.
+
+
+## Working Tree commit message generation
+
+The Working Tree commit dialog pre-fills an editable Ukrainian message derived from the actual staged operations. Added, modified and deleted files are grouped by their containing folder; moves name both the source and destination paths. The generated text is only a suggested message and does not change the explicit commit workflow. The implementation is in `src/core/domain/working-tree-commit-message.ts` with unit coverage.

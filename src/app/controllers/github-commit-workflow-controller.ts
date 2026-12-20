@@ -3,6 +3,7 @@ import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/doc
 import { workspaceTabDocumentId } from '../../core/domain/workspace';
 import type { WorkspaceRepository, WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { WorkingTreeChange } from '../../core/domain/working-tree';
+import { generateWorkingTreeCommitMessage } from '../../core/domain/working-tree-commit-message';
 import type { GitHubClient } from '../../infrastructure/github/github-client';
 import { GitHubConflictError, GitHubRateLimitError } from '../../infrastructure/github/github-client';
 import { commitWorkspaceDocument } from '../../infrastructure/github/commit-working-tree';
@@ -132,7 +133,7 @@ export function createGitHubCommitWorkflowController(dependencies: GitHubCommitW
     const message = await dependencies.requestCommitMessage({
       title: 'Створити коміт',
       label: 'Повідомлення коміту',
-      initialValue: `Update ${currentChanges.length} files`,
+      initialValue: generateWorkingTreeCommitMessage(currentChanges),
       confirmLabel: 'Створити коміт',
     });
     if (message === null || !message.trim()) return;
