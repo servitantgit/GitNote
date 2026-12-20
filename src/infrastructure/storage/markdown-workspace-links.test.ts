@@ -77,11 +77,13 @@ describe('extractWorkspaceMarkdownLinkTargets', () => {
       '[Guide](guide.md#intro)',
       '![Photo](../Images/photo%20one.png)',
       '[External](https://example.com/guide.md)',
+      '[Future](../Missing/future.md)',
       '```md',
       '[Code](../Images/code.png)',
       '```',
     ].join('\n'), 'Notes/index.md')).toEqual([
       'Images/photo one.png',
+      'Missing/future.md',
       'Notes/guide.md',
     ]);
   });
