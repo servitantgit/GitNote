@@ -1,4 +1,4 @@
-import type { WorkspaceFileNode, WorkspaceFileSystem } from '../../core/domain/workspace-file-system';
+import type { WorkspaceFileNode, WorkspaceFileSystem, WorkspaceRelocationResult } from '../../core/domain/workspace-file-system';
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import type { RemoteFileBaseline } from '../../core/domain/working-tree';
 import type { RemoteManifestFile } from '../../core/domain/remote-manifest';
@@ -517,14 +517,14 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
     });
   }
 
-  async rename(repositoryId: string, path: string, name: string): Promise<void> {
+  async rename(repositoryId: string, path: string, name: string): Promise<WorkspaceRelocationResult> {
     const normalized = normalizeWorkspacePath(path);
     const safeName = validateWorkspaceName(name);
     const parent = parentWorkspacePath(normalized);
-    await this.relocate(repositoryId, normalized, nextPath(parent, safeName));
+    return this.relocate(repositoryId, normalized, nextPath(parent, safeName));
   }
 
-  async move(repositoryId: string, path: string, targetParentPath: string): Promise<void> {
+  async move(repositoryId: string, path: string, targetParentPath: string): Promise<WorkspaceRelocationResult> {
     const normalized = normalizeWorkspacePath(path);
     const targetParent = normalizeWorkspacePath(targetParentPath);
     const node = await database.fileNodes.where('[repositoryId+path]').equals([repositoryId, normalized]).first();
@@ -532,7 +532,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
     if (node.kind === 'folder' && (targetParent === normalized || targetParent.startsWith(`${normalized}/`))) {
       throw new Error('A folder cannot be moved into itself or one of its descendants.');
     }
-    await this.relocate(repositoryId, normalized, nextPath(targetParent, node.name));
+    return this.relocate(repositoryId, normalized, nextPath(targetParent, node.name));
   }
 
   async remove(repositoryId: string, path: string): Promise<void> {
@@ -583,7 +583,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
     }
   }
 
-  private async relocate(repositoryId: string, oldPath: string, newPath: string): Promise<void> {
+  private async relocate(repositoryId: string, oldPath: string, newPath: string): Promise<WorkspaceRelocationResult> {
     const normalizedNew = normalizeWorkspacePath(newPath);
     if (!normalizedNew) throw new Error('A destination path is required.');
     const changedNotes: Array<{ note: DocumentRecord; previousPath: string }> = [];
@@ -719,6 +719,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
       if (previousPath !== note.path) await removeWorkspaceMarkdownIndexNote(repositoryId, previousPath);
       await indexWorkspaceMarkdownNote(note);
     }
+    return { updatedNotePaths: [...new Set(changedNotes.map(({ note }) => note.path).filter((path): path is string => Boolean(path)))] };
   }
 }
 
