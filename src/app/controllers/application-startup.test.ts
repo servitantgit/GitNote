@@ -3,6 +3,7 @@ import { DEFAULT_PREFERENCES } from '../../modules/settings/preferences';
 import type { DocumentRecord } from '../../core/domain/document-source';
 import type { WorkspaceRepository, WorkspaceSnapshot, WorkspaceTab } from '../../core/domain/workspace';
 import { initializeApplicationWorkspace, type ApplicationStartupDependencies } from './application-startup';
+import { DEMONSTRATION_NOTE_CONTENT, DEMONSTRATION_NOTE_TITLE } from '../welcome-note';
 
 const localRepository: WorkspaceRepository = {
   id: 'local-workspace',
@@ -62,6 +63,7 @@ function createDependencies(overrides: Partial<ApplicationStartupDependencies> =
     loadBinaryMetadata: vi.fn().mockResolvedValue([]),
     loadPreferences: vi.fn().mockResolvedValue(DEFAULT_PREFERENCES),
     createWelcomeNote: vi.fn(() => note),
+    updateWelcomeNote: vi.fn(async (existing, title, content) => ({ ...existing, title, content, updatedAt: existing.updatedAt + 1 })),
     createDocument: vi.fn().mockResolvedValue(undefined),
     listWorkspaceTree: vi.fn().mockResolvedValue([]),
     readBinaryDocument: vi.fn(),
@@ -89,6 +91,42 @@ describe('initializeApplicationWorkspace', () => {
       { id: 'note:note-1', documentType: 'note', documentId: 'note-1' },
     ]);
     expect(dependencies.persistWorkspace).toHaveBeenCalledOnce();
+  });
+
+  it('updates the existing first note in place with the demonstration title and content', async () => {
+    const legacyNote: DocumentRecord = {
+      ...note,
+      title: 'Моя перша нотатка',
+      content: 'Старий текст нотатки',
+      path: 'note-1.md',
+    };
+    const commands = createCommands({
+      repositories: [],
+      tabs: [],
+      activeRepositoryId: null,
+      activeTabId: null,
+    });
+    const dependencies = createDependencies({
+      loadNotes: vi.fn().mockResolvedValue([legacyNote]),
+    });
+
+    const result = await initializeApplicationWorkspace(commands, dependencies);
+
+    expect(dependencies.updateWelcomeNote).toHaveBeenCalledWith(
+      legacyNote,
+      DEMONSTRATION_NOTE_TITLE,
+      DEMONSTRATION_NOTE_CONTENT,
+    );
+    expect(dependencies.createWelcomeNote).not.toHaveBeenCalled();
+    expect(dependencies.createDocument).not.toHaveBeenCalled();
+    expect(result?.notes).toHaveLength(1);
+    expect(result?.notes[0]).toMatchObject({
+      id: legacyNote.id,
+      path: legacyNote.path,
+      title: DEMONSTRATION_NOTE_TITLE,
+      content: DEMONSTRATION_NOTE_CONTENT,
+    });
+    expect(commands.getSnapshot().activeTabId).toBe(`note:${legacyNote.id}`);
   });
 
   it('removes restored local tabs whose documents no longer exist', async () => {
