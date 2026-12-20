@@ -53,7 +53,6 @@ import { scanRemoteMarkdownLinkRewrites, isRemoteMarkdownPath, type RemoteMarkdo
 import './app.css';
 
 const LOCAL_REPOSITORY_ID = 'local-workspace';
-const INITIAL_CONTENT = '# Моя перша нотатка\n\nGitNotes — робочий простір для нотаток і документів із Git-контролем версій.\n\n- Source: редагування Markdown\n- Live: Source і Preview поруч із синхронізованою прокруткою\n- Preview: режим читання';
 
 async function listWorkspaceTree(repositoryId: string, parentPath = ''): Promise<WorkspaceFileNode[]> {
   const children = await workspaceFileSystem.list(repositoryId, parentPath);
