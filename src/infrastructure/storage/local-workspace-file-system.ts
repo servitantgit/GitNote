@@ -610,7 +610,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
         await ensureLocalWorkspaceMarkdownIndex(repositoryId, existingNotes, existingPaths);
       }
       const movedMarkdownPaths = new Set(moving
-        .filter(node => node.kind === 'file' && /\\.(?:md|markdown|mdown|mkd)$/i.test(node.path))
+        .filter(node => node.kind === 'file' && /\.(?:md|markdown|mdown|mkd)$/i.test(node.path))
         .map(node => node.path));
       const candidatePaths = await findIndexedWorkspaceMarkdownDependents(
         repositoryId, branch, pathChanges, movedMarkdownPaths,
