@@ -53,3 +53,13 @@ For each new incident record: symptom; exact known-good and first-bad SHA; first
 - **Minimal correction:** update startup-facing assertions in `e2e/editor.spec.ts`, `e2e/migrations.spec.ts`, `e2e/workspace-layout.spec.ts` and `e2e/workspace-tree.spec.ts` to expect the demo tab. Migration tests continue to verify migrated IDs, content, paths, sync metadata and VFS nodes directly in IndexedDB; they no longer infer migration correctness from which note happens to be active.
 - **Fix commit:** `d30674d58d98c0fe4bd02083a35b1268e2af3bc3`.
 - **Verification:** prior run `50639728165` failed as described; rerun for the fix commit is pending. Do not mark resolved until all required CI jobs pass on the exact fix SHA.
+
+## A-14 — legacy welcome note not migrated to demonstration content
+
+- **Status:** fix committed; CI verification pending.
+- **Symptom:** startup behavior opened the restored onboarding note, but its persisted title and body remained `Моя перша нотатка` and the old introductory text.
+- **Cause:** the startup change only searched for/created a note named `Демонстраційна вкладка`; it never migrated the existing pristine legacy note. A saved workspace could also retain the old title in its persisted tab metadata.
+- **Minimal fix:** migrate only the exact untouched legacy note (matching its original title, full original body, root path, local sync state and no Git base SHA) to the approved demo title/body; update matching restored tab metadata. Edited legacy notes are preserved and a separate demo note is created when a fresh workspace needs one. Logout cleanup now treats a demo note as disposable only while its body still matches the generated demo content.
+- **Regression coverage:** startup unit tests cover successful legacy-note migration, restored tab title update and preservation of an edited legacy note.
+- **Fix commit:** pending.
+- **Verification:** pending full CI on exact fix SHA.
