@@ -6,7 +6,7 @@ import type { DocumentRecord } from '../core/domain/document-source';
  */
 export function isPristineWelcomeNote(note: DocumentRecord, localRepositoryId: string): boolean {
   return note.repositoryId === localRepositoryId
-    && note.title === 'Моя перша нотатка'
+    && (note.title === 'Демонстраційна вкладка' || note.title === 'Моя перша нотатка')
     && note.path === `${note.id}.md`
     && note.syncState === 'local'
     && note.baseSha === undefined;
