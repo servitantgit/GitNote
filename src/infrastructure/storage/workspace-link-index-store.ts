@@ -117,7 +117,7 @@ export async function indexWorkspaceMarkdownNote(note: {
     note.repositoryId, branch, {
       path: note.path,
       content: note.content,
-      sourceVersion: note.baseSha ?? String(note.updatedAt),
+      sourceVersion: `${note.updatedAt}:${note.baseSha ?? ''}`,
     }, existingPaths,
   );
 }
