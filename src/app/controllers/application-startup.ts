@@ -6,6 +6,7 @@ import {
   workspaceTabDocumentType,
   type WorkspaceRepository,
   type WorkspaceSnapshot,
+  type WorkspaceTab,
 } from '../../core/domain/workspace';
 
 export interface ApplicationWorkspaceCommands {
@@ -13,6 +14,7 @@ export interface ApplicationWorkspaceCommands {
   getSnapshot(): WorkspaceSnapshot;
   registerRepository(repository: WorkspaceRepository): void;
   closeTab(tabId: string): void;
+  openTab(tab: WorkspaceTab): void;
 }
 
 export interface ApplicationStartupDependencies {
@@ -59,10 +61,17 @@ export async function initializeApplicationWorkspace(
   if (isCancelled()) return null;
 
   let notes = documentMetas;
-  if (notes.length === 0) {
-    const welcomeNote = dependencies.createWelcomeNote();
-    await dependencies.createDocument(welcomeNote);
-    notes = [welcomeNote];
+  let demoNote = notes.find(note =>
+    note.repositoryId === 'local-workspace'
+    && note.title === 'Демонстраційна вкладка'
+    && note.path === `${note.id}.md`
+    && note.syncState === 'local'
+    && note.baseSha === undefined,
+  );
+  if (!demoNote) {
+    demoNote = dependencies.createWelcomeNote();
+    await dependencies.createDocument(demoNote);
+    notes = [...notes, demoNote];
   }
 
   const workspaceToRestore = preferences.restoreTabs
@@ -90,6 +99,21 @@ export async function initializeApplicationWorkspace(
       ? validNoteIds.has(documentId)
       : validBinaryIds.has(documentId);
     if (!valid) commands.closeTab(tab.id);
+  }
+
+  const restoredSnapshot = commands.getSnapshot();
+  const activeExists = restoredSnapshot.tabs.some(tab => tab.id === restoredSnapshot.activeTabId);
+  if (!activeExists && !savedWorkspace && demoNote) {
+    commands.openTab({
+      id: `note:${demoNote.id}`,
+      repositoryId: demoNote.repositoryId,
+      branch: 'main',
+      documentType: 'note',
+      documentId: demoNote.id,
+      noteId: demoNote.id,
+      title: 'Демонстраційна вкладка',
+      openedAt: Date.now(),
+    });
   }
 
   const current = commands.getSnapshot();
