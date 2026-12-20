@@ -15,7 +15,6 @@ import { database, settingsStore, workspaceStore } from '../infrastructure/stora
 import {
   findIndexedWorkspaceMarkdownDependents,
   getWorkspaceMarkdownIndexVersion,
-  indexWorkspaceMarkdownNote,
   rebuildWorkspaceMarkdownIndex,
 } from '../infrastructure/storage/workspace-link-index-store';
 import { DEFAULT_PREFERENCES, type AppPreferences } from '../modules/settings/preferences';
