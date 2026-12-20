@@ -125,6 +125,9 @@ test('imports shared-folder images and resolves relative Markdown references wit
   const createTrigger = page.locator('.create-menu > button[aria-label="Створити"]');
   await createTrigger.click();
   await page.getByRole('menuitem', { name: 'Створити нотатку' }).click();
+  const createDialog = page.getByRole('dialog', { name: 'Створити нотатку' });
+  await createDialog.getByLabel('Назва файлу').fill('Shared notes');
+  await createDialog.getByRole('button', { name: 'Створити' }).click();
   const source = page.locator('.cm-content');
   await expect(source).toBeVisible();
   await source.fill('![shared photo](../Images/shared-photo.png)');
