@@ -3,20 +3,22 @@
 Last checked: 2026-12-20 CET
 Repository: servitantgit/GitNote
 Branch: main
-Pre-change HEAD: 6c04b850e5b008fbc729f5d9d1bef95f01cdb1d9
+Verified code HEAD: d1ea011ff6ccf2f17ac2e61c8cd335488cb4566f
 
-## Active implementation task
+## Completed
 
-Improve the default Working Tree commit message. Replace the generic `Update N files` placeholder with an editable Ukrainian summary derived from actual added, modified, deleted and moved paths. Group file operations by folder and preserve explicit user confirmation before commit.
+The approved transfer from `refactor/finish-app-workflow-extraction` is implemented on `main`.
 
-## Scope
-
-- Add a pure domain message generator and focused unit tests.
-- Use its output as the Working Tree commit dialog's initial value.
-- Preserve per-document Save messages and the existing explicit commit workflow.
-- Document the behavior in PROJECT_DOCS.md and DECISIONS.md.
+- Extracted document opening into `src/app/controllers/document-open-workflow-controller.ts`.
+- Extracted note deletion lifecycle into `src/app/controllers/note-document-operations-controller.ts`.
+- Added focused unit tests for both controllers, covering local/remote opening, internal links, missing files, exit guards, deletion and storage errors.
+- Kept React state and UI composition in `App.tsx`; wired the workflows through `useApplicationController`.
+- Follow-up cleanup removed unused declarations reported by TypeScript.
 
 ## Verification
 
-- Focused domain and controller tests, full unit tests, Chromium E2E, Firefox/WebKit smoke and production build must pass on the exact final SHA.
-- Do not claim completion until all required CI jobs succeed.
+Code SHA `d1ea011ff6ccf2f17ac2e61c8cd335488cb4566f` passed all five CI jobs in run `50669833316`: Unit tests, Production build, Chromium E2E, Firefox smoke and WebKit smoke.
+
+## Remaining closure
+
+Update and verify the architecture documentation, then run CI on the documentation commit. Do not delete `refactor/finish-app-workflow-extraction` until that final CI is green and the selected implementation is confirmed on `main`. No next implementation task is approved here.

@@ -34,3 +34,8 @@
 
 - The default commit message must describe the actual staged file operations rather than report only a file count. Group additions, modifications and deletions by folder; identify moves by source and destination path.
 - The generated message is an editable suggestion. The user remains in control of the final commit message and explicit commit action.
+
+
+## Application workflow ownership
+
+- Keep `App.tsx` focused on React state, UI composition and presentation adapters. Document opening (binary documents, VFS nodes and internal workspace links, including lazy branch-scoped GitHub loading and stale-operation guards) belongs in `document-open-workflow-controller.ts`; note deletion and its cleanup/tab/replacement lifecycle belongs in `note-document-operations-controller.ts`. `useApplicationController` wires these workflows to current application services. Preserve focused controller regression tests for local/remote opens, internal-link failures, session-exit guards, deletion and storage errors.
