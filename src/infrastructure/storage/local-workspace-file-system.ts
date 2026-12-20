@@ -584,9 +584,11 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
     if (!normalizedNew) throw new Error('A destination path is required.');
     const changedNotes: Array<{ note: DocumentRecord; previousPath: string }> = [];
     await database.transaction(
-      'rw', database.fileNodes, database.notes, database.binaryDocuments,
-      database.remoteManifests, database.remotePathOperations,
-      database.workspaceLinkIndex, database.workspaceLinkDependencies, database.workspaceLinkIndexVersions,
+      'rw', [
+        database.fileNodes, database.notes, database.binaryDocuments,
+        database.remoteManifests, database.remotePathOperations,
+        database.workspaceLinkIndex, database.workspaceLinkDependencies, database.workspaceLinkIndexVersions,
+      ],
       async () => {
       const nodes = await database.fileNodes.where('repositoryId').equals(repositoryId).toArray();
       const source = nodes.find(node => node.path === oldPath);
