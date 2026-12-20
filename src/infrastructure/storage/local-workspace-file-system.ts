@@ -13,6 +13,7 @@ import {
   getWorkspaceMarkdownIndexVersion,
   indexWorkspaceMarkdownNote,
   removeWorkspaceMarkdownIndexNote,
+  relocateWorkspaceMarkdownIndexDocument,
   resolveWorkspaceLinkIndexBranch,
 } from './workspace-link-index-store';
 
@@ -583,6 +584,8 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
     const normalizedNew = normalizeWorkspacePath(newPath);
     if (!normalizedNew) throw new Error('A destination path is required.');
     const changedNotes: Array<{ note: DocumentRecord; previousPath: string }> = [];
+    const movedRemoteMarkdownPaths: Array<{ previousPath: string; nextPath: string }> = [];
+    let relocationPathChanges: ReadonlyMap<string, string> = new Map();
     await database.transaction(
       'rw', [
         database.fileNodes, database.notes, database.binaryDocuments,
@@ -611,6 +614,11 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
         node.path,
         normalizedNew + node.path.slice(oldPath.length),
       ]));
+      relocationPathChanges = pathChanges;
+      movedRemoteMarkdownPaths.push(...moving
+        .filter(node => node.kind === 'file' && !node.documentId
+          && ['.md', '.markdown', '.mdown', '.mkd'].some(extension => node.path.toLowerCase().endsWith(extension)))
+        .map(node => ({ previousPath: node.path, nextPath: pathChanges.get(node.path)! })));
       const existingPaths = new Set(nodes.map(node => node.path));
       const [pathOperations, manifests] = await Promise.all([
         database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray(),
@@ -693,6 +701,12 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
         }
       }
     });
+    const branch = await resolveWorkspaceLinkIndexBranch(repositoryId);
+    for (const moved of movedRemoteMarkdownPaths) {
+      await relocateWorkspaceMarkdownIndexDocument(
+        repositoryId, branch, moved.previousPath, moved.nextPath, relocationPathChanges,
+      );
+    }
     for (const { note, previousPath } of changedNotes) {
       if (previousPath !== note.path) await removeWorkspaceMarkdownIndexNote(repositoryId, previousPath);
       await indexWorkspaceMarkdownNote(note);
