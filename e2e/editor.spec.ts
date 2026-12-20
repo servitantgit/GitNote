@@ -1005,7 +1005,7 @@ test('keeps independent scroll positions for two notes across all editor modes',
   });
   const noteAScroll = await source.evaluate(element => element.scrollTop);
 
-  await createNoteFromMenu(page);
+  await createNoteFromMenu(page, 'Без назви B');
   await expect(tabs).toHaveCount(2);
   await editor.fill(Array.from({ length: 100 }, (_, index) => `Note B paragraph ${index + 1}`).join('\n\n'));
   await source.evaluate(element => {
