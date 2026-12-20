@@ -780,6 +780,7 @@ export function App() {
       workingTreeCommitting,
     }),
     createOfficeDocumentBlob,
+    requestPrompt: requestWorkspacePrompt,
     validateName: validateWorkspaceName,
     canImport: canImportDocument,
     listFolder: (repositoryId: string, path: string) => workspaceFileSystem.list(repositoryId, path),
