@@ -61,5 +61,5 @@ For each new incident record: symptom; exact known-good and first-bad SHA; first
 - **Cause:** the startup change only searched for/created a note named `Демонстраційна вкладка`; it never migrated the existing pristine legacy note. A saved workspace could also retain the old title in its persisted tab metadata.
 - **Minimal fix:** migrate only the exact untouched legacy note (matching its original title, full original body, root path, local sync state and no Git base SHA) to the approved demo title/body; update matching restored tab metadata. Edited legacy notes are preserved and a separate demo note is created when a fresh workspace needs one. Logout cleanup now treats a demo note as disposable only while its body still matches the generated demo content.
 - **Regression coverage:** startup unit tests cover successful legacy-note migration, restored tab title update and preservation of an edited legacy note.
-- **Fix commit:** pending.
-- **Verification:** pending full CI on exact fix SHA.
+- **Fix commit:** `da6f6d2e5f31e00a275737825dfd76cf9f7227b3`.
+- **Verification:** full CI run `50641355221` is pending for the exact fix SHA.
