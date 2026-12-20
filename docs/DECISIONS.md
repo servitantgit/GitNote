@@ -32,4 +32,4 @@
 ## Startup demonstration tab
 
 - A fresh workspace opens a dedicated local tab named `Демонстраційна вкладка`; its body explains that it is a demo and can safely be closed without deleting other documents.
-- An untouched legacy `Моя перша нотатка` is migrated in place to the demonstration title and body, and any restored tab label is updated. A note whose content has been edited is user data and must not be overwritten.
+- The existing local root document `Моя перша нотатка` is renamed in place to `Демонстраційна вкладка` and its body is replaced with the approved demo text. Keep the same document ID and path, and update any restored tab label. Identify this one legacy onboarding document by its local-workspace identity and root-level path, not by comparing its body; replacing the old welcome text is intentional.

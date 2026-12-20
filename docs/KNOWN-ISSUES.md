@@ -56,22 +56,32 @@ For each new incident record: symptom; exact known-good and first-bad SHA; first
 
 ## A-14 — legacy welcome note not migrated to demonstration content
 
-- **Status:** fix committed; CI verification pending.
-- **Symptom:** startup behavior opened the restored onboarding note, but its persisted title and body remained `Моя перша нотатка` and the old introductory text.
-- **Cause:** the startup change only searched for/created a note named `Демонстраційна вкладка`; it never migrated the existing pristine legacy note. A saved workspace could also retain the old title in its persisted tab metadata.
-- **Minimal fix:** migrate only the exact untouched legacy note (matching its original title, full original body, root path, local sync state and no Git base SHA) to the approved demo title/body; update matching restored tab metadata. Edited legacy notes are preserved and a separate demo note is created when a fresh workspace needs one. Logout cleanup now treats a demo note as disposable only while its body still matches the generated demo content.
-- **Regression coverage:** startup unit tests cover successful legacy-note migration, restored tab title update and preservation of an edited legacy note.
-- **Fix commit:** `da6f6d2e5f31e00a275737825dfd76cf9f7227b3`.
-- **Verification:** run `50641355221` was cancelled when later commits advanced the PR branch. The latest run `50641406312` on `a6d844a947f2650d9f887d59e7607276298ddd41` failed only in Unit tests; see A-15.
+- **Status:** superseded by A-16.
+- **Original symptom:** the existing onboarding note retained its old title and body.
+- **Original cause:** migration was restricted to an exact pristine body match. That condition did not match the user's existing note, so the intended in-place update was skipped.
+- **Correction:** see A-16. The migration now identifies the legacy local root document by identity and updates that same record regardless of its body.
+- **Earlier fix commit:** `da6f6d2e5f31e00a275737825dfd76cf9f7227b3`; it was insufficient for the user's actual note.
 
 
 ## A-15 — stale welcome-note fixtures after exact-content validation
 
-- **Status:** root cause confirmed; fixture-only correction prepared, CI pending.
+- **Status:** resolved; fixture correction verified by CI run `50642865298` on `3168026e136d4ea1941b6dbc735fe95818076aff`.
 - **Known-good:** `3e3c6fea4c2d1b88d58efa1f97539eac54ad579b` (CI run `50640446610` successful).
 - **First-bad:** `6b50e80f7ba10dab7fe4bbe6053ec522afb3a7c3`, which changed welcome-note recognition to exact matching of generated demo and legacy bodies.
 - **Symptom:** CI run `50641406312` on merge SHA `e7688e4290215d836c5a67aadc63d2fa8d40bf6d` failed 3 unit assertions in two test files. Startup tests observed a duplicate demo note; logout test passed a shortened legacy note fixture but expected it to be treated as pristine.
 - **Causal mechanism:** the startup fixture body was shorter than `DEMONSTRATION_NOTE_CONTENT`, so exact demo matching correctly rejected it and startup created a second note. The logout fixture body was shorter than `LEGACY_WELCOME_NOTE_CONTENT`, so exact legacy matching correctly retained it as user data. The implementation's stricter checks protect edited content and are intentional.
 - **Minimal fix:** make the startup fixture use `DEMONSTRATION_NOTE_CONTENT` and the logout fixture use `LEGACY_WELCOME_NOTE_CONTENT`. No production behavior or assertion is weakened.
 - **Regression coverage:** existing startup tests assert one canonical demo note; the logout test asserts that only the exact pristine legacy note is excluded. Edited-note tests remain unchanged.
-- **Verification:** pending full CI for the correction commit. Browser smoke (Firefox/WebKit), Chromium browser tests and Production build passed in run `50641406312`; Unit tests failed as described.
+- **Verification:** all five required jobs passed in CI run `50642865298` on exact SHA `3168026e136d4ea1941b6dbc735fe95818076aff`.
+
+
+## A-16 — migrate the existing welcome note in place regardless of its body
+
+- **Status:** implementation and regression test committed; CI pending.
+- **Symptom:** the user's existing `Моя перша нотатка` retained its old title and body after the earlier migration change.
+- **Root cause:** `isLegacyPristineWelcomeNote` required an exact match of the entire original body. The user's existing legacy note did not satisfy that check, so startup skipped the update. The previous fallback could create a separate demo note on a fresh workspace, contrary to the approved requirement.
+- **Required behavior:** the existing local root welcome document is the document to transform. Preserve its ID and path; replace its title and body in place. Do not create a second note.
+- **Minimal correction:** startup now uses a separate identity matcher requiring the legacy title, local workspace, root-level `<id>.md` path, local sync state and no Git base SHA, but does not compare the body. The exact-content pristine matcher remains unchanged for logout cleanup so modified demo notes are not discarded.
+- **Regression test:** a legacy note with a deliberately different body must be updated in place; assert same ID, one resulting note, updated title/body/tab, and no createWelcomeNote/createDocument calls.
+- **Fix commit:** pending.
+- **Verification:** pending full CI on the exact correction SHA.

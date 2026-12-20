@@ -1,5 +1,5 @@
 import type { AppPreferences } from '../../modules/settings/preferences';
-import { DEMONSTRATION_NOTE_CONTENT, DEMONSTRATION_NOTE_TITLE, isLegacyPristineWelcomeNote } from '../welcome-note';
+import { DEMONSTRATION_NOTE_CONTENT, DEMONSTRATION_NOTE_TITLE, isLegacyWelcomeNote } from '../welcome-note';
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import type { WorkspaceFileNode } from '../../core/domain/workspace-file-system';
 import {

@@ -144,15 +144,35 @@ describe('initializeApplicationWorkspace', () => {
     expect(commands.getSnapshot().tabs[0]).toMatchObject({ title: 'Демонстраційна вкладка' });
   });
 
-  it('does not overwrite a legacy welcome note that the user has edited', async () => {
-    const editedLegacy: DocumentRecord = { ...note, title: 'Моя перша нотатка', content: '# Моя перша нотатка\n\nМій власний текст' };
+  it('migrates the existing legacy welcome note in place even when its old body differs', async () => {
+    const legacy: DocumentRecord = {
+      ...note,
+      title: 'Моя перша нотатка',
+      content: '# Моя перша нотатка\n\nМій власний текст',
+    };
     const commands = createCommands({ repositories: [], tabs: [], activeRepositoryId: null, activeTabId: null });
-    const dependencies = createDependencies({ loadNotes: vi.fn().mockResolvedValue([editedLegacy]) });
+    const dependencies = createDependencies({ loadNotes: vi.fn().mockResolvedValue([legacy]) });
 
-    await initializeApplicationWorkspace(commands, dependencies);
+    const result = await initializeApplicationWorkspace(commands, dependencies);
 
-    expect(dependencies.updateWelcomeNote).not.toHaveBeenCalled();
-    expect(dependencies.createDocument).toHaveBeenCalledOnce();
+    expect(dependencies.updateWelcomeNote).toHaveBeenCalledWith(
+      legacy,
+      'Демонстраційна вкладка',
+      expect.stringContaining('Цю вкладку можна безпечно закрити.'),
+    );
+    expect(dependencies.createWelcomeNote).not.toHaveBeenCalled();
+    expect(dependencies.createDocument).not.toHaveBeenCalled();
+    expect(result?.notes).toHaveLength(1);
+    expect(result?.notes[0]).toMatchObject({
+      id: legacy.id,
+      title: 'Демонстраційна вкладка',
+      content: DEMONSTRATION_NOTE_CONTENT,
+    });
+    expect(commands.getSnapshot().tabs).toEqual([expect.objectContaining({
+      id: `note:${legacy.id}`,
+      documentId: legacy.id,
+      title: 'Демонстраційна вкладка',
+    })]);
   });
 
   it('keeps an intentionally empty saved tab strip empty', async () => {
