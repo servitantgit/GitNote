@@ -536,7 +536,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
         const target = nodes.find(node => node.path === normalized);
         if (!target) return;
         const removed = nodes.filter(node => node.path === normalized || node.path.startsWith(`${normalized}/`));
-        removedMarkdownPaths.push(...removed.filter(node => node.kind === 'file' && /\\.(?:md|markdown|mdown|mkd)$/i.test(node.path)).map(node => node.path));
+        removedMarkdownPaths.push(...removed.filter(node => node.kind === 'file' && ['.md', '.markdown', '.mdown', '.mkd'].some(extension => node.path.toLowerCase().endsWith(extension))).map(node => node.path));
         const [operations, manifests] = await Promise.all([
           database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray(),
           database.remoteManifests.where('repositoryId').equals(repositoryId).toArray(),
