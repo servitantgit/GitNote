@@ -12,6 +12,11 @@ export interface WorkspaceFileNode {
   updatedAt: number;
 }
 
+export interface WorkspaceRelocationResult {
+  /** Paths of local Markdown documents whose path or content changed. */
+  updatedNotePaths: string[];
+}
+
 export interface WorkspaceFileSystem {
   list(repositoryId: string, parentPath?: string): Promise<WorkspaceFileNode[]>;
   createDocument(document: import('./document-source').DocumentRecord, path: string): Promise<WorkspaceFileNode>;
@@ -19,8 +24,8 @@ export interface WorkspaceFileSystem {
   createBinaryDocument(document: import('./document-source').BinaryDocumentRecord, path: string): Promise<WorkspaceFileNode>;
   createFolder(repositoryId: string, parentPath: string, name: string): Promise<WorkspaceFileNode>;
   registerDocument(repositoryId: string, documentId: string, path: string): Promise<WorkspaceFileNode>;
-  rename(repositoryId: string, path: string, name: string): Promise<void>;
-  move(repositoryId: string, path: string, targetParentPath: string): Promise<void>;
+  rename(repositoryId: string, path: string, name: string): Promise<WorkspaceRelocationResult>;
+  move(repositoryId: string, path: string, targetParentPath: string): Promise<WorkspaceRelocationResult>;
   remove(repositoryId: string, path: string): Promise<void>;
 }
 
