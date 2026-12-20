@@ -101,3 +101,15 @@ export function replaceWorkspaceLinkIndexDocument(
   documents.push(nextDocument);
   return buildWorkspaceLinkIndex(documents);
 }
+
+export function relocateWorkspaceLinkIndexDocument(
+  document: WorkspaceLinkIndexDocument,
+  nextPath: string,
+  pathChanges: ReadonlyMap<string, string>,
+): WorkspaceLinkIndexDocument {
+  return {
+    ...document,
+    path: nextPath,
+    targets: [...new Set(document.targets.map(target => pathChanges.get(target) ?? target))],
+  };
+}
