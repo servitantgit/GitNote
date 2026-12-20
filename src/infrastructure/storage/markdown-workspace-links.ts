@@ -37,6 +37,29 @@ function resolveLinkTarget(documentPath: string, target: string): { path: string
   return segments.length ? { path: segments.join('/'), rootRelative, suffix } : null;
 }
 
+/**
+ * Extracts resolved workspace paths from actual Markdown link and image nodes.
+ * Code blocks, external URLs, fragments and unresolved targets are excluded.
+ */
+export function extractWorkspaceMarkdownLinkTargets(
+  content: string,
+  documentPath: string,
+  existingPaths: ReadonlySet<string>,
+): string[] {
+  const tree = markdownLanguage.parser.parse(content);
+  const targets = new Set<string>();
+  tree.iterate({
+    enter(node) {
+      if (node.name !== 'Link' && node.name !== 'Image') return;
+      const destination = node.node.getChild('URL');
+      if (!destination) return;
+      const resolved = resolveLinkTarget(documentPath, content.slice(destination.from, destination.to));
+      if (resolved && existingPaths.has(resolved.path)) targets.add(resolved.path);
+    },
+  });
+  return [...targets].sort((a, b) => a.localeCompare(b));
+}
+
 function relativeWorkspacePath(fromDirectory: string, targetPath: string): string {
   const from = fromDirectory ? fromDirectory.split('/') : [];
   const to = targetPath.split('/');
