@@ -1,9 +1,16 @@
 # GitHub synchronization research and implementation plan
 
-Last reviewed: 2026-12-14
+Last reviewed: 2026-12-20
 Authoritative branch: `main`
 Repository: `servitantgit/GitNote`
 Reference implementation: `servitantgit/MD-Editor` (`main`, read-only; never modify it)
+
+## Current verified status — 2026-12-20
+
+- **Autosave dirty-generation race (A-01): closed.** `useDocumentSave.ts` captures a per-document generation before flush and calls `onSaved` only if no newer edit advanced that generation. Deferred-promise tests cover body/title edits and failure/retry paths.
+- **GitHub mutation coordination (A-05): closed.** Mutations use cross-tab coordination with an atomic IndexedDB lease fallback; commit-pipeline locks are repository/branch scoped and mutative HTTP requests also use origin-wide pacing. Two-tab E2E covers Web Locks and the fallback.
+- **Remote-only Working Tree (A-07): closed on main.** The active implementation plan and Stage 7 record contain completion evidence. Do not resume it from the historical pending notes below.
+- **Still pending in this synchronization research document:** commit snapshot/response validation (Step 3), conflict and uncertain-result recovery (Step 4), stale-response/session isolation audit (Step 5), and request-count/cache measurements (Step 6). These are separate from the completed remote-only Working Tree implementation.
 
 ## Purpose
 
@@ -111,7 +118,9 @@ Do not copy blindly:
 
 These are audit targets, not confirmed defects:
 
-### Confirmed findings from the independent audit on 2026-12-15
+### Historical findings from the independent audit on 2026-12-15
+
+The following findings describe the code as inspected on 2026-12-15. A-01 was subsequently fixed with per-document dirty generations and regression tests; A-05 was subsequently fixed with cross-tab mutation coordination and two-tab tests. Do not treat these historical descriptions as the current implementation status.
 
 1. **Confirmed local flush race:** `App.tsx::flushPendingNoteSaves()` passes an unconditional `clearDirty(note.id)` callback to `useDocumentSave.flushSave()`. Unlike the debounced autosave callback, this path does not compare the saved snapshot's `updatedAt` with the current note. `flushSave()` awaits the captured operations and then calls `onSaved` without a per-document generation/version check. An edit made while the captured write is pending can therefore have its dirty markers cleared by the older flush. The current hook tests do not cover edit-during-flush. This is a confirmed code-path race; a deterministic deferred-promise regression test is required before implementation.
 
@@ -257,7 +266,7 @@ Regression coverage includes concurrent fallback callers, expired-lease recovery
 - Replaced the timing-based two-tab E2E with explicit gate synchronization and covered both native Web Locks and the no-Web-Locks fallback. Added independent-lock-key unit coverage.
 - Preserved expected-HEAD revalidation and non-force branch update. Documented that an already-sent HTTP request cannot be cancelled if a fallback lease is lost.
 - Commit 2e367c4a70bdf53c4e8da7278514321f2d9e8876; CI run #994 (49711549000) passed all five jobs. Chromium reported 107 passed.
-- Stage 6 is closed. Next in the independent audit is Stage 7, remote-only Working Tree contract; other Git sync research steps (commit snapshot/response validation, uncertain-result recovery, stale-response isolation and request-count audit) remain separate pending work.
+- Stage 6 GitHub mutation coordination is closed. Remote-only Working Tree A-07 was subsequently completed and verified on main; see `docs/ACTIVE-IMPLEMENTATION-PLAN-2026-12-16.md` and `docs/REMOTE-ONLY-WORKING-TREE-STAGE-7.md`. The independent synchronization research steps 3–6 (commit snapshot/response validation, uncertain-result recovery, stale-response isolation and request-count/cache audit) remain separate pending work.
 
 
 ### 2026-12-16 — Remote refresh and repeated-save baseline regressions

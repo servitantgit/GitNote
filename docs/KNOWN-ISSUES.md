@@ -1,6 +1,6 @@
 # GitNotes — known issues and regression register
 
-Statuses below reflect the latest inspected documentation and main CI on 2026-12-18. Re-check code/tests before acting; this is a triage index, not a substitute for reproduction.
+Statuses below reflect the audit of main SHA `2bd8bf8839deaa6c730222eaf5a34d1da36a80a5` on 2026-12-20. Re-check code/tests before acting; this is a triage index, not a substitute for reproduction.
 
 ## Closed findings — do not re-investigate without new evidence
 
@@ -32,12 +32,13 @@ Statuses below reflect the latest inspected documentation and main CI on 2026-12
 ### A-11 — App orchestration / hidden viewers
 
 - **Status:** maintainability/performance observation, not a confirmed defect.
-- **Next step:** measure profiling baseline with several large binary documents before changing viewer lifecycle or undertaking broad refactoring. Preserve per-tab state.
+- **Current evidence:** `src/app/App.tsx` is 1,367 lines at main `2bd8bf8`; it still owns React/editor/runtime state, startup and dependency wiring, dialog lifecycle, note editing/creation, save/discard adapters and attachment/image callbacks. The targeted approved workflow extraction is complete, but this does not mean every use case has left App. `AppWorkspace.tsx` maps every binary tab and hides inactive panels with `display: none`, so inactive Office/PDF/HTML/Image viewers remain mounted. Per-document Error Boundaries isolate render failures but do not by themselves reduce viewer memory/CPU use.
+- **Next step:** profile memory/CPU with several large Office/PDF tabs before changing viewer lifecycle or undertaking another broad refactor. Preserve per-tab editor/viewer state. Do not impose a mechanical line-count target.
 
 ### A-12 — OAuth security hardening
 
 - **Status:** security review follow-up, not a proven exploitable vulnerability.
-- **Known properties:** broad `repo` scope, no PKCE in the reviewed flow, token delivered through URL fragment and stored in tab-scoped sessionStorage; logout removes the local token but does not revoke the GitHub grant.
+- **Current source check:** login requests the broad `repo` scope and uses a random CSRF state in a Secure/HttpOnly/SameSite=Lax cookie. The callback validates state and exchanges the code server-side, then redirects the access token in the URL fragment; the client moves it into tab-scoped sessionStorage. No PKCE challenge/verifier or OAuth grant revocation is implemented in the inspected handlers. These are confirmed implementation properties, not proof of an exploitable vulnerability.
 - **Next step:** separately review current GitHub OAuth capabilities, least-privilege permissions and logout-vs-revoke UX. Do not change auth flow without compatibility analysis and security tests.
 
 ## Regression investigation record format

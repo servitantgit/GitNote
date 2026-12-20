@@ -4,8 +4,8 @@
 **Repository:** `servitantgit/GitNote` (exact spelling: singular `GitNote`)  
 **Primary branch:** `main`  
 **Production site:** https://gitnotes.pages.dev/  
-**Current main SHA at last check:** `d1ea011ff6ccf2f17ac2e61c8cd335488cb4566f`  
-**Latest CI for that exact SHA:** run `50669833316`, completed successfully; all five jobs passed: Unit tests, Production build, Browser tests (Chromium), Browser smoke (Firefox), Browser smoke (WebKit). [CI run](https://github.com/servitantgit/GitNote/actions/runs/50669833316).
+**Current main SHA at last check:** `2bd8bf8839deaa6c730222eaf5a34d1da36a80a5`  
+**Latest CI for that exact SHA:** run `50670468225` (#1150), completed successfully; Unit tests, Production build, Chromium E2E, Firefox smoke, WebKit smoke and Cloudflare Pages deployment all succeeded. [CI run](https://github.com/servitantgit/GitNote/actions/runs/50670468225).
 **Current plan state:** stages 3–5 in `docs/ACTIVE-IMPLEMENTATION-PLAN-2026-12-16.md` are complete. No later implementation stage is approved in that plan; do not invent the next task.
 
 ## Mandatory preflight
@@ -28,7 +28,9 @@
 - [Project implementation reference](PROJECT_DOCS.md)
 - [Remote-first workspace and Working Tree](Remote-first-workspace.md)
 - [GitHub sync research](GITHUB-SYNC-RESEARCH.md)
-- [Independent technical audit](INDEPENDENT-TECHNICAL-AUDIT-2026-12-15.md)
+- [Independent technical audit, historical](INDEPENDENT-TECHNICAL-AUDIT-2026-12-15.md)
+- [Current independent technical audit](INDEPENDENT-TECHNICAL-AUDIT-2026-12-20.md)
+- [Approved App workflow extraction plan](APP-WORKFLOW-EXTRACTION-PLAN.md)
 - [Approved first-class local workspace decision](PRODUCT-DECISION-FIRST-CLASS-LOCAL-WORKSPACE.md)
 
 ## Product and architecture invariants
@@ -46,14 +48,16 @@
 
 ## Current verified state and limits
 
-- Main SHA `f53fbbd0e3ce72d9cbe5d9e6ff0a3cc89dcc5949` has successful CI run `50157416669` and successful Cloudflare Pages check.
-- Stage 4 remote-only Working Tree and Stage 5 local/GitHub workspace parity are documented complete. Stage 5 PR #25 merged at `e42abaa3a2d49fbe5cc796a14c83a0b96482fc51`; the later documentation-only main commit is `f53fbbd`.
-- The last independent audit contains older status text. Prefer newer completion evidence in the active plan and addenda; do not repeat already closed investigations.
-- Working Tree commit dialog now generates an editable Ukrainian message from staged operations (grouped by folder; moves show source and destination). Verify the exact implementation SHA and CI before treating it as complete.
+- Main SHA `2bd8bf8839deaa6c730222eaf5a34d1da36a80a5` passed CI run `50670468225` (#1150): all five required jobs plus Cloudflare Pages deployment succeeded.
+- Remote-only Working Tree A-07 is complete; Stage 5 local/GitHub workspace parity and the first-class local-workspace decision remain in force.
+- The approved targeted App workflow extraction is complete on main. The selected binary-open, file-node/internal-link and note-deletion workflows are integrated; the original branch's App.tsx was adapted rather than copied wholesale.
+- The 2026-12-20 independent audit found documentation drift and remaining follow-up risks A-09 through A-12. No new runtime defect was confirmed in that static review; no runtime behavior was changed.
+- The local workspace remains persistent and first-class. Save/Commit, global tab identity, repository/branch scoping, and explicit logout cleanup contracts must be preserved.
+- The extraction branch has no remaining approved implementation that needs porting. It has not been deleted; do not delete it unless explicitly requested.
 
 
 ## Latest verified implementation — document workflows
 
 - On `main`, commit `620a28dc8b9d8674374b8557226b5437e38d80b2` extracted document opening and note deletion workflows from `App.tsx` into `document-open-workflow-controller.ts` and `note-document-operations-controller.ts`, with focused unit tests. Follow-up `d1ea011ff6ccf2f17ac2e61c8cd335488cb4566f` removed unused declarations left by the extraction after TypeScript `noUnusedLocals` rejected them.
 - The final code SHA `d1ea011` passed all five CI jobs, including Chromium E2E, Firefox/WebKit smoke, unit tests and production build. CI run: `50669833316`.
-- The selected implementation from `refactor/finish-app-workflow-extraction` is integrated into `main`; the old branch's `App.tsx` was not copied wholesale. The branch must remain until the documentation follow-up has its own green CI and the selected files are verified on `main`.
+- The selected implementation from `refactor/finish-app-workflow-extraction` is integrated into `main`; the old branch's `App.tsx` was not copied wholesale. The documentation follow-up passed full CI on `2bd8bf8`; no remaining approved code from that branch is required. The branch remains untouched because no deletion was requested.

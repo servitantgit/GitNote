@@ -1,11 +1,12 @@
 # Remote-first workspace: діагностика, порівняння та план переходу
 
-**Статус:** етап 0 і етап 1 завершено; етап 2 частково реалізовано. Дерево будується з branch-scoped manifest без завантаження blob bodies; remote-only VFS nodes відкриваються через fetch-on-open. Явний refresh і операції Working Tree для remote-only файлів ще потребують remote-first адаптації.  
+**Актуальний статус станом на 2026-12-20:** metadata-only manifest, remote-only VFS tree та fetch-on-open залишаються основою GitHub workspace. Remote-only Working Tree завершено: rename/move/delete, branch-scoped path overlays, sparse commit, manifest reconciliation та explicit Markdown link-rewrite workflow реалізовані й перевірені. Деталі та точні SHA наведені в `docs/ACTIVE-IMPLEMENTATION-PLAN-2026-12-16.md` і `docs/REMOTE-ONLY-WORKING-TREE-STAGE-7.md`.
+
 **Гілка:** `main`  
-**Базовий стан коду під час аналізу:** `70b85f857bce9593fdb85bf2c647e87d36607a35`  
+**Поточний перевірений main SHA:** `2bd8bf8839deaa6c730222eaf5a34d1da36a80a5`  
 **Еталон для порівняння:** окремий репозиторій [MD-Editor](https://github.com/servitantgit/MD-Editor). Його код і deployment не змінювати.
 
-Цей документ є постійним контекстом для наступних робіт. Перед зміною GitHub-архітектури перечитувати його, звіряти з актуальним `main`, оновлювати статус кожного етапу та записувати перевірені результати й невирішені питання.
+Цей документ зберігає початкову діагностику та історію переходу. Старі статуси нижче відображають стан на дату відповідного запису; актуальний стан визначається цим блоком і завершальним розділом документа. Remote-first стосується GitHub-backed workspace і не скасовує погоджений persistent local workspace, який залишається рівноправним режимом.
 
 
 
@@ -23,7 +24,7 @@
 
 ## 1. Архітектурне рішення
 
-GitNotes має бути **remote-first браузерним робочим середовищем над GitHub**, а не повним локальним клоном репозиторію.
+GitHub-backed workspace у GitNotes має бути **remote-first браузерним робочим середовищем над GitHub**, а не повним локальним клоном репозиторію. Це не змінює окремий продуктовий контракт: persistent local workspace залишається рівноправним і незалежним режимом.
 
 Цільова послідовність:
 
@@ -417,17 +418,15 @@ GitNotes є наступним етапом MD-Editor для роботи з Git
 | 2026-12-13 | GitNotes `70b85f857bce9593fdb85bf2c647e87d36607a35` | Завершено Stage 0 source review; додано characterization assertion у `github-repository-loader.test.ts` | Підтверджені call graph, обов'язковий зв'язок remote baseline з documentId та очікувані API сценарії. Live network capture не виконувався. Runtime без змін |
 | 2026-12-13 | MD-Editor + GitNotes `526ad467d94de7e173b49ccf3a85742acee208bc` | Додано interoperability contract | Зафіксовано підтримку repository images, wiki-link syntax/backlinks, source preservation, code fences та різницю між repository assets і GitNotes note-owned attachments. Runtime змін немає |
 
-### Поточний статус
+### Поточний статус станом на 2026-12-20
 
-- Архітектурний напрямок remote-first: **затверджений**.
-- Сумісність з MD-Editor: **обов'язкова acceptance вимога для етапів 2 і 8; gaps задокументовані**.
+- Архітектурний напрямок remote-first для GitHub-backed workspaces: **затверджений**; persistent local workspace залишається окремим first-class режимом.
 - Етап 0 (контракти та baseline): **завершений**.
-- Етап 1 (remote manifest і дерево без blob bodies): **завершений**; branch-scoped manifest зберігається в IndexedDB, VFS/tree показує remote-only nodes без порожніх локальних документів, початкове підключення не завантажує blob bodies.
-- Етап 2 (fetch-on-open): **частково завершений**; remote-only Markdown та binary nodes матеріалізуються при відкритті, повторне відкриття використовує кеш, per-file loading/race guard і large-file confirmation реалізовані. MD-Editor wiki-link Preview/navigation і backlinks для матеріалізованих нотаток реалізовані. Markdown Preview завантажує remote-only repository images за SHA з branch manifest і кешує їх як звичайні binary VFS files; relative/root assets у raw HTML Preview та lazy restore open tabs залишаються.
-- Етапи 3–8: **не розпочаті**.
-- Реальні вимірювання production network / часів: **ще не виконані**.
-- Обмеження поточного проміжного стану: явний safe refresh досі завантажує повний blob snapshot; remote-only nodes не можна rename/move/delete до завершення manifest-based Working Tree overlay і sparse commit.
-- Characterization test Stage 0: **додано; CI run `49042288909` пройшов успішно**.
+- Етап 1 (metadata-only manifest і remote-only VFS tree): **завершений**.
+- Етап 2 (fetch-on-open): **частково завершений**. Remote-only Markdown і binary nodes матеріалізуються при відкритті; працюють кешування, per-file loading/race guard і large-file confirmation. Remote-only Markdown images завантажуються за branch-manifest SHA. Задокументовані залишки: relative/root asset resolution у raw HTML Preview та lazy restoration відкритих вкладок.
+- Remote-only Working Tree contract (A-07): **завершений**. Remote-only rename/move/delete, branch-scoped path overlays, tombstones, sparse commit, manifest reconciliation і explicit Markdown link rewriting мають unit/E2E coverage. Див. `docs/REMOTE-ONLY-WORKING-TREE-STAGE-7.md` та Stage 4 у `docs/ACTIVE-IMPLEMENTATION-PLAN-2026-12-16.md`.
+- Explicit safe refresh усе ще може завантажувати повний blob snapshot; це окремий request-count/performance follow-up, а не незавершеність remote-only rename/move/delete.
+- Production network/time profiling: **не виконано**.
 
 | 2026-12-13 | GitNotes `a7ecbd65c69702dcb4c334362a9b13083d66facd` | Stage 1: manifest contract and metadata reader | Added a validated metadata-only manifest contract and a GitHub tree reader that makes no blob requests. Unit tests cover metadata mapping and path/mode/size validation. CI run `49062243395` passed Unit tests, Chromium and Production build. |
 | 2026-12-13 | GitNotes `59bdd3da6ff8c828abb22f2e38beb95e82911c8b` | Test correction | Aligned the traversal-path assertion with the shared path validator's established error. CI run `49063215308` passed Unit tests, Chromium and Production build. |

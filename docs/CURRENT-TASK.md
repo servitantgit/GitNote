@@ -3,22 +3,31 @@
 Last checked: 2026-12-20 CET
 Repository: servitantgit/GitNote
 Branch: main
-Verified code HEAD: d1ea011ff6ccf2f17ac2e61c8cd335488cb4566f
+Verified HEAD: 2bd8bf8839deaa6c730222eaf5a34d1da36a80a5
 
-## Completed
+## Completed task
 
-The approved transfer from `refactor/finish-app-workflow-extraction` is implemented on `main`.
+Independent architecture/reliability audit of the current main and reconciliation of stale project documentation, preserving all approved product decisions.
 
-- Extracted document opening into `src/app/controllers/document-open-workflow-controller.ts`.
-- Extracted note deletion lifecycle into `src/app/controllers/note-document-operations-controller.ts`.
-- Added focused unit tests for both controllers, covering local/remote opening, internal links, missing files, exit guards, deletion and storage errors.
-- Kept React state and UI composition in `App.tsx`; wired the workflows through `useApplicationController`.
-- Follow-up cleanup removed unused declarations reported by TypeScript.
+## Audit scope and result
+
+- Verified the targeted App workflow extraction plan: binary document opening, file-node/internal-link opening, note deletion, focused tests and documentation are complete on main.
+- Confirmed that this plan is a targeted workflow extraction, not a blanket App.tsx line-count target or a declaration that all application orchestration has been removed.
+- Reviewed application composition/controllers, workspace persistence, document viewer lifecycle, scroll coverage, GitHub mutation coordination and current OAuth handlers.
+- Identified open follow-ups A-09 (scroll/reflow E2E), A-10 (multi-browser-tab workspace snapshot semantics), A-11 (hidden viewer profiling/App orchestration) and A-12 (OAuth security review).
+- Corrected contradictory/stale architecture, remote-only Working Tree, sync research, project memory and handoff documentation.
+- No new runtime defect was confirmed in this static audit. No runtime code or product behavior was changed.
 
 ## Verification
 
-Code SHA `d1ea011ff6ccf2f17ac2e61c8cd335488cb4566f` passed all five CI jobs in run `50669833316`: Unit tests, Production build, Chromium E2E, Firefox smoke and WebKit smoke.
+Main SHA `2bd8bf8839deaa6c730222eaf5a34d1da36a80a5`.
+CI run `50670468225` (#1150): Unit tests, Production build, Chromium E2E, Firefox smoke, WebKit smoke and Cloudflare Pages deployment all succeeded.
 
-## Remaining closure
+## Follow-up priorities
 
-Update and verify the architecture documentation, then run CI on the documentation commit. Do not delete `refactor/finish-app-workflow-extraction` until that final CI is green and the selected implementation is confirmed on `main`. No next implementation task is approved here.
+1. Add semantic-anchor browser coverage for width reflow, wrapped text, image loading and Source/Live/Source transitions (A-09).
+2. Define whether persisted workspace snapshots are shared or browser-tab-specific, then add a deterministic two-tab reproduction before choosing a fix (A-10).
+3. Profile several large Office/PDF tabs before changing hidden-viewer lifecycle (A-11).
+4. Perform a separate OAuth security review before changing scopes, token delivery, PKCE or revocation behavior (A-12).
+
+No runtime implementation task is started by this audit. Preserve the approved local/GitHub workspace model, explicit Save versus Commit behavior, global tab identity, remote-first lazy loading, branch-scoped operations and logout cleanup contract.
