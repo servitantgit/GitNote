@@ -22,7 +22,7 @@ describe('generateWorkingTreeCommitMessage', () => {
       change('added', 'Notes/two.md'),
       change('added', 'Notes/three.md'),
       change('added', 'Assets/logo.png'),
-    ])).toBe('Додано 3 файли до папці «Notes»; Додано файл «Assets/logo.png»');
+    ])).toBe('Додано 3 файли до папки «Notes»; Додано файл «Assets/logo.png»');
   });
 
   it('describes root-level additions without inventing a folder name', () => {
@@ -32,7 +32,7 @@ describe('generateWorkingTreeCommitMessage', () => {
       change('added', 'three.md'),
       change('added', 'four.md'),
       change('added', 'five.md'),
-    ])).toBe('Додано 5 файлів до кореневій папці');
+    ])).toBe('Додано 5 файлів до кореневої папки');
   });
 
   it('describes updates, deletions and moves together', () => {

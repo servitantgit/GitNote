@@ -5,11 +5,6 @@ function parentFolder(path: string): string {
   return separator < 0 ? '' : path.slice(0, separator);
 }
 
-function folderLabel(path: string): string {
-  const folder = parentFolder(path);
-  return folder ? `папки «${folder}»` : 'кореневої папки';
-}
-
 function fileCount(count: number): string {
   const word = count === 1 ? 'файл' : count >= 2 && count <= 4 ? 'файли' : 'файлів';
   return `${count} ${word}`;
@@ -34,7 +29,10 @@ function describeGrouped(
       const action = verb === 'Додано' ? 'Додано файл' : verb === 'Видалено' ? 'Видалено файл' : 'Оновлено файл';
       return `${action} «${items[0].path}»`;
     }
-    return `${verb} ${fileCount(items.length)} ${preposition} ${folder ? `папці «${folder}»` : 'кореневій папці'}`;
+    const destination = preposition === 'до'
+      ? (folder ? `папки «${folder}»` : 'кореневої папки')
+      : (folder ? `папці «${folder}»` : 'кореневій папці');
+    return `${verb} ${fileCount(items.length)} ${preposition} ${destination}`;
   });
 }
 
