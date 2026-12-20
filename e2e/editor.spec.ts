@@ -994,7 +994,7 @@ test('renames and moves VFS nodes atomically and recursively removes linked docu
 test('keeps independent scroll positions for two notes across all editor modes', async ({ page }) => {
   const editor = page.locator('.cm-content');
   const source = page.locator('.cm-scroller');
-  const tabs = page.getByRole('tab');
+  const tabs = page.locator('.document-tabs [role="tab"]');
 
   await createNoteFromMenu(page);
   await expect(tabs).toHaveCount(1);
