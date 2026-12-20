@@ -47,10 +47,6 @@ function createCommands(initial: WorkspaceSnapshot) {
         activeTabId: snapshot.activeTabId === tabId ? (tabs[0]?.id ?? null) : snapshot.activeTabId,
       };
     },
-    openTab(tab: WorkspaceTab) {
-      const tabs = [...snapshot.tabs.filter(item => item.id !== tab.id), tab];
-      snapshot = { ...snapshot, tabs, activeTabId: tab.id };
-    },
   };
 }
 
@@ -72,7 +68,7 @@ function createDependencies(overrides: Partial<ApplicationStartupDependencies> =
 }
 
 describe('initializeApplicationWorkspace', () => {
-  it('hydrates Zustand, registers the local repository and opens the first note on a new workspace', async () => {
+  it('hydrates Zustand and registers the local repository without opening a startup tab', async () => {
     const commands = createCommands({
       repositories: [],
       tabs: [],
@@ -85,9 +81,8 @@ describe('initializeApplicationWorkspace', () => {
 
     expect(result?.notes).toEqual([note]);
     expect(commands.getSnapshot().repositories).toEqual([localRepository]);
-    expect(commands.getSnapshot().tabs).toMatchObject([
-      { id: 'note:note-1', documentType: 'note', documentId: 'note-1' },
-    ]);
+    expect(commands.getSnapshot().tabs).toEqual([]);
+    expect(commands.getSnapshot().activeTabId).toBeNull();
     expect(dependencies.persistWorkspace).toHaveBeenCalledOnce();
   });
 
@@ -116,7 +111,8 @@ describe('initializeApplicationWorkspace', () => {
     await initializeApplicationWorkspace(commands, dependencies);
 
     expect(commands.getSnapshot().tabs.map(tab => tab.id)).toEqual(['note:note-1']);
-    expect(commands.getSnapshot().activeTabId).toBe('note:note-1');
+    expect(commands.getSnapshot().tabs).toEqual([]);
+    expect(commands.getSnapshot().activeTabId).toBeNull();
   });
 
   it('does not publish workspace state when startup is cancelled during loading', async () => {
