@@ -25,10 +25,9 @@ export async function replaceWorkspaceMarkdownIndexEntry(
   repositoryId: string,
   branch: string,
   input: WorkspaceMarkdownIndexInput,
-  existingPaths: ReadonlySet<string>,
 ): Promise<void> {
   const document = createWorkspaceLinkIndexDocument(
-    repositoryId, branch, input.path, input.content, input.sourceVersion, existingPaths,
+    repositoryId, branch, input.path, input.content, input.sourceVersion,
   );
   const id = workspaceLinkIndexId(repositoryId, branch, input.path);
   await database.transaction('rw', database.workspaceLinkIndex, database.workspaceLinkDependencies, async () => {
@@ -47,12 +46,11 @@ export async function rebuildWorkspaceMarkdownIndex(
   repositoryId: string,
   branch: string,
   inputs: WorkspaceMarkdownIndexInput[],
-  existingPaths: ReadonlySet<string>,
   manifestVersion: string,
 ): Promise<void> {
   const documents: WorkspaceLinkIndexDocument[] = inputs.map(input =>
     createWorkspaceLinkIndexDocument(
-      repositoryId, branch, input.path, input.content, input.sourceVersion, existingPaths,
+      repositoryId, branch, input.path, input.content, input.sourceVersion,
     ),
   );
   const snapshot = buildWorkspaceLinkIndex(documents);
@@ -124,14 +122,12 @@ export async function indexWorkspaceMarkdownNote(note: {
 }): Promise<void> {
   if (!note.path || !/\.(?:md|markdown|mdown|mkd)$/i.test(note.path)) return;
   const branch = await resolveWorkspaceLinkIndexBranch(note.repositoryId);
-  const nodes = await database.fileNodes.where('repositoryId').equals(note.repositoryId).toArray();
-  const existingPaths = new Set(nodes.map(node => node.path));
   await replaceWorkspaceMarkdownIndexEntry(
     note.repositoryId, branch, {
       path: note.path,
       content: note.content,
       sourceVersion: `${note.updatedAt}:${note.baseSha ?? ''}`,
-    }, existingPaths,
+    },
   );
 }
 
@@ -147,7 +143,6 @@ export async function removeWorkspaceMarkdownIndexNote(repositoryId: string, pat
 export async function ensureLocalWorkspaceMarkdownIndex(
   repositoryId: string,
   notes: Array<{ path?: string; content: string; updatedAt: number; baseSha?: string }>,
-  existingPaths: ReadonlySet<string>,
 ): Promise<string> {
   const branch = await resolveWorkspaceLinkIndexBranch(repositoryId);
   const version = await getWorkspaceMarkdownIndexVersion(repositoryId, branch);
