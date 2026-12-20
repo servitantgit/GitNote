@@ -745,14 +745,18 @@ export function App() {
       const indexVersion = await getWorkspaceMarkdownIndexVersion(repositoryId, branch);
       if (indexVersion?.status !== 'ready' || indexVersion.manifestVersion !== manifest.headSha) {
         // A new remote HEAD requires one index refresh. Unchanged HEADs never trigger blob reads here.
-        const [cachedNotes, pathOperations] = await Promise.all([
+        const [cachedNotes, pathOperations, workspaceNodes] = await Promise.all([
           database.notes.where('repositoryId').equals(repositoryId).toArray(),
           database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray(),
+          database.fileNodes.where('repositoryId').equals(repositoryId).toArray(),
         ]);
         const pathChanges = new Map(pathOperations.flatMap(operation =>
           operation.currentPath ? [[operation.sourcePath, operation.currentPath] as const] : [],
         ));
-        const existingPaths = new Set(manifest.files.map(file => file.path));
+        const existingPaths = new Set([
+          ...manifest.files.map(file => file.path),
+          ...workspaceNodes.map(node => node.path),
+        ]);
         const remoteMarkdownFiles = manifest.files.filter(file =>
           file.kind === 'note' && isRemoteMarkdownPath(file.path) && !materializedPaths.has(file.path),
         );
