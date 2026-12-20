@@ -6,6 +6,14 @@ import { createRemotePathOperation, deleteRemotePathOperation, moveRemotePathOpe
 import { normalizeWorkspacePath, parentWorkspacePath, validateWorkspaceName, workspacePathName } from '../../core/domain/workspace-file-system';
 import { database } from './database';
 import { rewriteWorkspaceMarkdownLinks } from './markdown-workspace-links';
+import {
+  ensureLocalWorkspaceMarkdownIndex,
+  findIndexedWorkspaceMarkdownDependents,
+  getWorkspaceMarkdownIndexVersion,
+  indexWorkspaceMarkdownNote,
+  removeWorkspaceMarkdownIndexNote,
+  resolveWorkspaceLinkIndexBranch,
+} from './workspace-link-index-store';
 
 export type RemoteWorkspaceImportFile =
   | { path: string; sha: string; mode: '100644' | '100755'; kind: 'note'; content: string }
@@ -540,6 +548,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
   private async relocate(repositoryId: string, oldPath: string, newPath: string): Promise<void> {
     const normalizedNew = normalizeWorkspacePath(newPath);
     if (!normalizedNew) throw new Error('A destination path is required.');
+    const changedNotes: Array<{ note: DocumentRecord; previousPath: string }> = [];
     await database.transaction(
       'rw', database.fileNodes, database.notes, database.binaryDocuments,
       database.remoteManifests, database.remotePathOperations,
@@ -566,8 +575,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
         normalizedNew + node.path.slice(oldPath.length),
       ]));
       const existingPaths = new Set(nodes.map(node => node.path));
-      const [repositoryNotes, pathOperations, manifests] = await Promise.all([
-        database.notes.where('repositoryId').equals(repositoryId).toArray(),
+      const [pathOperations, manifests] = await Promise.all([
         database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray(),
         database.remoteManifests.where('repositoryId').equals(repositoryId).toArray(),
       ]);
@@ -594,15 +602,29 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
         await database.remotePathOperations.put(createRemotePathOperation(repositoryId, manifestFile, destinationPath, now));
       }
 
-      for (const note of repositoryNotes) {
+      const branch = await resolveWorkspaceLinkIndexBranch(repositoryId);
+      const indexVersion = await getWorkspaceMarkdownIndexVersion(repositoryId, branch);
+      if (indexVersion?.status !== 'ready') {
+        // One-time backfill for repositories that predate the dependency index.
+        const existingNotes = await database.notes.where('repositoryId').equals(repositoryId).toArray();
+        await ensureLocalWorkspaceMarkdownIndex(repositoryId, existingNotes, existingPaths);
+      }
+      const movedMarkdownPaths = new Set(moving
+        .filter(node => node.kind === 'file' && /\\.(?:md|markdown|mdown|mkd)$/i.test(node.path))
+        .map(node => node.path));
+      const candidatePaths = await findIndexedWorkspaceMarkdownDependents(
+        repositoryId, branch, pathChanges, movedMarkdownPaths,
+      );
+      const candidateNotes = (await Promise.all(candidatePaths.map(path =>
+        database.notes.where('[repositoryId+path]').equals([repositoryId, path]).first(),
+      ))).filter((note): note is DocumentRecord => Boolean(note));
+
+      for (const note of candidateNotes) {
         if (!note.path) continue;
+        const previousPath = note.path;
         const updatedPath = pathChanges.get(note.path) ?? note.path;
         const updatedContent = rewriteWorkspaceMarkdownLinks(
-          note.content,
-          note.path,
-          updatedPath,
-          pathChanges,
-          existingPaths,
+          note.content, note.path, updatedPath, pathChanges, existingPaths,
         );
         if (updatedPath !== note.path || updatedContent !== note.content) {
           if (updatedContent !== note.content && note.syncState !== 'conflict') {
@@ -612,6 +634,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
           note.content = updatedContent;
           note.updatedAt = now;
           await database.notes.put(note);
+          changedNotes.push({ note: { ...note }, previousPath });
         }
       }
 
@@ -633,6 +656,10 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
         }
       }
     });
+    for (const { note, previousPath } of changedNotes) {
+      if (previousPath !== note.path) await removeWorkspaceMarkdownIndexNote(repositoryId, previousPath);
+      await indexWorkspaceMarkdownNote(note);
+    }
   }
 }
 
