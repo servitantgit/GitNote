@@ -8,6 +8,7 @@ import { database } from './database';
 import { rewriteWorkspaceMarkdownLinks } from './markdown-workspace-links';
 import {
   ensureLocalWorkspaceMarkdownIndex,
+  rebuildWorkspaceMarkdownIndex,
   findIndexedWorkspaceMarkdownDependents,
   getWorkspaceMarkdownIndexVersion,
   indexWorkspaceMarkdownNote,
@@ -23,6 +24,8 @@ export type RemoteWorkspaceImportFile =
 export async function importRemoteWorkspaceFiles(
   repositoryId: string,
   files: RemoteWorkspaceImportFile[],
+  branch = 'main',
+  manifestVersion = files.map(file => file.sha).join('|'),
 ): Promise<{ noteCount: number; binaryCount: number }> {
   if (!repositoryId.trim()) throw new Error('A repository ID is required.');
   const paths = new Set<string>();
@@ -121,6 +124,14 @@ export async function importRemoteWorkspaceFiles(
     if (binaries.length) await database.binaryDocuments.bulkAdd(binaries);
     if (remoteFiles.length) await database.remoteFiles.bulkAdd(remoteFiles);
   });
+  const markdownInputs = notes.map(note => ({
+    path: note.path ?? '',
+    content: note.content,
+    sourceVersion: note.baseSha ?? String(note.updatedAt),
+  }));
+  await rebuildWorkspaceMarkdownIndex(
+    repositoryId, branch, markdownInputs, new Set([...folders.keys(), ...nodes.map(node => node.path)]), manifestVersion,
+  );
   return { noteCount: notes.length, binaryCount: binaries.length };
 }
 
