@@ -63,7 +63,7 @@ export async function initializeApplicationWorkspace(
   if (isCancelled()) return null;
 
   let notes = [...documentMetas];
-  const legacyWelcomeNote = notes.find(note => isLegacyPristineWelcomeNote(note, 'local-workspace'));
+  const legacyWelcomeNote = notes.find(note => isLegacyWelcomeNote(note, 'local-workspace'));
   if (legacyWelcomeNote) {
     const migratedNote = await dependencies.updateWelcomeNote(
       legacyWelcomeNote,
