@@ -856,6 +856,70 @@ export function App() {
     setNotes, setBinaryDocumentRecords, setBinaryUiState, setStorageError, setWorkingTreeNotice, setWorkingTreeError,
   ]);
 
+  const documentOpenWorkflowDependencies = useMemo(() => ({
+    localRepositoryId: LOCAL_REPOSITORY_ID,
+    getWorkspace: () => workspace,
+    getNotes: () => notesRef.current,
+    getFileNodes: () => fileNodes,
+    getActiveNote: () => activeNote,
+    getActiveTab: () => activeTab,
+    getBinaryDocuments: () => binaryDocumentRecords,
+    readBinaryDocument: (id: string) => binaryDocumentSource.read(id),
+    setBinaryDocuments: setBinaryDocumentRecords,
+    setBinaryUiState,
+    openTab: workspaceSession.commands.openTab,
+    persistWorkspace,
+    remoteOpen,
+    refreshRemoteDocument: (documentId: string, documentType: 'note' | 'binary', repositoryId: string, branch: string, sequence: number) =>
+      refreshRemoteDocumentRef.current?.(documentId, documentType, repositoryId, branch, sequence) ?? Promise.resolve(),
+    setStartupRemoteTab: (key: string) => { startupRemoteTabRef.current = key; },
+    requestConfirmation: requestWorkspaceConfirmation,
+    refreshFileNodes,
+    setNotes,
+    openNote,
+    onFileOpened: () => {
+      if (window.matchMedia('(max-width: 700px)').matches) setSidebarOpen(false);
+    },
+    setStorageError,
+    listWorkspaceTree,
+    resolveLinkPath: resolveWorkspaceLinkPath,
+    getOrigin: () => window.location.origin,
+    getAccessToken: readGitHubAccessToken,
+    createGitHubClient: (token: string, owner: string, repository: string) => new GitHubClient(token, owner, repository),
+    createManifest: createGitHubRepositoryManifest,
+    getManifest: (repositoryId: string, branch: string) => remoteManifestStore.get(repositoryId, branch),
+    persistManifestWorkspace: persistRemoteManifestWorkspace,
+    isLogoutInProgress: () => logoutInProgressRef.current,
+  }), [
+    workspace, fileNodes, activeNote, activeTab, binaryDocumentRecords, remoteOpen,
+    workspaceSession.commands, persistWorkspace, requestWorkspaceConfirmation,
+    refreshFileNodes, openNote, setNotes, setBinaryDocumentRecords, setBinaryUiState,
+  ]);
+
+  const noteDocumentOperationsDependencies = useMemo(() => ({
+    getActiveNote: () => activeNote,
+    getNotes: () => notes,
+    requestConfirmation: requestWorkspaceConfirmation,
+    invalidatePendingSave: documentSave.invalidatePendingSave,
+    removeWorkspaceFile: (repositoryId: string, path: string) => workspaceFileSystem.remove(repositoryId, path),
+    removeDocument: (documentId: string) => documentSource.remove(documentId),
+    deleteScrollPosition: (documentId: string) => { scrollPositionsRef.current.delete(documentId); },
+    dirtyNoteIds: dirtyNoteIds.current,
+    dirtyTitleNoteIds: dirtyTitleNoteIds.current,
+    closeTab: workspaceSession.commands.closeTab,
+    makeReplacementNote: () => makeNote('Без назви', '', 'Notes', LOCAL_REPOSITORY_ID),
+    createWorkspaceDocument: (note: DocumentRecord, path: string) => workspaceFileSystem.createDocument(note, path),
+    setNotes,
+    openTab: workspaceSession.commands.openTab,
+    getWorkspaceSnapshot: workspaceSession.commands.getSnapshot,
+    persistWorkspace,
+    refreshFileNodes,
+    setStorageError,
+  }), [
+    activeNote, notes, requestWorkspaceConfirmation, documentSave.invalidatePendingSave,
+    workspaceSession.commands, persistWorkspace, refreshFileNodes,
+  ]);
+
   const applicationController = useApplicationController({
     commands: workspaceSession.commands,
     startup: startupDependencies,
@@ -866,6 +930,8 @@ export function App() {
     treeOperations: treeOperationsDependencies,
     binaryDocumentOperations: binaryDocumentOperationsDependencies,
     githubCommitWorkflows: githubCommitWorkflowsDependencies,
+    documentOpen: documentOpenWorkflowDependencies,
+    noteDocumentOperations: noteDocumentOperationsDependencies,
     onStartupPreferencesLoaded: handleStartupPreferencesLoaded,
     onStartupLoaded: handleStartupLoaded,
     onStartupError: handleStartupError,
@@ -932,179 +998,7 @@ export function App() {
 
   const { createFolder, renameTreeNode, moveTreeNode, deleteTreeNode } = applicationController.tree;
   const { createOfficeDocument, importBinaryDocument, saveBinaryDocument, deleteActiveBinaryDocument } = applicationController.binaryDocuments;
-
-  const openBinaryDocument = useCallback(async (id: string) => {
-    remoteOpen.invalidate();
-    if (!workspace) return;
-    try {
-      let document = binaryDocumentRecords[id];
-      if (!document) {
-        document = await binaryDocumentSource.read(id);
-        setBinaryDocumentRecords(current => ({ ...current, [id]: document! }));
-      }
-      const snapshot = workspace;
-      const repository = snapshot.repositories.find(item => item.id === document.repositoryId);
-      const existing = snapshot.tabs.find(tab => workspaceTabDocumentType(tab) === 'binary' && workspaceTabDocumentId(tab) === id);
-      const branch = existing?.branch ?? repository?.selectedBranch ?? repository?.defaultBranch ?? 'main';
-      workspaceSession.commands.openTab(tabForBinary(document, branch));
-      persistWorkspace();
-      setBinaryUiState(current => ({ ...current, [id]: current[id] ?? { dirty: false, saveState: 'saved', printRequest: 0, downloadRequest: 0 } }));
-      setStorageError(null);
-      const sequence = remoteOpen.beginOperation();
-      startupRemoteTabRef.current = `binary:${id}:${branch}`;
-      void refreshRemoteDocumentRef.current?.(id, 'binary', document.repositoryId, branch, sequence);
-    } catch (error) {
-      setStorageError(error instanceof Error ? error.message : 'Не вдалося відкрити документ.');
-    }
-  }, [binaryDocumentRecords, persistWorkspace, workspace, workspaceSession.commands]);
-
-  const openFileNode = useCallback(async (node: WorkspaceFileNode) => {
-    try {
-      if (!node.documentId) {
-        const repository = workspace?.repositories.find(item => item.id === node.repositoryId);
-        if (!repository || node.repositoryId === LOCAL_REPOSITORY_ID) {
-          throw new Error(`Локальний файл "${node.path}" не має документа.`);
-        }
-        await remoteOpen.openRemoteFile({
-          node,
-          repository,
-          confirmLargeFile: requestWorkspaceConfirmation,
-          getActiveRepositoryId: () => workspace?.activeRepositoryId ?? null,
-          refreshFileNodes,
-          onNoteMaterialized: note => setNotes(current => current.some(item => item.id === note.id)
-            ? current.map(item => item.id === note.id ? note : item)
-            : [...current, note]),
-          openNote,
-          openBinaryDocument,
-        });
-      } else {
-        const note = notes.find(item => item.id === node.documentId);
-        if (note) openNote(note);
-        else await openBinaryDocument(node.documentId);
-      }
-      setStorageError(null);
-      if (window.matchMedia('(max-width: 700px)').matches) setSidebarOpen(false);
-    } catch (error) {
-      setStorageError(error instanceof Error ? error.message : `Не вдалося відкрити "${node.path}".`);
-    }
-  }, [notes, openNote, openBinaryDocument, workspace, refreshFileNodes, requestWorkspaceConfirmation, remoteOpen.openRemoteFile]);
-
-  const openWorkspaceLink = useCallback((target: string): boolean => {
-    if (!activeNote?.path) return false;
-    const repositoryId = activeNote.repositoryId;
-    const path = resolveWorkspaceLinkPath(activeNote.path, target, window.location.origin);
-    if (!path) return false;
-    const node = fileNodes.find(item => item.repositoryId === repositoryId && item.kind === 'file' && item.path === path);
-    if (node) {
-      void openFileNode(node);
-      return true;
-    }
-
-    const repository = workspace?.repositories.find(item => item.id === repositoryId);
-    if (!repository || repositoryId === LOCAL_REPOSITORY_ID) {
-      void listWorkspaceTree(repositoryId).then(nodes => {
-        const refreshedNode = nodes.find(item => item.repositoryId === repositoryId && item.kind === 'file' && item.path === path);
-        if (refreshedNode) {
-          void openFileNode(refreshedNode);
-          return;
-        }
-        setStorageError(`Файл "${path}" не знайдено в активному робочому просторі.`);
-      }).catch(error => {
-        setStorageError(error instanceof Error ? error.message : `Не вдалося відкрити файл "${path}".`);
-      });
-      return true;
-    }
-
-    const token = readGitHubAccessToken();
-    if (!token) {
-      setStorageError('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
-      return true;
-    }
-
-    // The source tab owns its branch context, independently of the repository picker.
-    const branch = activeTab?.repositoryId === repositoryId
-      ? activeTab.branch
-      : repository.selectedBranch ?? repository.defaultBranch;
-    const diagnostic = {
-      remoteTree: 'not requested',
-      remoteFile: 'not checked',
-      blobDownload: 'not started',
-      localCache: 'not updated',
-      documentOpen: 'not started',
-    };
-    void (async () => {
-      const client = new GitHubClient(token, repository.owner, repository.name);
-      diagnostic.remoteTree = 'requesting';
-      const snapshot = await client.getRepositorySnapshot(branch);
-      if (logoutInProgressRef.current) return;
-      diagnostic.remoteTree = `loaded; head=${snapshot.headSha}; files=${snapshot.files.length}`;
-      const currentManifest = createGitHubRepositoryManifest(repositoryId, branch, snapshot);
-      const storedManifest = await remoteManifestStore.get(repositoryId, branch);
-      if (logoutInProgressRef.current) return;
-      if (!storedManifest || storedManifest.headSha === currentManifest.headSha) {
-        await persistRemoteManifestWorkspace(currentManifest);
-      }
-      const remoteFile = snapshot.files.find(file => file.path === path);
-      if (!remoteFile) {
-        diagnostic.remoteFile = 'not found (exact, case-sensitive path match)';
-        const filename = path.split('/').at(-1)?.toLowerCase();
-        const similarPaths = snapshot.files
-          .filter(file => file.path.split('/').at(-1)?.toLowerCase() === filename)
-          .map(file => file.path)
-          .slice(0, 10);
-        throw new Error(`Target path is absent from the returned Git tree. Same-filename paths: ${similarPaths.join(' | ') || '(none)'}`);
-      }
-      diagnostic.remoteFile = `found; sha=${remoteFile.sha}; size=${remoteFile.size}; mode=${remoteFile.mode}`;
-      const remoteNode: WorkspaceFileNode = {
-        id: `remote:${repositoryId}:${path}`,
-        repositoryId,
-        path,
-        parentPath: parentWorkspacePath(path),
-        name: workspacePathName(path),
-        kind: 'file',
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
-      await remoteOpen.openRemoteFile({
-        node: remoteNode,
-        repository: { ...repository, selectedBranch: branch },
-        onProgress: (stage, detail) => { diagnostic[stage] = detail; },
-        requireActiveRepository: false,
-        confirmLargeFile: requestWorkspaceConfirmation,
-        getActiveRepositoryId: () => workspace?.activeRepositoryId ?? null,
-        refreshFileNodes,
-        onNoteMaterialized: note => setNotes(current => current.some(item => item.id === note.id)
-          ? current.map(item => item.id === note.id ? note : item)
-          : [...current, note]),
-        openNote,
-        openBinaryDocument,
-      });
-    })().catch(error => {
-      if (logoutInProgressRef.current) return;
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      const apiDetails = error instanceof GitHubApiError
-        ? `\nhttpStatus: ${error.status}\napiEndpoint: ${error.endpoint}`
-        : '';
-      const details = [
-        'GitNotes internal-link diagnostic',
-        `repositoryId: ${repositoryId}`,
-        `repository: ${repository.owner}/${repository.name}`,
-        `branch: ${branch}`,
-        `sourceNote: ${activeNote.path}`,
-        `originalTarget: ${target}`,
-        `resolvedPath: ${path}`,
-        'localTreeBeforeLookup: miss',
-        `remoteTree: ${diagnostic.remoteTree}`,
-        `remoteFile: ${diagnostic.remoteFile}`,
-        `blobDownload: ${diagnostic.blobDownload}`,
-        `localCache: ${diagnostic.localCache}`,
-        `documentOpen: ${diagnostic.documentOpen}`,
-        `error: ${errorMessage}${apiDetails}`,
-      ].join('\n');
-      setStorageError(details);
-    });
-    return true;
-  }, [activeNote, activeTab, fileNodes, openFileNode, openNote, openBinaryDocument, workspace, remoteOpen.openRemoteFile, refreshFileNodes, requestWorkspaceConfirmation]);
+  const { openBinaryDocument, openFileNode, openWorkspaceLink } = applicationController.documentOpen;
 
   const closeTab = useCallback(async (tabId: string) => {
     const snapshot = workspace;
@@ -1120,35 +1014,7 @@ export function App() {
     persistWorkspace();
   }, [binaryUiState, persistWorkspace, requestWorkspaceConfirmation, workspace, workspaceSession.commands]);
 
-  const deleteActiveNote = useCallback(async () => {
-    if (!activeNote) return;
-    const confirmed = await requestWorkspaceConfirmation({ title: 'Видалити нотатку?', message: `«${activeNote.title}» буде видалено з локального сховища.`, confirmLabel: 'Видалити', danger: true });
-    if (!confirmed) return;
-    try {
-      documentSave.invalidatePendingSave();
-      if (activeNote.path) await workspaceFileSystem.remove(activeNote.repositoryId, activeNote.path);
-      else await documentSource.remove(activeNote.id);
-      scrollPositionsRef.current.delete(activeNote.id);
-      dirtyNoteIds.current.delete(activeNote.id);
-      dirtyTitleNoteIds.current.delete(activeNote.id);
-      workspaceSession.commands.closeTab(`note:${activeNote.id}`);
-      const remaining = notes.filter(note => note.id !== activeNote.id);
-      if (remaining.length === 0) {
-        const replacement = makeNote('Без назви', '', 'Notes', LOCAL_REPOSITORY_ID);
-        await workspaceFileSystem.createDocument(replacement, replacement.path!);
-        setNotes([replacement]);
-        workspaceSession.commands.openTab(tabForNote(replacement));
-      } else {
-        setNotes(remaining);
-        if (!workspaceSession.commands.getSnapshot().activeTabId) workspaceSession.commands.openTab(tabForNote(remaining[0]));
-      }
-      persistWorkspace();
-      await refreshFileNodes();
-      setStorageError(null);
-    } catch (error) {
-      setStorageError(error instanceof Error ? error.message : 'Не вдалося видалити нотатку.');
-    }
-  }, [activeNote, notes, persistWorkspace, refreshFileNodes, requestWorkspaceConfirmation, workspaceSession.commands]);
+  const { deleteActiveNote } = applicationController.noteDocuments;
 
   const addImageToNote = useCallback(async (noteId: string, file: File): Promise<string> => {
     try {

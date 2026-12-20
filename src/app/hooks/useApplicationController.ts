@@ -4,6 +4,8 @@ import { createRemoteWorkspaceSyncController, type RemoteWorkspaceSyncDependenci
 import { createWorkspaceTreeOperationsController, type WorkspaceTreeOperationsDependencies } from '../controllers/workspace-tree-operations-controller';
 import { createBinaryDocumentOperationsController, type BinaryDocumentOperationsDependencies } from '../controllers/binary-document-operations-controller';
 import { createGitHubCommitWorkflowController, type GitHubCommitWorkflowDependencies } from '../controllers/github-commit-workflow-controller';
+import { createDocumentOpenWorkflowController, type DocumentOpenWorkflowDependencies } from '../controllers/document-open-workflow-controller';
+import { createNoteDocumentOperationsController, type NoteDocumentOperationsDependencies } from '../controllers/note-document-operations-controller';
 import {
   createApplicationLogoutController,
   type ApplicationLogoutControllerDependencies,
@@ -30,6 +32,8 @@ export interface ApplicationControllerOptions {
   treeOperations: WorkspaceTreeOperationsDependencies;
   binaryDocumentOperations: BinaryDocumentOperationsDependencies;
   githubCommitWorkflows: GitHubCommitWorkflowDependencies;
+  documentOpen: DocumentOpenWorkflowDependencies;
+  noteDocumentOperations: NoteDocumentOperationsDependencies;
   onStartupPreferencesLoaded(preferences: ApplicationStartupResult['preferences']): void;
   onStartupLoaded(result: ApplicationStartupResult): void;
   onStartupError(error: unknown): void;
@@ -47,6 +51,8 @@ export function useApplicationController({
   treeOperations,
   binaryDocumentOperations,
   githubCommitWorkflows,
+  documentOpen,
+  noteDocumentOperations,
   onStartupPreferencesLoaded,
   onStartupLoaded,
   onStartupError,
@@ -63,6 +69,8 @@ export function useApplicationController({
   tree: ReturnType<typeof createWorkspaceTreeOperationsController>;
   binaryDocuments: ReturnType<typeof createBinaryDocumentOperationsController>;
   githubCommits: ReturnType<typeof createGitHubCommitWorkflowController>;
+  documentOpen: ReturnType<typeof createDocumentOpenWorkflowController>;
+  noteDocuments: ReturnType<typeof createNoteDocumentOperationsController>;
 } {
   useEffect(() => {
     let cancelled = false;
@@ -108,6 +116,14 @@ export function useApplicationController({
     () => createGitHubCommitWorkflowController(githubCommitWorkflows),
     [githubCommitWorkflows],
   );
+  const documentOpenWorkflowController = useMemo(
+    () => createDocumentOpenWorkflowController(documentOpen),
+    [documentOpen],
+  );
+  const noteDocumentOperationsController = useMemo(
+    () => createNoteDocumentOperationsController(noteDocumentOperations),
+    [noteDocumentOperations],
+  );
   const logoutController = useMemo(
     () => createApplicationLogoutController(logout),
     [logout],
@@ -124,7 +140,9 @@ export function useApplicationController({
       tree: treeOperationsController,
       binaryDocuments: binaryDocumentOperationsController,
       githubCommits: githubCommitWorkflowController,
+      documentOpen: documentOpenWorkflowController,
+      noteDocuments: noteDocumentOperationsController,
     }),
-    [repositoryController, logoutController, remoteDocumentRefreshController, remoteWorkspaceSyncController, treeOperationsController, binaryDocumentOperationsController, githubCommitWorkflowController],
+    [repositoryController, logoutController, remoteDocumentRefreshController, remoteWorkspaceSyncController, treeOperationsController, binaryDocumentOperationsController, githubCommitWorkflowController, documentOpenWorkflowController, noteDocumentOperationsController],
   );
 }
