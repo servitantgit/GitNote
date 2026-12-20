@@ -9,7 +9,7 @@ test('opens, saves and restores a Markdown note through IndexedDB', async ({ pag
   await page.goto('/app');
   await expect(page.getByText('GitNotes', { exact: true }).first()).toBeVisible();
   await expect(page.locator('.workspace-file-tree')).toBeVisible();
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
   await expect(page.getByRole('tab', { name: 'Source' })).toHaveAttribute('aria-selected', 'true');
 
   const title = 'Cross-browser smoke note';
