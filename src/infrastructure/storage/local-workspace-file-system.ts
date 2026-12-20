@@ -234,6 +234,9 @@ export async function cacheRemoteMarkdownLinkRewrites(
     },
   );
   for (const rewrite of rewrites) {
+    if (rewrite.sourcePath !== rewrite.currentPath) {
+      await removeWorkspaceMarkdownIndexNote(repositoryId, rewrite.sourcePath);
+    }
     await indexWorkspaceMarkdownNote({
       repositoryId, path: rewrite.currentPath, content: rewrite.content,
       updatedAt: Date.now(), baseSha: rewrite.sha,
