@@ -243,7 +243,7 @@ test('storage error alert follows light, dark and OLED theme colors', async ({ p
 test('empty workspace offers a direct path to create a note', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/app');
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
 
   await page.getByRole('button', { name: 'Закрити вкладку' }).click();
   const emptyState = page.getByRole('region', { name: 'Немає відкритого документа' });
