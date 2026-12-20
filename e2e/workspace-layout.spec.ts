@@ -256,6 +256,9 @@ test('empty workspace offers a direct path to create a note', async ({ page }, t
   });
 
   await emptyState.getByRole('button', { name: 'Створити нотатку' }).click();
+  const createDialog = page.getByRole('dialog', { name: 'Створити нотатку' });
+  await createDialog.getByLabel('Назва файлу').fill('Без назви');
+  await createDialog.getByRole('button', { name: 'Створити' }).click();
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Без назви');
   await expect(page.getByRole('tab', { name: /Без назви/ })).toHaveAttribute('aria-selected', 'true');
 });
@@ -270,6 +273,9 @@ test('narrow mobile top bar stays compact and document tabs scroll independently
   for (let index = 0; index < 4; index += 1) {
     await sidebar.getByRole('button', { name: 'Створити', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Створити нотатку' }).click();
+    const createDialog = page.getByRole('dialog', { name: 'Створити нотатку' });
+    await createDialog.getByLabel('Назва файлу').fill('Без назви');
+    await createDialog.getByRole('button', { name: 'Створити' }).click();
     await expect(page.getByLabel('Назва нотатки')).toHaveValue('Без назви');
   }
 
