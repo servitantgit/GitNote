@@ -4,7 +4,7 @@
 **Repository:** `servitantgit/GitNote` (exact spelling: singular `GitNote`)  
 **Primary branch:** `main`  
 **Production site:** https://gitnotes.pages.dev/  
-**Current main SHA at last check:** `dd86d322fb57ae8cb851fdf5568745595d8b5b89`  
+**Last verified implementation SHA:** `dd86d322fb57ae8cb851fdf5568745595d8b5b89` (PR #28 merge; later commits are documentation-only).  
 **Latest CI for that exact SHA:** run `50680056923` (#1195), completed successfully; Unit tests, Production build, Chromium E2E, Firefox smoke, WebKit smoke and Cloudflare Pages deployment all succeeded. [CI run](https://github.com/servitantgit/GitNote/actions/runs/50680056923).
 **Current plan state:** stages 3–5 in `docs/ACTIVE-IMPLEMENTATION-PLAN-2026-12-16.md` are complete. The separate Markdown link dependency index improvement was implemented and merged via PR #28; it does not reopen or extend that plan.
 
