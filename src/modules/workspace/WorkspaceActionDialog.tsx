@@ -10,6 +10,7 @@ type PromptRequest = {
   label: string;
   initialValue: string;
   placeholder?: string;
+  details?: string;
   confirmLabel: string;
 };
 
@@ -85,6 +86,7 @@ export function WorkspaceActionDialog({ request, onResolve }: Props) {
         {request.type === 'prompt' ? (
           <form className="workspace-action-form" onSubmit={submitPrompt}>
             <label htmlFor="workspace-action-value">{request.label}</label>
+            {request.details && <p className="workspace-action-details">{request.details}</p>}
             <input id="workspace-action-value" data-modal-autofocus value={value} placeholder={request.placeholder}
               onChange={event => setValue(event.target.value)} />
             <footer className="workspace-action-footer">
