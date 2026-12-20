@@ -16,6 +16,7 @@ import {
   findIndexedWorkspaceMarkdownDependents,
   getWorkspaceMarkdownIndexVersion,
   rebuildWorkspaceMarkdownIndex,
+  removeWorkspaceMarkdownIndexNote,
   replaceWorkspaceMarkdownIndexEntry,
 } from '../infrastructure/storage/workspace-link-index-store';
 import { DEFAULT_PREFERENCES, type AppPreferences } from '../modules/settings/preferences';
