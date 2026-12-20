@@ -729,7 +729,7 @@ export function App() {
     rename: (repositoryId: string, path: string, name: string) => workspaceFileSystem.rename(repositoryId, path, name),
     move: (repositoryId: string, path: string, targetParentPath: string) => workspaceFileSystem.move(repositoryId, path, targetParentPath),
     remove: (repositoryId: string, path: string) => workspaceFileSystem.remove(repositoryId, path),
-    prepareRemoteMarkdownLinkRewrite: async (repositoryId: string) => {
+    prepareRemoteMarkdownLinkRewrite: async (repositoryId: string, requestedPathChanges: ReadonlyMap<string, string>) => {
       if (repositoryId === LOCAL_REPOSITORY_ID) return null;
       if (!activeRepository || activeRepository.id !== repositoryId) throw new Error('Активний GitHub-репозиторій змінився. Повторіть переміщення.');
       const branch = activeRepository.selectedBranch ?? activeRepository.defaultBranch;
@@ -775,8 +775,18 @@ export function App() {
         );
       }
 
+      const currentPathOperations = await database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray();
+      const sourceByCurrentPath = new Map(currentPathOperations.flatMap(operation =>
+        operation.currentPath ? [[operation.currentPath, operation.sourcePath] as const] : [],
+      ));
+      const movedMarkdownPaths = new Set([...requestedPathChanges.keys()].filter(isRemoteMarkdownPath));
+      const indexedCandidates = await findIndexedWorkspaceMarkdownDependents(
+        repositoryId, branch, requestedPathChanges, movedMarkdownPaths,
+      );
+      const candidateSourcePaths = new Set(indexedCandidates.map(path => sourceByCurrentPath.get(path) ?? path));
       const candidateCount = manifest.files.filter(file =>
-        file.kind === 'note' && isRemoteMarkdownPath(file.path) && !materializedPaths.has(file.path),
+        file.kind === 'note' && isRemoteMarkdownPath(file.path)
+          && !materializedPaths.has(file.path) && candidateSourcePaths.has(file.path),
       ).length;
       return {
         candidateCount,
