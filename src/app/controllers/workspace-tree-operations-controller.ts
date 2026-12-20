@@ -45,7 +45,7 @@ export interface PreparedRemoteMarkdownLinkRewrite {
 
 export interface WorkspaceTreeOperationsDependencies {
   getContext(): WorkspaceTreeOperationsContext;
-  requestPrompt(options: { title: string; label: string; initialValue: string; confirmLabel: string }): Promise<string | null>;
+  requestPrompt(options: { title: string; label: string; initialValue: string; placeholder?: string; details?: string; confirmLabel: string }): Promise<string | null>;
   requestConfirmation(options: {
     title: string;
     message: string;
