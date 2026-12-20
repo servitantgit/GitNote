@@ -489,9 +489,22 @@ export function App() {
 
   const createNote = useCallback(async () => {
     if (saveState === 'loading') return;
-    const note = makeNote('Без назви', '', selectedFolderPath, activeRepositoryId);
+    const enteredName = await requestWorkspacePrompt({
+      title: 'Створити нотатку',
+      label: 'Назва файлу',
+      initialValue: '',
+      placeholder: 'Назва нотатки або назва.md',
+      details: `Розташування: ${selectedFolderPath || 'Корінь робочого простору'}`,
+      confirmLabel: 'Створити',
+    });
+    if (enteredName === null) return;
     try {
-      await workspaceFileSystem.createDocument(note, note.path!);
+      const safeName = validateWorkspaceName(enteredName);
+      const fileName = /\.md$/i.test(safeName) ? safeName : `${safeName}.md`;
+      const title = fileName.replace(/\.md$/i, '');
+      const path = selectedFolderPath ? `${selectedFolderPath}/${fileName}` : fileName;
+      const note = { ...makeNote(title, '', selectedFolderPath, activeRepositoryId), path };
+      await workspaceFileSystem.createDocument(note, path);
       setNotes(current => [note, ...current]);
       await refreshFileNodes();
       openNote(note);
@@ -499,7 +512,7 @@ export function App() {
     } catch (error) {
       setStorageError(error instanceof Error ? error.message : 'Не вдалося створити нотатку.');
     }
-  }, [activeRepositoryId, openNote, refreshFileNodes, saveState, selectedFolderPath]);
+  }, [activeRepositoryId, openNote, refreshFileNodes, requestWorkspacePrompt, saveState, selectedFolderPath]);
 
   const flushPendingNoteSaves = useCallback(async () => {
     const pending = notesRef.current.filter(note => dirtyNoteIds.current.has(note.id) || dirtyTitleNoteIds.current.has(note.id));
@@ -767,6 +780,7 @@ export function App() {
       workingTreeCommitting,
     }),
     createOfficeDocumentBlob,
+    requestPrompt: requestWorkspacePrompt,
     validateName: validateWorkspaceName,
     canImport: canImportDocument,
     listFolder: (repositoryId: string, path: string) => workspaceFileSystem.list(repositoryId, path),

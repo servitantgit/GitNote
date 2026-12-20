@@ -31,6 +31,7 @@ export interface BinaryDocumentOperationsDependencies {
   validateName(name: string): string;
   canImport(name: string, mediaType: string): boolean;
   listFolder(repositoryId: string, path: string): Promise<Array<{ name: string }>>;
+  requestPrompt(options: { title: string; label: string; initialValue: string; placeholder?: string; details?: string; confirmLabel: string }): Promise<string | null>;
   createBinaryDocument(document: BinaryDocumentRecord, path: string): Promise<unknown>;
   readBinaryDocument(id: string): Promise<BinaryDocumentRecord>;
   writeBinaryDocument(id: string, content: Blob): Promise<unknown>;
@@ -81,13 +82,21 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
       const repositoryId = context.activeRepositoryId;
       const targetFolder = context.selectedFolderPath || (repositoryId === dependencies.localRepositoryId ? 'Documents' : '');
       const definition = definitions[kind];
-      const existing = await dependencies.listFolder(repositoryId, targetFolder);
-      const occupied = new Set(existing.map(node => node.name.toLocaleLowerCase()));
       const extension = '.' + kind;
-      const stem = 'Без назви';
-      let title = stem + extension;
-      for (let suffix = 2; occupied.has(title.toLocaleLowerCase()); suffix += 1) {
-        title = stem + ' (' + suffix + ')' + extension;
+      const enteredName = await dependencies.requestPrompt({
+        title: 'Створити файл',
+        label: `Назва файлу (${extension})`,
+        initialValue: '',
+        placeholder: `Назва файлу або назва${extension}`,
+        details: `Розташування: ${targetFolder || 'Корінь робочого простору'}`,
+        confirmLabel: 'Створити',
+      });
+      if (enteredName === null) return;
+      const safeName = dependencies.validateName(enteredName);
+      const title = safeName.toLocaleLowerCase().endsWith(extension) ? safeName : safeName + extension;
+      const existing = await dependencies.listFolder(repositoryId, targetFolder);
+      if (existing.some(node => node.name.toLocaleLowerCase() === title.toLocaleLowerCase())) {
+        throw new Error(`Файл «${title}» уже існує в цій папці.`);
       }
       const content = await dependencies.createOfficeDocumentBlob(kind);
       const now = Date.now();

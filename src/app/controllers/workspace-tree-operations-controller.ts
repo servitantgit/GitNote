@@ -45,7 +45,7 @@ export interface PreparedRemoteMarkdownLinkRewrite {
 
 export interface WorkspaceTreeOperationsDependencies {
   getContext(): WorkspaceTreeOperationsContext;
-  requestPrompt(options: { title: string; label: string; initialValue: string; confirmLabel: string }): Promise<string | null>;
+  requestPrompt(options: { title: string; label: string; initialValue: string; placeholder?: string; details?: string; confirmLabel: string }): Promise<string | null>;
   requestConfirmation(options: {
     title: string;
     message: string;
@@ -155,9 +155,10 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       title: 'Створити папку',
       label: 'Назва папки',
       initialValue: '',
+      details: `Розташування: ${context.selectedFolderPath || 'Корінь робочого простору'}`,
       confirmLabel: 'Створити',
     });
-    if (!name) return;
+    if (name === null) return;
     try {
       await dependencies.createFolder(context.activeRepositoryId, context.selectedFolderPath, name);
       await dependencies.refreshFileNodes();

@@ -53,6 +53,7 @@ All notable changes to GitNotes are documented here.
 - Chromium regression coverage for Live layout, live rendering and bidirectional scroll synchronization.
 
 ### Fixed
+- Ask for Markdown, Office and folder names before creating workspace entries, show the target folder in the dialog, and create Markdown files directly at the requested path instead of generating a placeholder name that needs renaming. Add regression coverage for nested paths and name conflicts.
 - Scope persisted search indexing and exact/fuzzy queries to the active local or GitHub repository/branch workspace. Add an additive IndexedDB v15 migration and unit/browser regression coverage; update search copy to describe the actual scope.
 - Fix immediate Markdown dirty-marker updates: derive the file-tree M marker from the current note dirty state and subscribe the memoized status map to note changes, rather than relying only on the asynchronous Working Tree diff.
 - Fix mobile image zoom regression test viewport setup: synchronize Playwright's 390×844 viewport with Chromium two-touch emulation so tab clicks use the correct coordinates; retain all pinch/pan/reset assertions.

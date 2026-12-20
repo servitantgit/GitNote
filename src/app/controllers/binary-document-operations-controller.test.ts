@@ -60,6 +60,7 @@ function createHarness(overrides: Partial<BinaryDocumentOperationsDependencies> 
     setBinaryUiState: vi.fn(),
     setStorageError: vi.fn(),
     ...overrides,
+    requestPrompt: overrides.requestPrompt ?? vi.fn().mockResolvedValue('Без назви'),
   };
   return { controller: createBinaryDocumentOperationsController(dependencies), dependencies };
 }
@@ -82,16 +83,29 @@ describe('binary document operations controller', () => {
     expect(harness.dependencies.setStorageError).toHaveBeenLastCalledWith(null);
   });
 
-  it('chooses a non-conflicting name when creating an Office document', async () => {
+  it('creates an Office document using the filename entered before creation', async () => {
+    const harness = createHarness({ requestPrompt: vi.fn().mockResolvedValue('Quarterly report') });
+    await harness.controller.createOfficeDocument('docx');
+
+    expect(harness.dependencies.requestPrompt).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Створити файл',
+      label: 'Назва файлу (.docx)',
+      details: 'Розташування: Documents',
+    }));
+    expect(harness.dependencies.createBinaryDocument).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Quarterly report.docx', path: 'Documents/Quarterly report.docx' }),
+      'Documents/Quarterly report.docx',
+    );
+  });
+
+  it('rejects an Office filename that already exists instead of silently generating another name', async () => {
     const harness = createHarness({
-      listFolder: vi.fn().mockResolvedValue([{ name: 'Без назви.docx' }, { name: 'Без назви (2).docx' }]),
+      listFolder: vi.fn().mockResolvedValue([{ name: 'Без назви.docx' }]),
     });
     await harness.controller.createOfficeDocument('docx');
 
-    expect(harness.dependencies.createBinaryDocument).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Без назви (3).docx' }),
-      'Documents/Без назви (3).docx',
-    );
+    expect(harness.dependencies.createBinaryDocument).not.toHaveBeenCalled();
+    expect(harness.dependencies.setStorageError).toHaveBeenCalledWith('Файл «Без назви.docx» уже існує в цій папці.');
   });
 
   it('imports only supported files and persists the resulting binary tab', async () => {
