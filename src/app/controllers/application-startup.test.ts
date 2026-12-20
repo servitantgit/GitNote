@@ -117,7 +117,7 @@ describe('initializeApplicationWorkspace', () => {
     const legacy: DocumentRecord = {
       ...note,
       title: 'Моя перша нотатка',
-      content: '# Моя перша нотатка\\n\\nGitNotes — робочий простір для нотаток і документів із Git-контролем версій.\\n\\n- Source: редагування Markdown\\n- Live: Source і Preview поруч із синхронізованою прокруткою\\n- Preview: режим читання',
+      content: '# Моя перша нотатка\n\nGitNotes — робочий простір для нотаток і документів із Git-контролем версій.\n\n- Source: редагування Markdown\n- Live: Source і Preview поруч із синхронізованою прокруткою\n- Preview: режим читання',
     };
     const savedTab: WorkspaceTab = {
       id: 'note:note-1', repositoryId: 'local-workspace', branch: 'main', documentType: 'note',
@@ -144,7 +144,7 @@ describe('initializeApplicationWorkspace', () => {
   });
 
   it('does not overwrite a legacy welcome note that the user has edited', async () => {
-    const editedLegacy: DocumentRecord = { ...note, title: 'Моя перша нотатка', content: '# Моя перша нотатка\\n\\nМій власний текст' };
+    const editedLegacy: DocumentRecord = { ...note, title: 'Моя перша нотатка', content: '# Моя перша нотатка\n\nМій власний текст' };
     const commands = createCommands({ repositories: [], tabs: [], activeRepositoryId: null, activeTabId: null });
     const dependencies = createDependencies({ loadNotes: vi.fn().mockResolvedValue([editedLegacy]) });
 
