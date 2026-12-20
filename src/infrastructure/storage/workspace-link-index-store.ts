@@ -3,6 +3,7 @@ import {
   buildWorkspaceLinkIndex,
   createWorkspaceLinkIndexDocument,
   findWorkspaceLinkDependents,
+  relocateWorkspaceLinkIndexDocument,
   type WorkspaceLinkIndexDocument,
 } from './workspace-link-index';
 
@@ -161,7 +162,8 @@ export async function relocateWorkspaceMarkdownIndexDocument(
   await database.transaction('rw', database.workspaceLinkIndex, database.workspaceLinkDependencies, async () => {
     const previous = await database.workspaceLinkIndex.get(previousId);
     if (!previous) return;
-    const targets = [...new Set(previous.targets.map(target => pathChanges.get(target) ?? target))];
+    const relocated = relocateWorkspaceLinkIndexDocument(previous, nextPath, pathChanges);
+    const targets = relocated.targets;
     await database.workspaceLinkDependencies
       .where('[repositoryId+branch+sourcePath]').equals([repositoryId, branch, previousPath]).delete();
     await database.workspaceLinkIndex.delete(previousId);
