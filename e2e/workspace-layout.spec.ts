@@ -274,9 +274,10 @@ test('narrow mobile top bar stays compact and document tabs scroll independently
     await sidebar.getByRole('button', { name: 'Створити', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Створити нотатку' }).click();
     const createDialog = page.getByRole('dialog', { name: 'Створити нотатку' });
-    await createDialog.getByLabel('Назва файлу').fill('Без назви');
+    const noteName = `Без назви ${index + 1}`;
+    await createDialog.getByLabel('Назва файлу').fill(noteName);
     await createDialog.getByRole('button', { name: 'Створити' }).click();
-    await expect(page.getByLabel('Назва нотатки')).toHaveValue('Без назви');
+    await expect(page.getByLabel('Назва нотатки')).toHaveValue(noteName);
   }
 
   const layout = await page.evaluate(() => {
