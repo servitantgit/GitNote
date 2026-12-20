@@ -160,7 +160,7 @@ export class GitNotesDatabase extends Dexie {
     });
     this.version(4).stores({
       drafts: 'id, repositoryId, path, updatedAt',
-      notes: 'id, repositoryId, title, createdAt, updatedAt, path, syncState',
+      notes: 'id, repositoryId, title, createdAt, updatedAt, path, syncState, [repositoryId+path]',
       workspaces: 'id, updatedAt',
     }).upgrade(transaction => transaction.table('notes').toCollection().modify(note => {
       if (!note.syncState) note.syncState = 'local';
