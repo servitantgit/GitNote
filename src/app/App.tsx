@@ -798,13 +798,17 @@ export function App() {
             operation.currentPath ? [[operation.sourcePath, operation.currentPath] as const] : [],
           ));
           for (const [currentPath, nextPath] of pathChanges) {
-            combinedPathChanges.set(sourceByCurrentPath.get(currentPath) ?? currentPath, nextPath);
+            combinedPathChanges.set(sourceByCurrentPath.get(currentPath) ?? sourceByCurrentPath.get(nextPath) ?? currentPath, nextPath);
           }
           const movedMarkdownPaths = new Set([...pathChanges.keys()].filter(isRemoteMarkdownPath));
           const candidates = await findIndexedWorkspaceMarkdownDependents(
             repositoryId, branch, pathChanges, movedMarkdownPaths,
           );
-          const candidateSourcePaths = new Set(candidates.map(path => sourceByCurrentPath.get(path) ?? path));
+          const candidateSourcePaths = new Set(candidates.map(path =>
+            sourceByCurrentPath.get(path)
+              ?? sourceByCurrentPath.get(pathChanges.get(path) ?? '')
+              ?? path,
+          ));
           return scanRemoteMarkdownLinkRewrites(
             manifest.files, materializedPaths, combinedPathChanges, { readTextBlob }, onProgress, candidateSourcePaths,
           );
