@@ -3,7 +3,7 @@
 Last checked: 2026-12-20 CET
 Repository: servitantgit/GitNote
 Branch: main
-Verified HEAD: dd86d322fb57ae8cb851fdf5568745595d8b5b89
+Verified implementation SHA: dd86d322fb57ae8cb851fdf5568745595d8b5b89 (later commits are documentation-only)
 
 ## Completed task
 
