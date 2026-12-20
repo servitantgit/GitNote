@@ -148,10 +148,10 @@ export async function ensureLocalWorkspaceMarkdownIndex(
   const version = await getWorkspaceMarkdownIndexVersion(repositoryId, branch);
   if (version?.status === 'ready') return branch;
   const inputs = notes.flatMap(note => note.path && /\.(?:md|markdown|mdown|mkd)$/i.test(note.path)
-    ? [{ path: note.path, content: note.content, sourceVersion: note.baseSha ?? String(note.updatedAt) }]
+    ? [{ path: note.path, content: note.content, sourceVersion: `${note.updatedAt}:${note.baseSha ?? ''}` }]
     : []);
   const manifestVersion = inputs.map(input => input.sourceVersion).sort().join('|');
-  await rebuildWorkspaceMarkdownIndex(repositoryId, branch, inputs, existingPaths, manifestVersion);
+  await rebuildWorkspaceMarkdownIndex(repositoryId, branch, inputs, manifestVersion);
   return branch;
 }
 
