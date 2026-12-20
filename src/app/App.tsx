@@ -760,14 +760,22 @@ export function App() {
         const remoteMarkdownFiles = manifest.files.filter(file =>
           file.kind === 'note' && isRemoteMarkdownPath(file.path) && !materializedPaths.has(file.path),
         );
-        const remoteInputs = await Promise.all(remoteMarkdownFiles.map(async file => {
-          const content = await readTextBlob(file.sha);
-          const currentPath = pathChanges.get(file.path) ?? file.path;
-          return {
-            path: currentPath,
-            content: rewriteWorkspaceMarkdownLinks(content, file.path, currentPath, pathChanges, existingPaths),
-            sourceVersion: file.sha,
-          };
+        const remoteInputs: Array<{ path: string; content: string; sourceVersion: string }> =
+          new Array(remoteMarkdownFiles.length);
+        let nextRemoteIndex = 0;
+        await Promise.all(Array.from({ length: Math.min(4, remoteMarkdownFiles.length) }, async () => {
+          while (true) {
+            const index = nextRemoteIndex++;
+            if (index >= remoteMarkdownFiles.length) return;
+            const file = remoteMarkdownFiles[index];
+            const content = await readTextBlob(file.sha);
+            const currentPath = pathChanges.get(file.path) ?? file.path;
+            remoteInputs[index] = {
+              path: currentPath,
+              content: rewriteWorkspaceMarkdownLinks(content, file.path, currentPath, pathChanges, existingPaths),
+              sourceVersion: file.sha,
+            };
+          }
         }));
         const cachedInputs = cachedNotes.flatMap(note => note.path && isRemoteMarkdownPath(note.path)
           ? [{ path: note.path, content: note.content, sourceVersion: `${note.updatedAt}:${note.baseSha ?? ''}` }]
