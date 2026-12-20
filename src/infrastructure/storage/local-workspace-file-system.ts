@@ -248,7 +248,7 @@ export async function cacheRemoteWorkspaceFile(
   }
   if (!file.sha.trim()) throw new Error(`Missing remote blob SHA for "${file.path}".`);
 
-  return database.transaction(
+  const node = await database.transaction(
     'rw', database.fileNodes, database.notes, database.binaryDocuments, database.remoteFiles, database.remotePathOperations,
     async () => {
       const [nodes, notes, binaries, baselines, pathOperations] = await Promise.all([
@@ -352,6 +352,13 @@ export async function cacheRemoteWorkspaceFile(
       return node;
     },
   );
+  if (file.kind === 'note') {
+    await indexWorkspaceMarkdownNote({
+      repositoryId, path: file.path, content: file.content,
+      updatedAt: Date.now(), baseSha: file.sha,
+    });
+  }
+  return node;
 }
 
 function makeId(): string {
