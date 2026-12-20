@@ -87,7 +87,7 @@ export function WorkspaceActionDialog({ request, onResolve }: Props) {
           <form className="workspace-action-form" onSubmit={submitPrompt}>
             <label htmlFor="workspace-action-value">{request.label}</label>
             {request.details && <p className="workspace-action-details">{request.details}</p>}
-            <input id="workspace-action-value" data-modal-autofocus value={value} placeholder={request.placeholder}
+            <input id="workspace-action-value" data-modal-autofocus required value={value} placeholder={request.placeholder}
               onChange={event => setValue(event.target.value)} />
             <footer className="workspace-action-footer">
               <button type="button" className="secondary" onClick={() => onResolve(null)}>Скасувати</button>
