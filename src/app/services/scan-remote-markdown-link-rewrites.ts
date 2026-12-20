@@ -38,9 +38,11 @@ export async function scanRemoteMarkdownLinkRewrites(
   pathChanges: ReadonlyMap<string, string>,
   runtime: RemoteMarkdownLinkRewriteRuntime,
   onProgress?: (progress: RemoteMarkdownLinkRewriteProgress) => void,
+  indexedCandidatePaths?: ReadonlySet<string>,
 ): Promise<RemoteMarkdownLinkRewrite[]> {
   const candidates = files.filter(file =>
-    file.kind === 'note' && MARKDOWN_EXTENSION.test(file.path) && !materializedPaths.has(file.path),
+    file.kind === 'note' && MARKDOWN_EXTENSION.test(file.path) && !materializedPaths.has(file.path)
+      && (!indexedCandidatePaths || indexedCandidatePaths.has(file.path)),
   );
   if (candidates.length === 0 || pathChanges.size === 0) return [];
 
