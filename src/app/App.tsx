@@ -675,8 +675,12 @@ export function App() {
       saveState,
     }),
     getAccessToken: readGitHubAccessToken,
-    readNotes: async () => {
-      const metadata = await documentSource.list();
+    readNotes: async (paths?: string[]) => {
+      const metadata = paths
+        ? (await Promise.all([...new Set(paths)].map(path =>
+            database.notes.where('[repositoryId+path]').equals([activeRepositoryId, path]).first(),
+          ))).filter((note): note is NonNullable<typeof note> => Boolean(note))
+        : await documentSource.list();
       return Promise.all(metadata.map(async meta => ({ ...meta, ...await documentSource.read(meta.id) })));
     },
     readBinaryDocuments: async () => {
