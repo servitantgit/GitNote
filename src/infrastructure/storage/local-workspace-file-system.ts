@@ -570,6 +570,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
     await database.transaction(
       'rw', database.fileNodes, database.notes, database.binaryDocuments,
       database.remoteManifests, database.remotePathOperations,
+      database.workspaceLinkIndex, database.workspaceLinkDependencies, database.workspaceLinkIndexVersions,
       async () => {
       const nodes = await database.fileNodes.where('repositoryId').equals(repositoryId).toArray();
       const source = nodes.find(node => node.path === oldPath);
