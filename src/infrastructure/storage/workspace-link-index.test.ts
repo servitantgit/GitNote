@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildWorkspaceLinkIndex,
   findWorkspaceLinkDependents,
+  relocateWorkspaceLinkIndexDocument,
   replaceWorkspaceLinkIndexDocument,
   type WorkspaceLinkIndexDocument,
 } from './workspace-link-index';
@@ -48,6 +49,25 @@ describe('workspace-link-index', () => {
     expect(findWorkspaceLinkDependents(
       next, 'repo-a', 'dev', new Map([['Images/photo.png', 'Media/photo.png']]),
     )).toEqual(['Notes/c.md']);
+  });
+
+  it('rekeys a moved remote Markdown document and maps targets moved with it', () => {
+    const document: WorkspaceLinkIndexDocument = {
+      repositoryId: 'repo-a', branch: 'main', path: 'Notes/guide.md',
+      sourceVersion: 'sha-1', targets: ['Images/photo.png', 'Notes/other.md'],
+    };
+    expect(relocateWorkspaceLinkIndexDocument(
+      document,
+      'Archive/guide.md',
+      new Map([
+        ['Notes/guide.md', 'Archive/guide.md'],
+        ['Images/photo.png', 'Archive/photo.png'],
+      ]),
+    )).toEqual({
+      ...document,
+      path: 'Archive/guide.md',
+      targets: ['Archive/photo.png', 'Notes/other.md'],
+    });
   });
 
   it('rejects duplicate document identities', () => {
