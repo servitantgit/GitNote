@@ -5,7 +5,7 @@ test.beforeEach(async ({ page }) => {
 
 test('hides .gitkeep files from the workspace tree without deleting them', async ({ page }) => {
   await page.goto('/app');
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
 
   await page.evaluate(async () => {
     const request = indexedDB.open('gitnote-local');
@@ -32,7 +32,7 @@ test('hides .gitkeep files from the workspace tree without deleting them', async
   });
 
   await page.reload();
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
   await expect(page.getByRole('button', { name: '.gitkeep', exact: true })).toHaveCount(0);
 
   const markerStillStored = await page.evaluate(async () => {
@@ -57,7 +57,7 @@ import { expect, test } from '@playwright/test';
 
 test('shows the destination and creates folders and notes with the requested names', async ({ page }) => {
   await page.goto('/app');
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
 
   await page.getByLabel('Створити папку').click();
   const rootDialog = page.getByRole('dialog', { name: 'Створити папку' });
@@ -97,7 +97,7 @@ test('shows the destination and creates folders and notes with the requested nam
 
 test('renames, moves by drag and drop, and recursively deletes workspace tree entries', async ({ page }) => {
   await page.goto('/app');
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
 
   await page.getByLabel('Створити папку').click();
   const createFolderDialog = page.getByRole('dialog', { name: 'Створити папку' });
@@ -141,7 +141,7 @@ test('renames, moves by drag and drop, and recursively deletes workspace tree en
   await expect(sampleTab).toHaveAttribute('aria-selected', 'true');
   await treeA.click();
   await expect(sample).toBeHidden();
-  await page.getByRole('tab', { name: 'Моя перша нотатка', exact: true }).click();
+  await page.getByRole('tab', { name: 'Демонстраційна вкладка', exact: true }).click();
   await sampleTab.click();
   await expect(sample).toBeVisible();
   const activeFileBackground = await sample.evaluate(element => getComputedStyle(element).backgroundColor);
