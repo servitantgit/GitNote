@@ -99,6 +99,6 @@ export async function importGitHubRepository(
   branch: string,
 ): Promise<{ headSha: string; noteCount: number; binaryCount: number }> {
   const snapshot = await downloadGitHubRepositoryFiles(client, branch);
-  const imported = await importRemoteWorkspaceFiles(repositoryId, snapshot.files);
+  const imported = await importRemoteWorkspaceFiles(repositoryId, snapshot.files, branch, snapshot.headSha);
   return { headSha: snapshot.headSha, ...imported };
 }
