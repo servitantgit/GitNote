@@ -53,7 +53,7 @@ import { scanRemoteMarkdownLinkRewrites, isRemoteMarkdownPath, type RemoteMarkdo
 import './app.css';
 
 const LOCAL_REPOSITORY_ID = 'local-workspace';
-const INITIAL_CONTENT = '# Демонстраційна вкладка\n\nЦе демонстраційний документ GitNotes. Тут можна спробувати редагування Markdown і перегляд документа.\n\n**Цю вкладку можна безпечно закрити.** Вона не містить ваших даних і не впливає на інші документи.\n\n- Source: редагування Markdown\n- Live: Source і Preview поруч із синхронізованою прокруткою\n- Preview: режим читання';
+const INITIAL_CONTENT = DEMONSTRATION_NOTE_CONTENT;
 
 async function listWorkspaceTree(repositoryId: string, parentPath = ''): Promise<WorkspaceFileNode[]> {
   const children = await workspaceFileSystem.list(repositoryId, parentPath);
