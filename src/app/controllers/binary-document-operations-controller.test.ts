@@ -61,6 +61,7 @@ function createHarness(overrides: Partial<BinaryDocumentOperationsDependencies> 
     setBinaryUiState: vi.fn(),
     setStorageError: vi.fn(),
     ...overrides,
+    requestPrompt: overrides.requestPrompt ?? vi.fn().mockResolvedValue('Без назви'),
   };
   return { controller: createBinaryDocumentOperationsController(dependencies), dependencies };
 }
