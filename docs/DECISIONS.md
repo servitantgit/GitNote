@@ -28,3 +28,8 @@
 - Preserve IndexedDB database name `gitnote-local`.
 - Maintain one-way MD-Editor interoperability through a separate legacy read/compatibility adapter; do not constrain native GitNotes writes to legacy conventions.
 - Local workspace persistence, UI and workflows must not be removed as an architectural cleanup shortcut.
+
+## Startup demonstration tab
+
+- A fresh workspace opens a dedicated local tab named `Демонстраційна вкладка`; its body explains that it is a demo and can safely be closed without deleting other documents.
+- An untouched legacy `Моя перша нотатка` is migrated in place to the demonstration title and body, and any restored tab label is updated. A note whose content has been edited is user data and must not be overwritten.
