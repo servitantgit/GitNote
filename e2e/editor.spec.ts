@@ -244,7 +244,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('closes the last tab without deleting the note and keeps the workspace tabless after reload', async ({ page }) => {
-  const tabs = page.locator('.document-tabs [role="tab"]');
+  const tabs = page.getByRole('tab', { name: /^Без назви(?: B)?$/ });
   await expect(tabs).toHaveCount(1);
   const title = await tabs.first().innerText();
 
