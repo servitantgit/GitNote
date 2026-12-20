@@ -59,7 +59,7 @@ export interface WorkspaceTreeOperationsDependencies {
   rename(repositoryId: string, path: string, name: string): Promise<void>;
   move(repositoryId: string, path: string, targetParentPath: string): Promise<void>;
   remove(repositoryId: string, path: string): Promise<void>;
-  prepareRemoteMarkdownLinkRewrite(repositoryId: string): Promise<PreparedRemoteMarkdownLinkRewrite | null>;
+  prepareRemoteMarkdownLinkRewrite(repositoryId: string, pathChanges: ReadonlyMap<string, string>): Promise<PreparedRemoteMarkdownLinkRewrite | null>;
   setLinkRewriteProgress(progress: RemoteMarkdownLinkRewriteProgress | null): void;
   setStorageNotice(value: string | null): void;
   readNotes(): Promise<DocumentRecord[]>;
@@ -114,7 +114,7 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
     pathChanges: Map<string, string>,
   ): Promise<{ plan: PreparedRemoteMarkdownLinkRewrite; rewrites: RemoteMarkdownLinkRewrite[] } | null> => {
     if (pathChanges.size === 0) return { plan: { candidateCount: 0, scan: async () => [], apply: async () => undefined }, rewrites: [] };
-    const plan = await dependencies.prepareRemoteMarkdownLinkRewrite(repositoryId);
+    const plan = await dependencies.prepareRemoteMarkdownLinkRewrite(repositoryId, pathChanges);
     if (!plan || plan.candidateCount === 0) {
       return plan ? { plan, rewrites: [] } : {
         plan: { candidateCount: 0, scan: async () => [], apply: async () => undefined },
@@ -123,8 +123,8 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
     }
     const confirmed = await dependencies.requestConfirmation({
       title: 'Оновити посилання в Markdown-файлах?',
-      message: 'Після переміщення GitNote перевірить посилання в інших Markdown-файлах репозиторію.',
-      details: `Буде перевірено ${plan.candidateCount} ще не відкритих Markdown-файлів. Їхній текст буде завантажено з GitHub; локально збережуться лише файли, у яких посилання справді зміняться.`,
+      message: 'GitNote перевірить лише Markdown-файли, які можуть посилатися на переміщені шляхи.',
+      details: `За індексом залежностей знайдено ${plan.candidateCount} ще не відкритих Markdown-файлів-кандидатів. GitHub завантажить лише їхній текст; локально збережуться тільки файли зі зміненими посиланнями.`,
       confirmLabel: 'Перемістити й оновити посилання',
       danger: false,
     });
@@ -145,7 +145,7 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
     if (prepared.rewrites.length) await prepared.plan.apply(prepared.rewrites);
     await refreshAfterRelocation(pathChanges);
     if (prepared.plan.candidateCount > 0) {
-      dependencies.setStorageNotice(`Перевірено ${prepared.plan.candidateCount} віддалених Markdown-файлів; посилання оновлено у ${prepared.rewrites.length} файлах.`);
+      dependencies.setStorageNotice(`Перевірено ${prepared.plan.candidateCount} залежних віддалених Markdown-файлів; посилання оновлено у ${prepared.rewrites.length} файлах.`);
     } else dependencies.setStorageNotice(null);
   };
 
