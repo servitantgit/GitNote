@@ -52,7 +52,7 @@ import { scanRemoteMarkdownLinkRewrites, isRemoteMarkdownPath, type RemoteMarkdo
 import './app.css';
 
 const LOCAL_REPOSITORY_ID = 'local-workspace';
-const INITIAL_CONTENT = '# Моя перша нотатка\n\nGitNotes — робочий простір для нотаток і документів із Git-контролем версій.\n\n- Source: редагування Markdown\n- Live: Source і Preview поруч із синхронізованою прокруткою\n- Preview: режим читання';
+const INITIAL_CONTENT = '# Демонстраційна вкладка\n\nЦе демонстраційний документ GitNotes. Тут можна спробувати редагування Markdown і перегляд документа.\n\n**Цю вкладку можна безпечно закрити.** Вона не містить ваших даних і не впливає на інші документи.\n\n- Source: редагування Markdown\n- Live: Source і Preview поруч із синхронізованою прокруткою\n- Preview: режим читання';
 
 async function listWorkspaceTree(repositoryId: string, parentPath = ''): Promise<WorkspaceFileNode[]> {
   const children = await workspaceFileSystem.list(repositoryId, parentPath);
@@ -408,7 +408,7 @@ export function App() {
     loadWorkspace: () => workspaceStore.get(),
     loadBinaryMetadata: () => binaryDocumentSource.list(),
     loadPreferences: () => settingsStore.get(),
-    createWelcomeNote: () => makeNote('Моя перша нотатка', INITIAL_CONTENT),
+    createWelcomeNote: () => makeNote('Демонстраційна вкладка', INITIAL_CONTENT),
     createDocument: async (note: DocumentRecord) => { await workspaceFileSystem.createDocument(note, note.path!); },
     listWorkspaceTree,
     readBinaryDocument: (documentId: string) => binaryDocumentSource.read(documentId),
