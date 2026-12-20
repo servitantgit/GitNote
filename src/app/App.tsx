@@ -33,6 +33,7 @@ import { compressImage } from '../modules/attachments/image-compress';
 import { downloadDocument } from '../modules/documents/document-download';
 import { printMarkdownDocument } from '../modules/documents/markdown-print';
 import { workspaceTabDocumentId, workspaceTabDocumentType } from '../core/domain/workspace';
+import { DEMONSTRATION_NOTE_CONTENT, DEMONSTRATION_NOTE_TITLE } from './welcome-note';
 
 import { base64ToBytes, GitHubApiError, GitHubClient, type GitHubUser } from '../infrastructure/github/github-client';
 import { commitWorkspaceDocument } from '../infrastructure/github/commit-working-tree';
@@ -408,7 +409,13 @@ export function App() {
     loadWorkspace: () => workspaceStore.get(),
     loadBinaryMetadata: () => binaryDocumentSource.list(),
     loadPreferences: () => settingsStore.get(),
-    createWelcomeNote: () => makeNote('Демонстраційна вкладка', INITIAL_CONTENT),
+    createWelcomeNote: () => makeNote(DEMONSTRATION_NOTE_TITLE, INITIAL_CONTENT),
+    updateWelcomeNote: async (note: DocumentRecord, title: string, content: string) => {
+      const updatedAt = Math.max(Date.now(), note.updatedAt + 1);
+      const updated = await database.notes.update(note.id, { title, content, updatedAt });
+      if (!updated) throw new Error('Не вдалося оновити демонстраційну нотатку.');
+      return { ...note, title, content, updatedAt };
+    },
     createDocument: async (note: DocumentRecord) => { await workspaceFileSystem.createDocument(note, note.path!); },
     listWorkspaceTree,
     readBinaryDocument: (documentId: string) => binaryDocumentSource.read(documentId),
