@@ -10,7 +10,7 @@ The Lezer Markdown parser remains the source of truth. The index excludes code e
 
 IndexedDB schema version 16 adds three workspace-scoped tables:
 
-- `workspaceLinkIndex`: one record per Markdown source document, keyed by repository, branch and path. It stores the source version and resolved target paths.
+- `workspaceLinkIndex`: one record per Markdown source document, keyed by repository, branch and path. It stores the source version and normalized internal target paths, including dangling targets.
 - `workspaceLinkDependencies`: one reverse edge per source-to-target relation, keyed by repository, branch and target path and indexed by source path for replacement/deletion.
 - `workspaceLinkIndexVersions`: branch-scoped readiness and source-manifest version. A missing/non-ready record triggers a backfill.
 
