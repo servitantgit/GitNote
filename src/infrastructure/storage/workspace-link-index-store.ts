@@ -1,4 +1,3 @@
-import Dexie from 'dexie';
 import { database } from './database';
 import {
   buildWorkspaceLinkIndex,
@@ -69,8 +68,7 @@ export async function rebuildWorkspaceMarkdownIndex(
     'rw', database.workspaceLinkIndex, database.workspaceLinkDependencies, database.workspaceLinkIndexVersions,
     async () => {
       await database.workspaceLinkIndex.where('[repositoryId+branch]').equals([repositoryId, branch]).delete();
-      await database.workspaceLinkDependencies.where('[repositoryId+branch+targetPath]')
-        .between([repositoryId, branch, Dexie.minKey], [repositoryId, branch, Dexie.maxKey]).delete();
+      await database.workspaceLinkDependencies.where('[repositoryId+branch]').equals([repositoryId, branch]).delete();
       if (indexRows.length) await database.workspaceLinkIndex.bulkPut(indexRows);
       if (dependencyRows.length) await database.workspaceLinkDependencies.bulkPut(dependencyRows);
       await database.workspaceLinkIndexVersions.put({
