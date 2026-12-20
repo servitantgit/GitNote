@@ -160,7 +160,7 @@ export class GitNotesDatabase extends Dexie {
     });
     this.version(4).stores({
       drafts: 'id, repositoryId, path, updatedAt',
-      notes: 'id, repositoryId, title, createdAt, updatedAt, path, syncState, [repositoryId+path]',
+      notes: 'id, repositoryId, title, createdAt, updatedAt, path, syncState',
       workspaces: 'id, updatedAt',
     }).upgrade(transaction => transaction.table('notes').toCollection().modify(note => {
       if (!note.syncState) note.syncState = 'local';
@@ -338,7 +338,7 @@ export class GitNotesDatabase extends Dexie {
 
     // Persistent Markdown link dependencies are isolated by repository and branch.
     this.version(16).stores({
-      drafts: 'id, repositoryId, path, updatedAt', notes: 'id, repositoryId, title, createdAt, updatedAt, path, syncState',
+      drafts: 'id, repositoryId, path, updatedAt', notes: 'id, repositoryId, title, createdAt, updatedAt, path, syncState, [repositoryId+path]',
       workspaces: 'id, updatedAt', fileNodes: 'id, repositoryId, [repositoryId+path], [repositoryId+parentPath], [repositoryId+kind], documentId',
       binaryDocuments: 'id, repositoryId, title, createdAt, updatedAt, path, syncState',
       searchDocuments: 'id, repositoryId, documentType, sourceUpdatedAt, *grams, *workspaceGrams',
