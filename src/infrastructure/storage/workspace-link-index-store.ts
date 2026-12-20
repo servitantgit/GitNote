@@ -101,7 +101,7 @@ export async function findIndexedWorkspaceMarkdownDependents(
   ]);
   // A moved Markdown file with no indexed links needs no content read. Missing
   // entries remain conservative candidates until the index can be rebuilt.
-  const movedDocumentsWithLinks = new Set([...movedMarkdownPaths].filter((path, index) =>
+  const movedDocumentsWithLinks = new Set([...movedMarkdownPaths].filter((_path, index) =>
     !movedDocuments[index] || movedDocuments[index]!.targets.length > 0,
   ));
   const snapshot = {
