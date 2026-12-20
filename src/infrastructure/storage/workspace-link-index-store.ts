@@ -90,15 +90,27 @@ export async function findIndexedWorkspaceMarkdownDependents(
   pathChanges: ReadonlyMap<string, string>,
   movedMarkdownPaths: ReadonlySet<string> = new Set(),
 ): Promise<string[]> {
-  const dependencies = (await Promise.all([...pathChanges.keys()].map(targetPath =>
-    database.workspaceLinkDependencies
-      .where('[repositoryId+branch+targetPath]').equals([repositoryId, branch, targetPath]).toArray(),
-  ))).flat();
+  const [dependencies, movedDocuments] = await Promise.all([
+    Promise.all([...pathChanges.keys()].map(targetPath =>
+      database.workspaceLinkDependencies
+        .where('[repositoryId+branch+targetPath]').equals([repositoryId, branch, targetPath]).toArray(),
+    )).then(groups => groups.flat()),
+    Promise.all([...movedMarkdownPaths].map(path =>
+      database.workspaceLinkIndex.get(workspaceLinkIndexId(repositoryId, branch, path)),
+    )),
+  ]);
+  // A moved Markdown file with no indexed links needs no content read. Missing
+  // entries remain conservative candidates until the index can be rebuilt.
+  const movedDocumentsWithLinks = new Set([...movedMarkdownPaths].filter((path, index) =>
+    !movedDocuments[index] || movedDocuments[index]!.targets.length > 0,
+  ));
   const snapshot = {
     documents: [] as WorkspaceLinkIndexDocument[],
     dependencies,
   };
-  return findWorkspaceLinkDependents(snapshot, repositoryId, branch, pathChanges, movedMarkdownPaths);
+  return findWorkspaceLinkDependents(
+    snapshot, repositoryId, branch, pathChanges, movedDocumentsWithLinks,
+  );
 }
 
 export async function resolveWorkspaceLinkIndexBranch(repositoryId: string): Promise<string> {
