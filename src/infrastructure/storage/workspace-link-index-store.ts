@@ -146,3 +146,32 @@ export async function ensureLocalWorkspaceMarkdownIndex(
   await rebuildWorkspaceMarkdownIndex(repositoryId, branch, inputs, existingPaths, manifestVersion);
   return branch;
 }
+
+/** Re-keys a remote-only Markdown source after its VFS path changes, preserving resolved targets. */
+export async function relocateWorkspaceMarkdownIndexDocument(
+  repositoryId: string,
+  branch: string,
+  previousPath: string,
+  nextPath: string,
+  pathChanges: ReadonlyMap<string, string>,
+): Promise<void> {
+  if (previousPath === nextPath) return;
+  const previousId = workspaceLinkIndexId(repositoryId, branch, previousPath);
+  const nextId = workspaceLinkIndexId(repositoryId, branch, nextPath);
+  await database.transaction('rw', database.workspaceLinkIndex, database.workspaceLinkDependencies, async () => {
+    const previous = await database.workspaceLinkIndex.get(previousId);
+    if (!previous) return;
+    const targets = [...new Set(previous.targets.map(target => pathChanges.get(target) ?? target))];
+    await database.workspaceLinkDependencies
+      .where('[repositoryId+branch+sourcePath]').equals([repositoryId, branch, previousPath]).delete();
+    await database.workspaceLinkIndex.delete(previousId);
+    await database.workspaceLinkIndex.put({
+      ...previous, id: nextId, path: nextPath, targets, indexedAt: Date.now(),
+    });
+    const edges = targets.map(targetPath => ({
+      id: JSON.stringify([repositoryId, branch, targetPath, nextPath]),
+      repositoryId, branch, targetPath, sourcePath: nextPath, sourceVersion: previous.sourceVersion,
+    }));
+    if (edges.length) await database.workspaceLinkDependencies.bulkPut(edges);
+  });
+}
