@@ -347,7 +347,7 @@ export class GitNotesDatabase extends Dexie {
       remotePathOperations: 'id, repositoryId, sourcePath, currentPath, updatedAt, [repositoryId+sourcePath], [repositoryId+currentPath]',
       mutationLocks: 'id, expiresAt',
       workspaceLinkIndex: 'id, repositoryId, branch, path, [repositoryId+branch], [repositoryId+branch+path]',
-      workspaceLinkDependencies: 'id, repositoryId, branch, targetPath, sourcePath, sourceVersion, [repositoryId+branch+targetPath], [repositoryId+branch+sourcePath]',
+      workspaceLinkDependencies: 'id, repositoryId, branch, targetPath, sourcePath, sourceVersion, [repositoryId+branch], [repositoryId+branch+targetPath], [repositoryId+branch+sourcePath]',
       workspaceLinkIndexVersions: 'id, repositoryId, branch, manifestVersion, status, updatedAt, [repositoryId+branch]',
     });
 
