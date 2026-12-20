@@ -15,8 +15,8 @@ const localRepository: WorkspaceRepository = {
 const note: DocumentRecord = {
   id: 'note-1',
   repositoryId: 'local-workspace',
-  title: 'Welcome',
-  content: 'Content',
+  title: 'Демонстраційна вкладка',
+  content: '# Демонстраційна вкладка\\n\\nЦю вкладку можна безпечно закрити.',
   path: 'note-1.md',
   syncState: 'local',
   createdAt: 1,
@@ -39,6 +39,7 @@ function createCommands(initial: WorkspaceSnapshot) {
         activeRepositoryId: snapshot.activeRepositoryId ?? repository.id,
       };
     },
+    openTab(tab: WorkspaceTab) { snapshot = { ...snapshot, tabs: [...snapshot.tabs, tab], activeTabId: tab.id }; },
     closeTab(tabId: string) {
       const tabs = snapshot.tabs.filter(tab => tab.id !== tabId);
       snapshot = {
@@ -68,7 +69,7 @@ function createDependencies(overrides: Partial<ApplicationStartupDependencies> =
 }
 
 describe('initializeApplicationWorkspace', () => {
-  it('hydrates Zustand and registers the local repository without opening a startup tab', async () => {
+  it('opens the demonstration tab when no saved workspace exists', async () => {
     const commands = createCommands({
       repositories: [],
       tabs: [],
@@ -81,9 +82,33 @@ describe('initializeApplicationWorkspace', () => {
 
     expect(result?.notes).toEqual([note]);
     expect(commands.getSnapshot().repositories).toEqual([localRepository]);
-    expect(commands.getSnapshot().tabs).toEqual([]);
-    expect(commands.getSnapshot().activeTabId).toBeNull();
+    expect(commands.getSnapshot().tabs).toEqual([expect.objectContaining({
+      id: 'note:note-1',
+      title: 'Демонстраційна вкладка',
+      documentId: 'note-1',
+    })]);
+    expect(commands.getSnapshot().activeTabId).toBe('note:note-1');
     expect(dependencies.persistWorkspace).toHaveBeenCalledOnce();
+  });
+
+  it('creates and opens a dedicated demonstration note when user documents already exist', async () => {
+    const userNote: DocumentRecord = { ...note, id: 'user-note', title: 'My notes', path: 'user-note.md' };
+    const demo: DocumentRecord = { ...note, id: 'demo-note', path: 'demo-note.md' };
+    const commands = createCommands({ repositories: [], tabs: [], activeRepositoryId: null, activeTabId: null });
+    const dependencies = createDependencies({
+      loadNotes: vi.fn().mockResolvedValue([userNote]),
+      createWelcomeNote: vi.fn(() => demo),
+    });
+
+    const result = await initializeApplicationWorkspace(commands, dependencies);
+
+    expect(dependencies.createDocument).toHaveBeenCalledWith(demo);
+    expect(result?.notes).toEqual([userNote, demo]);
+    expect(commands.getSnapshot().tabs).toEqual([expect.objectContaining({
+      id: 'note:demo-note',
+      documentId: 'demo-note',
+      title: 'Демонстраційна вкладка',
+    })]);
   });
 
   it('removes restored local tabs whose documents no longer exist', async () => {
@@ -94,7 +119,7 @@ describe('initializeApplicationWorkspace', () => {
       documentType: 'note',
       documentId: 'note-1',
       noteId: 'note-1',
-      title: 'Welcome',
+      title: 'Демонстраційна вкладка',
       openedAt: 1,
     };
     const staleTab: WorkspaceTab = { ...validTab, id: 'note:missing', documentId: 'missing', noteId: 'missing' };
@@ -146,8 +171,8 @@ describe('initializeApplicationWorkspace', () => {
     expect(dependencies.createWelcomeNote).toHaveBeenCalledOnce();
     expect(dependencies.createDocument).toHaveBeenCalledWith(note);
     expect(result?.notes).toEqual([note]);
-    expect(commands.getSnapshot().tabs).toEqual([]);
-    expect(commands.getSnapshot().activeTabId).toBeNull();
+    expect(commands.getSnapshot().tabs).toEqual([expect.objectContaining({ id: 'note:note-1', title: 'Демонстраційна вкладка' })]);
+    expect(commands.getSnapshot().activeTabId).toBe('note:note-1');
   });
   it('publishes loaded workspace data before reporting a persistence failure', async () => {
     const commands = createCommands({
