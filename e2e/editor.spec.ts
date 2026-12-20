@@ -737,7 +737,7 @@ test('restores each note editor state and undo history after switching tabs', as
   await expect(editor).toContainText('Note A edited');
   await expect(editor).not.toContainText('Note B');
 
-  await page.getByRole('tab', { name: 'Без назви', exact: true }).last().click();
+  await page.getByRole('tab', { name: 'Без назви B', exact: true }).click();
   await expect(editor).toContainText('Note B');
 });
 
@@ -994,7 +994,7 @@ test('renames and moves VFS nodes atomically and recursively removes linked docu
 test('keeps independent scroll positions for two notes across all editor modes', async ({ page }) => {
   const editor = page.locator('.cm-content');
   const source = page.locator('.cm-scroller');
-  const tabs = page.getByRole('tab', { name: 'Без назви', exact: true });
+  const tabs = page.getByRole('tab');
 
   await createNoteFromMenu(page);
   await expect(tabs).toHaveCount(1);
