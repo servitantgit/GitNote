@@ -16,7 +16,7 @@ const note: DocumentRecord = {
   id: 'note-1',
   repositoryId: 'local-workspace',
   title: 'Демонстраційна вкладка',
-  content: '# Демонстраційна вкладка\\n\\nЦю вкладку можна безпечно закрити.',
+  content: '# Демонстраційна вкладка\n\nЦю вкладку можна безпечно закрити.',
   path: 'note-1.md',
   syncState: 'local',
   createdAt: 1,
