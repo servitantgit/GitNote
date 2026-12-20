@@ -1,4 +1,5 @@
 import type { AppPreferences } from '../../modules/settings/preferences';
+import { DEMONSTRATION_NOTE_CONTENT, DEMONSTRATION_NOTE_TITLE, isLegacyPristineWelcomeNote } from '../welcome-note';
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import type { WorkspaceFileNode } from '../../core/domain/workspace-file-system';
 import {
@@ -24,6 +25,7 @@ export interface ApplicationStartupDependencies {
   loadBinaryMetadata(): Promise<Array<Pick<BinaryDocumentRecord, 'id'>>>;
   loadPreferences(): Promise<AppPreferences>;
   createWelcomeNote(): DocumentRecord;
+  updateWelcomeNote(note: DocumentRecord, title: string, content: string): Promise<DocumentRecord>;
   createDocument(note: DocumentRecord): Promise<void>;
   listWorkspaceTree(repositoryId: string): Promise<WorkspaceFileNode[]>;
   readBinaryDocument(documentId: string): Promise<BinaryDocumentRecord>;
@@ -60,10 +62,20 @@ export async function initializeApplicationWorkspace(
   callbacks.onPreferencesLoaded?.(preferences);
   if (isCancelled()) return null;
 
-  let notes = documentMetas;
+  let notes = [...documentMetas];
+  const legacyWelcomeNote = notes.find(note => isLegacyPristineWelcomeNote(note, 'local-workspace'));
+  if (legacyWelcomeNote) {
+    const migratedNote = await dependencies.updateWelcomeNote(
+      legacyWelcomeNote,
+      DEMONSTRATION_NOTE_TITLE,
+      DEMONSTRATION_NOTE_CONTENT,
+    );
+    notes = notes.map(note => note.id === migratedNote.id ? migratedNote : note);
+  }
   let demoNote = !savedWorkspace ? notes.find(note =>
     note.repositoryId === 'local-workspace'
-    && note.title === 'Демонстраційна вкладка'
+    && note.title === DEMONSTRATION_NOTE_TITLE
+    && note.content === DEMONSTRATION_NOTE_CONTENT
     && note.path === `${note.id}.md`
     && note.syncState === 'local'
     && note.baseSha === undefined,
@@ -74,9 +86,20 @@ export async function initializeApplicationWorkspace(
     notes = [...notes, demoNote];
   }
 
-  const workspaceToRestore = preferences.restoreTabs
-    ? savedWorkspace
-    : savedWorkspace ? { ...savedWorkspace, tabs: [], activeTabId: null } : undefined;
+  const demonstrationNoteIds = new Set(notes
+    .filter(note => note.repositoryId === 'local-workspace' && note.title === DEMONSTRATION_NOTE_TITLE)
+    .map(note => note.id));
+  const workspaceToRestore = savedWorkspace
+    ? {
+      ...savedWorkspace,
+      tabs: (preferences.restoreTabs ? savedWorkspace.tabs : []).map(tab =>
+        workspaceTabDocumentType(tab) === 'note' && demonstrationNoteIds.has(workspaceTabDocumentId(tab))
+          ? { ...tab, title: DEMONSTRATION_NOTE_TITLE }
+          : tab,
+      ),
+      activeTabId: preferences.restoreTabs ? savedWorkspace.activeTabId : null,
+    }
+    : undefined;
   commands.replaceWorkspace(workspaceToRestore ?? {
     repositories: [], tabs: [], activeRepositoryId: null, activeTabId: null,
   });
@@ -111,7 +134,7 @@ export async function initializeApplicationWorkspace(
       documentType: 'note',
       documentId: demoNote.id,
       noteId: demoNote.id,
-      title: 'Демонстраційна вкладка',
+      title: DEMONSTRATION_NOTE_TITLE,
       openedAt: Date.now(),
     });
   }
