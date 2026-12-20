@@ -4,9 +4,9 @@
 **Repository:** `servitantgit/GitNote` (exact spelling: singular `GitNote`)  
 **Primary branch:** `main`  
 **Production site:** https://gitnotes.pages.dev/  
-**Current main SHA at last check:** `2bd8bf8839deaa6c730222eaf5a34d1da36a80a5`  
-**Latest CI for that exact SHA:** run `50670468225` (#1150), completed successfully; Unit tests, Production build, Chromium E2E, Firefox smoke, WebKit smoke and Cloudflare Pages deployment all succeeded. [CI run](https://github.com/servitantgit/GitNote/actions/runs/50670468225).
-**Current plan state:** stages 3–5 in `docs/ACTIVE-IMPLEMENTATION-PLAN-2026-12-16.md` are complete. No later implementation stage is approved in that plan; do not invent the next task.
+**Current main SHA at last check:** `dd86d322fb57ae8cb851fdf5568745595d8b5b89`  
+**Latest CI for that exact SHA:** run `50680056923` (#1195), completed successfully; Unit tests, Production build, Chromium E2E, Firefox smoke, WebKit smoke and Cloudflare Pages deployment all succeeded. [CI run](https://github.com/servitantgit/GitNote/actions/runs/50680056923).
+**Current plan state:** stages 3–5 in `docs/ACTIVE-IMPLEMENTATION-PLAN-2026-12-16.md` are complete. The separate Markdown link dependency index improvement was implemented and merged via PR #28; it does not reopen or extend that plan.
 
 ## Mandatory preflight
 
@@ -32,6 +32,7 @@
 - [Current independent technical audit](INDEPENDENT-TECHNICAL-AUDIT-2026-12-20.md)
 - [Approved App workflow extraction plan](APP-WORKFLOW-EXTRACTION-PLAN.md)
 - [Approved first-class local workspace decision](PRODUCT-DECISION-FIRST-CLASS-LOCAL-WORKSPACE.md)
+- [Workspace Markdown link dependency index](WORKSPACE-MARKDOWN-LINK-INDEX.md)
 
 ## Product and architecture invariants
 
@@ -48,7 +49,8 @@
 
 ## Current verified state and limits
 
-- Main SHA `2bd8bf8839deaa6c730222eaf5a34d1da36a80a5` passed CI run `50670468225` (#1150): all five required jobs plus Cloudflare Pages deployment succeeded.
+- Main SHA `dd86d322fb57ae8cb851fdf5568745595d8b5b89` passed CI run `50680056923` (#1195): all five required jobs plus Cloudflare Pages deployment succeeded.
+- PR #28 added the branch-scoped Markdown link dependency index (IndexedDB v16), lifecycle updates, one-time backfill, local/GitHub indexed relocation, and targeted post-move refresh. The implementation and tests are documented in `docs/WORKSPACE-MARKDOWN-LINK-INDEX.md`; PR and main CI both passed.
 - Remote-only Working Tree A-07 is complete; Stage 5 local/GitHub workspace parity and the first-class local-workspace decision remain in force.
 - The approved targeted App workflow extraction is complete on main. The selected binary-open, file-node/internal-link and note-deletion workflows are integrated; the original branch's App.tsx was adapted rather than copied wholesale.
 - The 2026-12-20 independent audit found documentation drift and remaining follow-up risks A-09 through A-12. No new runtime defect was confirmed in that static review; no runtime behavior was changed.
