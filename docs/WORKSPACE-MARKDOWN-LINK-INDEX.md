@@ -20,7 +20,7 @@ Repository and branch are part of every identity and lookup. Local workspace use
 
 The index is maintained when Markdown documents are created, edited/saved, removed, imported, lazily materialized, refreshed from GitHub, rewritten after a move, or changed by conflict resolution.
 
-For existing local data, the first relocation performs a one-time backfill from the currently stored notes. For a GitHub branch, the first use (or a changed manifest HEAD) builds the index from materialized notes plus remote Markdown blobs. If the manifest HEAD is unchanged, the backfill does not fetch remote blobs again.
+For existing local data, the first relocation performs a one-time backfill from the currently stored notes. For a GitHub branch, the first move requiring remote link analysis (or a changed manifest HEAD) asks for confirmation before building the index from materialized notes plus remote Markdown blobs. The backfill uses at most four concurrent blob reads and reuses those contents during the subsequent candidate scan. If the manifest HEAD is unchanged, the backfill does not fetch remote blobs again.
 
 ## Relocation algorithm
 
@@ -31,6 +31,7 @@ For existing local data, the first relocation performs a one-time backfill from 
 5. Read only those local note records by the repository/path index. For GitHub remote-only notes, translate indexed current paths to immutable manifest source paths and fetch only those candidate blobs.
 6. Rewrite with the existing Lezer-based link rewriter.
 7. Update changed documents and their index entries; retain existing remote path-operation and baseline semantics.
+8. After relocation, refresh in-memory notes by applying path changes and read back only the changed note paths. The controller does not reload the repository's entire note collection.
 
 A moved binary/file with no inbound links therefore produces no unrelated Markdown document reads once its index has been built. A moved Markdown document is still read because its own relative links may change.
 
@@ -47,7 +48,8 @@ A moved binary/file with no inbound links therefore produces no unrelated Markdo
 - `workspace-link-index.test.ts`: reverse lookup, repository/branch isolation, moved Markdown documents, unlinked targets and duplicate identity rejection.
 - `markdown-workspace-links.test.ts`: Lezer extraction of real links/images while excluding code and external targets.
 - `scan-remote-markdown-link-rewrites.test.ts`: remote blob reads are restricted to indexed candidate paths.
-- `local-workspace-file-system-remote-paths.test.ts`: an unlinked move with a ready index does not query/read unrelated note records.
+- `local-workspace-file-system-remote-paths.test.ts`: an unlinked move with a ready index does not query/read unrelated note records; remote-only Markdown index records are re-keyed without fetching a link-free document.
+- `workspace-tree-operations-controller.test.ts`: post-move refresh reads only changed note paths, not the whole repository.
 - `database.test.ts`: schema registration for the three new tables.
 
 Run `npm test` and `npm run build` before merging. Browser/CI verification must be recorded against the exact final commit SHA.
