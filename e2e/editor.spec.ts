@@ -572,7 +572,7 @@ test('imports, edits, saves and restores a PPTX through IndexedDB', async ({ pag
 test('opens the workspace and initializes the local note', async ({ page }) => {
   await expect(page.getByText('GitNotes', { exact: true }).first()).toBeVisible();
   await expect(page.getByTestId('workspace-file-tree')).toBeVisible();
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
   await expect(page.locator('.save-indicator')).toHaveCount(0);
   await expect(page.getByText('Збережено локально', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('tab', { name: 'Source' })).toHaveAttribute('aria-selected', 'true');
@@ -922,7 +922,7 @@ test('highlights Java, CSS and Python fenced code in rendered Markdown Preview',
 });
 
 test('stores newly created notes as files in the local VFS', async ({ page }) => {
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
   await createNoteFromMenu(page);
   await expect(page.getByRole('tab', { name: 'Без назви', exact: true })).toHaveCount(1);
 
@@ -950,7 +950,7 @@ test('stores newly created notes as files in the local VFS', async ({ page }) =>
 });
 
 test('renames and moves VFS nodes atomically and recursively removes linked documents', async ({ page }) => {
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
 
   const result = await page.evaluate(async () => {
     const { workspaceFileSystem } = await import('/src/infrastructure/storage/local-workspace-file-system.ts');
