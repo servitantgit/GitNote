@@ -311,6 +311,9 @@ test('creates blank DOCX, XLSX and PPTX files in the workspace', async ({ page }
     await trigger.click();
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
     await page.getByRole('menuitem', { name: item.label }).click();
+    const createDialog = page.getByRole('dialog', { name: 'Створити файл' });
+    await createDialog.getByLabel(`Назва файлу (.${item.name.split('.').pop()})`).fill(item.name);
+    await createDialog.getByRole('button', { name: 'Створити' }).click();
     await expect(page.getByRole('tab', { name: item.name })).toBeVisible();
     await expect(page.getByRole('button', { name: item.name, exact: true })).toBeVisible();
     await expect(page.getByTestId('office-document-viewer').last()).toBeVisible();
