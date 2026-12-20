@@ -99,3 +99,50 @@ export async function findIndexedWorkspaceMarkdownDependents(
   };
   return findWorkspaceLinkDependents(snapshot, repositoryId, branch, pathChanges, movedMarkdownPaths);
 }
+
+export async function resolveWorkspaceLinkIndexBranch(repositoryId: string): Promise<string> {
+  if (repositoryId === 'local-workspace') return 'local';
+  const manifests = await database.remoteManifests.where('repositoryId').equals(repositoryId).toArray();
+  return manifests.sort((a, b) => b.capturedAt - a.capturedAt)[0]?.branch ?? 'main';
+}
+
+export async function indexWorkspaceMarkdownNote(note: {
+  repositoryId: string; path?: string; content: string; updatedAt: number; baseSha?: string;
+}): Promise<void> {
+  if (!note.path || !/\.(?:md|markdown|mdown|mkd)$/i.test(note.path)) return;
+  const branch = await resolveWorkspaceLinkIndexBranch(note.repositoryId);
+  const nodes = await database.fileNodes.where('repositoryId').equals(note.repositoryId).toArray();
+  const existingPaths = new Set(nodes.map(node => node.path));
+  await replaceWorkspaceMarkdownIndexEntry(
+    note.repositoryId, branch, {
+      path: note.path,
+      content: note.content,
+      sourceVersion: note.baseSha ?? String(note.updatedAt),
+    }, existingPaths,
+  );
+}
+
+export async function removeWorkspaceMarkdownIndexNote(repositoryId: string, path: string): Promise<void> {
+  const branch = await resolveWorkspaceLinkIndexBranch(repositoryId);
+  await database.transaction('rw', database.workspaceLinkIndex, database.workspaceLinkDependencies, async () => {
+    await database.workspaceLinkIndex.delete(workspaceLinkIndexId(repositoryId, branch, path));
+    await database.workspaceLinkDependencies
+      .where('[repositoryId+branch+sourcePath]').equals([repositoryId, branch, path]).delete();
+  });
+}
+
+export async function ensureLocalWorkspaceMarkdownIndex(
+  repositoryId: string,
+  notes: Array<{ path?: string; content: string; updatedAt: number; baseSha?: string }>,
+  existingPaths: ReadonlySet<string>,
+): Promise<string> {
+  const branch = await resolveWorkspaceLinkIndexBranch(repositoryId);
+  const version = await getWorkspaceMarkdownIndexVersion(repositoryId, branch);
+  if (version?.status === 'ready') return branch;
+  const inputs = notes.flatMap(note => note.path && /\.(?:md|markdown|mdown|mkd)$/i.test(note.path)
+    ? [{ path: note.path, content: note.content, sourceVersion: note.baseSha ?? String(note.updatedAt) }]
+    : []);
+  const manifestVersion = inputs.map(input => input.sourceVersion).sort().join('|');
+  await rebuildWorkspaceMarkdownIndex(repositoryId, branch, inputs, existingPaths, manifestVersion);
+  return branch;
+}
