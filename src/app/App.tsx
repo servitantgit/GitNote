@@ -781,8 +781,7 @@ export function App() {
           ? [{ path: note.path, content: note.content, sourceVersion: `${note.updatedAt}:${note.baseSha ?? ''}` }]
           : []);
         await rebuildWorkspaceMarkdownIndex(
-          repositoryId, branch, [...cachedInputs, ...remoteInputs],
-          new Set([...existingPaths, ...pathChanges.values()]), manifest.headSha,
+          repositoryId, branch, [...cachedInputs, ...remoteInputs], manifest.headSha,
         );
       }
 
