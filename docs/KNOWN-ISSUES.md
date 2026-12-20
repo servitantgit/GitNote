@@ -46,13 +46,13 @@ For each new incident record: symptom; exact known-good and first-bad SHA; first
 
 ## A-13 — startup demonstration tab E2E expectations
 
-- **Status:** test adaptation committed; final CI verification pending.
+- **Status:** resolved; verified by CI run `50640446610` on `3e3c6fea4c2d1b88d58efa1f97539eac54ad579b`.
 - **Symptom:** Chromium E2E run `50639728165` on `5d410c1125ebbbd454d681efaeb7bda25c83696a` failed 10 tests while 105 passed. Each failure was an assertion that the active note should be an old welcome or migrated user note; the actual active title was `Демонстраційна вкладка`.
 - **Known-good baseline:** PR base `0bcab3ecf8840d8c3a6154493167e55188f98b7a` predates the dedicated demo-tab behavior. The exact first introducing commit has not been isolated; `5d410c1` is the first observed failing CI head.
 - **Confirmed cause:** startup now opens a dedicated demo note for a fresh workspace and deliberately does not open an arbitrary existing/migrated user document. Several E2E tests still assumed the previous startup selection. The failures were stale test setup/expectations, not failed migration data assertions or an application runtime error.
 - **Minimal correction:** update startup-facing assertions in `e2e/editor.spec.ts`, `e2e/migrations.spec.ts`, `e2e/workspace-layout.spec.ts` and `e2e/workspace-tree.spec.ts` to expect the demo tab. Migration tests continue to verify migrated IDs, content, paths, sync metadata and VFS nodes directly in IndexedDB; they no longer infer migration correctness from which note happens to be active.
 - **Fix commit:** `d30674d58d98c0fe4bd02083a35b1268e2af3bc3`.
-- **Verification:** prior run `50639728165` failed as described; rerun for the fix commit is pending. Do not mark resolved until all required CI jobs pass on the exact fix SHA.
+- **Verification:** CI run `50640446610` completed successfully on exact fix SHA `3e3c6fea4c2d1b88d58efa1f97539eac54ad579b`.
 
 ## A-14 — legacy welcome note not migrated to demonstration content
 
@@ -62,4 +62,16 @@ For each new incident record: symptom; exact known-good and first-bad SHA; first
 - **Minimal fix:** migrate only the exact untouched legacy note (matching its original title, full original body, root path, local sync state and no Git base SHA) to the approved demo title/body; update matching restored tab metadata. Edited legacy notes are preserved and a separate demo note is created when a fresh workspace needs one. Logout cleanup now treats a demo note as disposable only while its body still matches the generated demo content.
 - **Regression coverage:** startup unit tests cover successful legacy-note migration, restored tab title update and preservation of an edited legacy note.
 - **Fix commit:** `da6f6d2e5f31e00a275737825dfd76cf9f7227b3`.
-- **Verification:** full CI run `50641355221` is pending for the exact fix SHA.
+- **Verification:** run `50641355221` was cancelled when later commits advanced the PR branch. The latest run `50641406312` on `a6d844a947f2650d9f887d59e7607276298ddd41` failed only in Unit tests; see A-15.
+
+
+## A-15 — stale welcome-note fixtures after exact-content validation
+
+- **Status:** root cause confirmed; fixture-only correction prepared, CI pending.
+- **Known-good:** `3e3c6fea4c2d1b88d58efa1f97539eac54ad579b` (CI run `50640446610` successful).
+- **First-bad:** `6b50e80f7ba10dab7fe4bbe6053ec522afb3a7c3`, which changed welcome-note recognition to exact matching of generated demo and legacy bodies.
+- **Symptom:** CI run `50641406312` on merge SHA `e7688e4290215d836c5a67aadc63d2fa8d40bf6d` failed 3 unit assertions in two test files. Startup tests observed a duplicate demo note; logout test passed a shortened legacy note fixture but expected it to be treated as pristine.
+- **Causal mechanism:** the startup fixture body was shorter than `DEMONSTRATION_NOTE_CONTENT`, so exact demo matching correctly rejected it and startup created a second note. The logout fixture body was shorter than `LEGACY_WELCOME_NOTE_CONTENT`, so exact legacy matching correctly retained it as user data. The implementation's stricter checks protect edited content and are intentional.
+- **Minimal fix:** make the startup fixture use `DEMONSTRATION_NOTE_CONTENT` and the logout fixture use `LEGACY_WELCOME_NOTE_CONTENT`. No production behavior or assertion is weakened.
+- **Regression coverage:** existing startup tests assert one canonical demo note; the logout test asserts that only the exact pristine legacy note is excluded. Edited-note tests remain unchanged.
+- **Verification:** pending full CI for the correction commit. Browser smoke (Firefox/WebKit), Chromium browser tests and Production build passed in run `50641406312`; Unit tests failed as described.

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { DocumentRecord } from '../../core/domain/document-source';
+import { LEGACY_WELCOME_NOTE_CONTENT } from '../welcome-note';
 import type { WorkspaceSnapshot } from '../../core/domain/workspace';
 import { buildWorkingTree, type WorkingTreeChange } from '../../core/domain/working-tree';
 import {
@@ -100,7 +101,7 @@ describe('application logout controller', () => {
       id: 'welcome-note',
       repositoryId: 'local-workspace',
       title: 'Моя перша нотатка',
-      content: '# Моя перша нотатка',
+      content: LEGACY_WELCOME_NOTE_CONTENT,
       path: 'welcome-note.md',
       syncState: 'local',
       createdAt: 1,

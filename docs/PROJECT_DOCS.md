@@ -504,3 +504,8 @@ The in-app GitHub repository picker uses one dialog for repository and branch se
 - PR #21 merged as `1a1af7a4fb1d3d4ff3a0ca21f462a894130f9d66`; PR CI #1081 (`50104685222`) and main CI #1082 (`50110106004`) passed all five required jobs.
 - PR #22 merged as `c9ffc7093f568541e9b5e4e3e8553e11dbfd84b4`; PR CI #1083 (`50110386341`) and main CI #1084 (`50112164610`) passed all five required jobs.
 - Final verified main SHA: `c9ffc7093f568541e9b5e4e3e8553e11dbfd84b4`. Stage 7 / Stage 4 exit gate is complete. Stage 5 remains the separate, unchanged next stage in the active implementation plan.
+
+
+## Startup demonstration note and fixture contract
+
+The first-run tab is a dedicated local document named `Демонстраційна вкладка`. Startup recognizes a generated demo only when its metadata and full body match the canonical `DEMONSTRATION_NOTE_CONTENT`; the legacy onboarding note is migrated only when its metadata and full original body match `LEGACY_WELCOME_NOTE_CONTENT`. These exact-content checks are intentional data-protection boundaries: edited notes must never be treated as disposable placeholders. Unit-test fixtures for these cases must use the exported canonical constants rather than abbreviated lookalike content.

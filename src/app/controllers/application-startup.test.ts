@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PREFERENCES } from '../../modules/settings/preferences';
 import type { DocumentRecord } from '../../core/domain/document-source';
 import type { WorkspaceRepository, WorkspaceSnapshot, WorkspaceTab } from '../../core/domain/workspace';
+import { DEMONSTRATION_NOTE_CONTENT } from '../welcome-note';
 import { initializeApplicationWorkspace, type ApplicationStartupDependencies } from './application-startup';
 
 const localRepository: WorkspaceRepository = {
@@ -16,7 +17,7 @@ const note: DocumentRecord = {
   id: 'note-1',
   repositoryId: 'local-workspace',
   title: 'Демонстраційна вкладка',
-  content: '# Демонстраційна вкладка\n\nЦю вкладку можна безпечно закрити.',
+  content: DEMONSTRATION_NOTE_CONTENT,
   path: 'note-1.md',
   syncState: 'local',
   createdAt: 1,
