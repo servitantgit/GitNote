@@ -106,8 +106,16 @@ describe('initializeApplicationWorkspace', () => {
       activeRepositoryId: null,
       activeTabId: null,
     });
+    const restoredTab: WorkspaceTab = {
+      id: 'note:note-1', repositoryId: 'local-workspace', branch: 'main', documentType: 'note',
+      documentId: legacyNote.id, noteId: legacyNote.id, title: 'Моя перша нотатка', openedAt: 1,
+    };
     const dependencies = createDependencies({
       loadNotes: vi.fn().mockResolvedValue([legacyNote]),
+      loadWorkspace: vi.fn().mockResolvedValue({
+        repositories: [localRepository], tabs: [restoredTab],
+        activeRepositoryId: 'local-workspace', activeTabId: restoredTab.id,
+      }),
     });
 
     const result = await initializeApplicationWorkspace(commands, dependencies);
@@ -127,6 +135,7 @@ describe('initializeApplicationWorkspace', () => {
       content: DEMONSTRATION_NOTE_CONTENT,
     });
     expect(commands.getSnapshot().activeTabId).toBe(`note:${legacyNote.id}`);
+    expect(commands.getSnapshot().tabs[0].title).toBe(DEMONSTRATION_NOTE_TITLE);
   });
 
   it('removes restored local tabs whose documents no longer exist', async () => {
