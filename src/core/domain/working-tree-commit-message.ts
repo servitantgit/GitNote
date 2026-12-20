@@ -24,7 +24,7 @@ function describeGrouped(
   verb: 'Оновлено' | 'Додано' | 'Видалено',
   preposition: 'у' | 'до',
 ): string[] {
-  return [...groupedByFolder(changes)].sort(([a], [b]) => a.localeCompare(b)).map(([folder, items]) => {
+  return [...groupedByFolder(changes)].map(([folder, items]) => {
     if (items.length === 1) {
       const action = verb === 'Додано' ? 'Додано файл' : verb === 'Видалено' ? 'Видалено файл' : 'Оновлено файл';
       return `${action} «${items[0].path}»`;
