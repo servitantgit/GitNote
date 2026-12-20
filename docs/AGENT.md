@@ -98,7 +98,7 @@ Architecture quality is a continuous responsibility, not cleanup deferred until 
 - For visual issues, DOM assertions alone are insufficient. Use screenshots or pixel-level/visual inspection for the affected state, and retain CI artifacts.
 - A browser test must wait for the app's actual ready state before interacting with the editor. Do not hide startup failures by weakening selectors or skipping assertions.
 - Add a regression test for every fixed defect. The test should fail before the fix for the intended reason.
-- Run npm test, npm run test:e2e and npm run build when the environment supports them. CI has independent unit, Chromium browser and production-build jobs.
+- Run npm test, npm run test:e2e and npm run build when the environment supports them. CI has five required jobs: Unit tests, Production build, full Chromium E2E, Firefox smoke and WebKit smoke. Cloudflare Pages deployment is an additional check when triggered.
 - A workflow is fully verified only when all required jobs conclude success for the latest commit. Passing unit tests/build does not imply browser tests passed.
 - If local browser execution is unavailable, state that explicitly and rely on CI; inspect failed logs, screenshots and traces rather than guessing.
 - Do not report a test as passing based on a queued, started, cancelled or earlier-commit run.
