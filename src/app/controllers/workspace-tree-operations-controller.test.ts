@@ -132,7 +132,7 @@ describe('workspace tree operations controller', () => {
     expect(vi.mocked(harness.dependencies.rename).mock.invocationCallOrder[0]).toBeLessThan(plan.apply.mock.invocationCallOrder[0]);
     expect(harness.dependencies.setLinkRewriteProgress).toHaveBeenNthCalledWith(1, { completed: 0, total: 3, path: '' });
     expect(harness.dependencies.setLinkRewriteProgress).toHaveBeenLastCalledWith(null);
-    expect(harness.dependencies.setStorageNotice).toHaveBeenCalledWith('Перевірено 3 віддалених Markdown-файлів; посилання оновлено у 1 файлах.');
+    expect(harness.dependencies.setStorageNotice).toHaveBeenCalledWith('Перевірено 3 залежних віддалених Markdown-файлів; посилання оновлено у 1 файлах.');
   });
 
   it('does not relocate a file when the user declines repository-wide link rewriting', async () => {
