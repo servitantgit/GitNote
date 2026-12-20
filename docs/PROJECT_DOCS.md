@@ -9,7 +9,7 @@ Deployment: https://gitnotes.pages.dev/
 
 **GitHub synchronization research and execution plan:** [docs/GITHUB-SYNC-RESEARCH.md](GITHUB-SYNC-RESEARCH.md). For any GitHub Save/Commit, synchronization, conflict, concurrency, caching or request-count task, read and maintain this document before changing code. It records the MD-Editor comparison, verified findings, open hypotheses, ordered steps and working log.
 
-This document records the repository's current implementation and approved direction. The branch-scoped Markdown dependency index work is documented in [WORKSPACE-MARKDOWN-LINK-INDEX.md](WORKSPACE-MARKDOWN-LINK-INDEX.md); do not treat it as merged into main until its branch CI and review are complete. Chronological implementation notes and CI diagnostics retain the state at the time they were written; use the current summaries, `docs/INDEPENDENT-TECHNICAL-AUDIT-2026-12-20.md`, the active plan and source/tests on main to determine present status. Source code and tests on main remain authoritative if this document becomes stale.
+This document records the repository's current implementation and approved direction. The branch-scoped Markdown dependency index was merged via PR #28 as `dd86d322fb57ae8cb851fdf5568745595d8b5b89`; its implementation, lifecycle and regression coverage are documented in [WORKSPACE-MARKDOWN-LINK-INDEX.md](WORKSPACE-MARKDOWN-LINK-INDEX.md). PR CI and main CI run #1195 both passed. Chronological implementation notes and CI diagnostics retain the state at the time they were written; use the current summaries, `docs/INDEPENDENT-TECHNICAL-AUDIT-2026-12-20.md`, the active plan and source/tests on main to determine present status. Source code and tests on main remain authoritative if this document becomes stale.
 
 ## Product
 
