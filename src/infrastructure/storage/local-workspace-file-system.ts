@@ -663,7 +663,12 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
       const candidatePaths = await findIndexedWorkspaceMarkdownDependents(
         repositoryId, branch, pathChanges, movedMarkdownPaths,
       );
-      const candidateNotes = (await Promise.all(candidatePaths.map(path =>
+      const movedMaterializedMarkdownPaths = moving
+        .filter(node => node.kind === 'file' && Boolean(node.documentId)
+          && /\.(?:md|markdown|mdown|mkd)$/i.test(node.path))
+        .map(node => node.path);
+      const notePathsToUpdate = new Set([...candidatePaths, ...movedMaterializedMarkdownPaths]);
+      const candidateNotes = (await Promise.all([...notePathsToUpdate].map(path =>
         database.notes.where('[repositoryId+path]').equals([repositoryId, path]).first(),
       ))).filter((note): note is DocumentRecord => Boolean(note));
 
