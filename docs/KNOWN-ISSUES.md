@@ -77,11 +77,13 @@ For each new incident record: symptom; exact known-good and first-bad SHA; first
 
 ## A-16 — migrate the existing welcome note in place regardless of its body
 
-- **Status:** implementation and regression test committed; CI pending.
+- **Status:** migration logic corrected; full CI for the latest correction is queued.
 - **Symptom:** the user's existing `Моя перша нотатка` retained its old title and body after the earlier migration change.
 - **Root cause:** `isLegacyPristineWelcomeNote` required an exact match of the entire original body. The user's existing legacy note did not satisfy that check, so startup skipped the update. The previous fallback could create a separate demo note on a fresh workspace, contrary to the approved requirement.
 - **Required behavior:** the existing local root welcome document is the document to transform. Preserve its ID and path; replace its title and body in place. Do not create a second note.
-- **Minimal correction:** startup now uses a separate identity matcher requiring the legacy title, local workspace, root-level `<id>.md` path, local sync state and no Git base SHA, but does not compare the body. The exact-content pristine matcher remains unchanged for logout cleanup so modified demo notes are not discarded.
-- **Regression test:** a legacy note with a deliberately different body must be updated in place; assert same ID, one resulting note, updated title/body/tab, and no createWelcomeNote/createDocument calls.
-- **Fix commit:** pending.
-- **Verification:** pending full CI on the exact correction SHA.
+- **Minimal correction:** startup uses the identity matcher requiring the legacy title, local workspace, root-level `<id>.md` path, local sync state and no Git base SHA, without comparing the body. The exact-content pristine matcher remains unchanged for logout cleanup so modified demo notes are not discarded.
+- **Regression coverage:** a legacy note with a deliberately different body must be updated in place; the startup test asserts the same ID, one resulting note, updated title/body/tab, and no createWelcomeNote/createDocument calls.
+- **Regression window:** last verified green baseline `3168026e136d4ea1941b6dbc735fe95818076aff` (CI run `50642865298`); first observed bad commit `26cb532d36c8e021c23edf2c136a0f8ccab79efe` (CI run `50645785515`).
+- **Confirmed secondary regression cause:** the first bad commit imported `isLegacyWelcomeNote` but left the call site using the removed `isLegacyPristineWelcomeNote`. Production build failed with TS6133/TS2552; 7 unit tests failed with ReferenceError at `application-startup.ts:66`. Browser tests in Chromium, Firefox and WebKit then failed because startup did not complete and the expected title field was absent. These browser failures are downstream symptoms of the same startup exception, not 24 independent UI defects.
+- **Fix commit:** `1bd423010aa5a56bbdea89fcdf9af1b993184800`, changing only the stale predicate call to `isLegacyWelcomeNote`.
+- **Verification:** CI run `50651122707` is queued for the exact fix SHA; no green result claimed yet.
