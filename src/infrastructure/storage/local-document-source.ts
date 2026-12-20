@@ -1,5 +1,6 @@
 import type { BinaryDocumentRecord, BinaryDocumentSource, DocumentMeta, MutableDocumentSource } from '../../core/domain/document-source';
 import { database, type GitNotesDatabase } from './database';
+import { indexWorkspaceMarkdownNote, removeWorkspaceMarkdownIndexNote } from './workspace-link-index-store';
 
 /** IndexedDB implementation. It never performs network or Git operations. */
 export class LocalIndexedDbDocumentSource implements MutableDocumentSource {
@@ -25,19 +26,24 @@ export class LocalIndexedDbDocumentSource implements MutableDocumentSource {
     note.syncState = note.syncState === 'conflict' ? 'conflict' : note.baseSha ? 'dirty' : 'local';
     note.updatedAt = Math.max(Date.now(), note.updatedAt + 1);
     await this.database.notes.put(note);
+    await indexWorkspaceMarkdownNote(note);
     return {};
   }
 
   async remove(id: string): Promise<void> {
     await this.database.transaction('rw', this.database.notes, this.database.noteAttachments, async () => {
+      const note = await this.database.notes.get(id);
       await this.database.notes.delete(id);
+      if (note?.path) await removeWorkspaceMarkdownIndexNote(note.repositoryId, note.path);
       const attachmentIds = await this.database.noteAttachments.where('noteId').equals(id).primaryKeys();
       await this.database.noteAttachments.bulkDelete(attachmentIds);
     });
   }
 
   async create(meta: DocumentMeta, content: string): Promise<void> {
-    await this.database.notes.add({ ...meta, content });
+    const note = { ...meta, content };
+    await this.database.notes.add(note);
+    await indexWorkspaceMarkdownNote(note);
   }
 
   async rename(id: string, title: string): Promise<void> {
