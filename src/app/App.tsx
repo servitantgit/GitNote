@@ -781,12 +781,23 @@ export function App() {
       return {
         candidateCount,
         scan: async (pathChanges: ReadonlyMap<string, string>, onProgress: (progress: RemoteMarkdownLinkRewriteProgress) => void) => {
+          const pathOperations = await database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray();
+          const sourceByCurrentPath = new Map(pathOperations.flatMap(operation =>
+            operation.currentPath ? [[operation.currentPath, operation.sourcePath] as const] : [],
+          ));
+          const combinedPathChanges = new Map(pathOperations.flatMap(operation =>
+            operation.currentPath ? [[operation.sourcePath, operation.currentPath] as const] : [],
+          ));
+          for (const [currentPath, nextPath] of pathChanges) {
+            combinedPathChanges.set(sourceByCurrentPath.get(currentPath) ?? currentPath, nextPath);
+          }
           const movedMarkdownPaths = new Set([...pathChanges.keys()].filter(isRemoteMarkdownPath));
           const candidates = await findIndexedWorkspaceMarkdownDependents(
             repositoryId, branch, pathChanges, movedMarkdownPaths,
           );
+          const candidateSourcePaths = new Set(candidates.map(path => sourceByCurrentPath.get(path) ?? path));
           return scanRemoteMarkdownLinkRewrites(
-            manifest.files, materializedPaths, pathChanges, { readTextBlob }, onProgress, new Set(candidates),
+            manifest.files, materializedPaths, combinedPathChanges, { readTextBlob }, onProgress, candidateSourcePaths,
           );
         },
         apply: async (rewrites: RemoteMarkdownLinkRewrite[]) => {
