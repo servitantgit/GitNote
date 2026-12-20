@@ -46,7 +46,6 @@ function createHarness(overrides: Partial<BinaryDocumentOperationsDependencies> 
     validateName: vi.fn(name => name),
     canImport: vi.fn(() => true),
     listFolder: vi.fn().mockResolvedValue([]),
-    requestPrompt: vi.fn().mockResolvedValue('Без назви'),
     createBinaryDocument: vi.fn().mockResolvedValue(undefined),
     readBinaryDocument: vi.fn().mockResolvedValue(binaryDocument),
     writeBinaryDocument: vi.fn().mockResolvedValue(undefined),
