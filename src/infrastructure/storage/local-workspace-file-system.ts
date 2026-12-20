@@ -420,7 +420,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
     if (document.path && normalizeWorkspacePath(document.path) !== normalized) {
       throw new Error('The document path does not match the requested workspace path.');
     }
-    return database.transaction('rw', database.fileNodes, database.notes, database.remotePathOperations, async () => {
+    const node = await database.transaction('rw', database.fileNodes, database.notes, database.remotePathOperations, async () => {
       const nodes = await database.fileNodes.where('repositoryId').equals(document.repositoryId).toArray();
       const parent = parentWorkspacePath(normalized);
       assertParentFolder(nodes, parent);
@@ -442,6 +442,11 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
       await database.fileNodes.add(node);
       return node;
     });
+    await indexWorkspaceMarkdownNote({
+      repositoryId: document.repositoryId, path: normalized, content: document.content,
+      updatedAt: Date.now(), baseSha: document.baseSha,
+    });
+    return node;
   }
 
   async createBinaryDocument(document: BinaryDocumentRecord, path: string): Promise<WorkspaceFileNode> {
