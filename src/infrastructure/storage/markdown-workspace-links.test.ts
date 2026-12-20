@@ -68,3 +68,23 @@ describe('rewriteWorkspaceMarkdownLinks', () => {
     )).toBe(source);
   });
 });
+
+
+describe('extractWorkspaceMarkdownLinkTargets', () => {
+  it('extracts resolved link and image paths while ignoring code and external targets', async () => {
+    const { extractWorkspaceMarkdownLinkTargets } = await import('./markdown-workspace-links');
+    expect(extractWorkspaceMarkdownLinkTargets([
+      '[Guide](guide.md#intro)',
+      '![Photo](../Images/photo%20one.png)',
+      '[External](https://example.com/guide.md)',
+      '[Future](../Missing/future.md)',
+      '```md',
+      '[Code](../Images/code.png)',
+      '```',
+    ].join('\n'), 'Notes/index.md')).toEqual([
+      'Images/photo one.png',
+      'Missing/future.md',
+      'Notes/guide.md',
+    ]);
+  });
+});

@@ -12,6 +12,13 @@ import { findBacklinks } from '../modules/editor/backlinks';
 import type { EditorMode } from '../modules/editor/types';
 import type { SearchMatchRange } from '../modules/search/search-query';
 import { database, settingsStore, workspaceStore } from '../infrastructure/storage/database';
+import {
+  findIndexedWorkspaceMarkdownDependents,
+  getWorkspaceMarkdownIndexVersion,
+  rebuildWorkspaceMarkdownIndex,
+  removeWorkspaceMarkdownIndexNote,
+  replaceWorkspaceMarkdownIndexEntry,
+} from '../infrastructure/storage/workspace-link-index-store';
 import { DEFAULT_PREFERENCES, type AppPreferences } from '../modules/settings/preferences';
 import type { WorkspaceActionDialogRequest, WorkspaceActionDialogResult, WorkspaceActionDialogProgressRequest } from '../modules/workspace/WorkspaceActionDialog';
 import type { GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
@@ -50,6 +57,7 @@ import { useWorkspaceSession } from './hooks/useWorkspaceSession';
 import { useDocumentSave } from './hooks/useDocumentSave';
 import { useApplicationController } from './hooks/useApplicationController';
 import { scanRemoteMarkdownLinkRewrites, isRemoteMarkdownPath, type RemoteMarkdownLinkRewrite, type RemoteMarkdownLinkRewriteProgress } from './services/scan-remote-markdown-link-rewrites';
+import { rewriteWorkspaceMarkdownLinks } from '../infrastructure/storage/markdown-workspace-links';
 import './app.css';
 
 const LOCAL_REPOSITORY_ID = 'local-workspace';
@@ -667,8 +675,12 @@ export function App() {
       saveState,
     }),
     getAccessToken: readGitHubAccessToken,
-    readNotes: async () => {
-      const metadata = await documentSource.list();
+    readNotes: async (paths?: string[]) => {
+      const metadata = paths
+        ? (await Promise.all([...new Set(paths)].map(path =>
+            database.notes.where('[repositoryId+path]').equals([activeRepositoryId, path]).first(),
+          ))).filter((note): note is NonNullable<typeof note> => Boolean(note))
+        : await documentSource.list();
       return Promise.all(metadata.map(async meta => ({ ...meta, ...await documentSource.read(meta.id) })));
     },
     readBinaryDocuments: async () => {
@@ -722,7 +734,7 @@ export function App() {
     rename: (repositoryId: string, path: string, name: string) => workspaceFileSystem.rename(repositoryId, path, name),
     move: (repositoryId: string, path: string, targetParentPath: string) => workspaceFileSystem.move(repositoryId, path, targetParentPath),
     remove: (repositoryId: string, path: string) => workspaceFileSystem.remove(repositoryId, path),
-    prepareRemoteMarkdownLinkRewrite: async (repositoryId: string) => {
+    prepareRemoteMarkdownLinkRewrite: async (repositoryId: string, requestedPathChanges: ReadonlyMap<string, string>) => {
       if (repositoryId === LOCAL_REPOSITORY_ID) return null;
       if (!activeRepository || activeRepository.id !== repositoryId) throw new Error('Активний GitHub-репозиторій змінився. Повторіть переміщення.');
       const branch = activeRepository.selectedBranch ?? activeRepository.defaultBranch;
@@ -730,18 +742,136 @@ export function App() {
       if (!manifest) throw new Error('Manifest гілки відсутній. Оновіть дерево GitHub перед переміщенням.');
       const baselines = await database.remoteFiles.where('repositoryId').equals(repositoryId).toArray();
       const materializedPaths = new Set(baselines.map(file => file.path));
-      const candidateCount = manifest.files.filter(file => file.kind === 'note' && isRemoteMarkdownPath(file.path) && !materializedPaths.has(file.path)).length;
       const token = readGitHubAccessToken();
       if (!token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
       const client = new GitHubClient(token, activeRepository.owner, activeRepository.name);
-      return {
+      const readTextBlob = async (sha: string) =>
+        new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes((await client.getBlobBase64(sha)).contentBase64));
+
+      const indexVersion = await getWorkspaceMarkdownIndexVersion(repositoryId, branch);
+      const indexBuildRequired = indexVersion?.status !== 'ready' || indexVersion.manifestVersion !== manifest.headSha;
+      let candidateCount = 0;
+      if (indexBuildRequired) {
+        candidateCount = manifest.files.filter(file =>
+          file.kind === 'note' && isRemoteMarkdownPath(file.path) && !materializedPaths.has(file.path),
+        ).length;
+      } else {
+        const pathOperations = await database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray();
+        const sourceByCurrentPath = new Map(pathOperations.flatMap(operation =>
+          operation.currentPath ? [[operation.currentPath, operation.sourcePath] as const] : [],
+        ));
+        const movedMarkdownPaths = new Set([...requestedPathChanges.keys()].filter(isRemoteMarkdownPath));
+        const indexedCandidates = await findIndexedWorkspaceMarkdownDependents(
+          repositoryId, branch, requestedPathChanges, movedMarkdownPaths,
+        );
+        const candidateSourcePaths = new Set(indexedCandidates.map(path => sourceByCurrentPath.get(path) ?? path));
+        candidateCount = manifest.files.filter(file =>
+          file.kind === 'note' && isRemoteMarkdownPath(file.path)
+            && !materializedPaths.has(file.path) && candidateSourcePaths.has(file.path),
+        ).length;
+      }
+
+      const pendingIndexUpdates: Array<{
+        sourcePath: string; currentPath: string; sha: string; content: string;
+      }> = [];
+      const plan = {
         candidateCount,
-        scan: (pathChanges: ReadonlyMap<string, string>, onProgress: (progress: RemoteMarkdownLinkRewriteProgress) => void) =>
-          scanRemoteMarkdownLinkRewrites(manifest.files, materializedPaths, pathChanges, {
-            readTextBlob: async sha => new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes((await client.getBlobBase64(sha)).contentBase64)),
-          }, onProgress),
-        apply: (rewrites: RemoteMarkdownLinkRewrite[]) => cacheRemoteMarkdownLinkRewrites(repositoryId, rewrites, manifest.files),
+        indexBuildRequired,
+        scan: async (pathChanges: ReadonlyMap<string, string>, onProgress: (progress: RemoteMarkdownLinkRewriteProgress) => void) => {
+          const preloadedContentBySha = new Map<string, string>();
+          const currentIndexVersion = await getWorkspaceMarkdownIndexVersion(repositoryId, branch);
+          if (currentIndexVersion?.status !== 'ready' || currentIndexVersion.manifestVersion !== manifest.headSha) {
+            // The first backfill happens only after the user confirms the move.
+            const [cachedNotes, pathOperations, workspaceNodes] = await Promise.all([
+              database.notes.where('repositoryId').equals(repositoryId).toArray(),
+              database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray(),
+              database.fileNodes.where('repositoryId').equals(repositoryId).toArray(),
+            ]);
+            const existingPathChanges = new Map(pathOperations.flatMap(operation =>
+              operation.currentPath ? [[operation.sourcePath, operation.currentPath] as const] : [],
+            ));
+            const existingPaths = new Set([
+              ...manifest.files.map(file => file.path),
+              ...workspaceNodes.map(node => node.path),
+            ]);
+            const remoteMarkdownFiles = manifest.files.filter(file =>
+              file.kind === 'note' && isRemoteMarkdownPath(file.path) && !materializedPaths.has(file.path),
+            );
+            const remoteInputs: Array<{ path: string; content: string; sourceVersion: string }> =
+              new Array(remoteMarkdownFiles.length);
+            let nextRemoteIndex = 0;
+            await Promise.all(Array.from({ length: Math.min(4, remoteMarkdownFiles.length) }, async () => {
+              while (true) {
+                const index = nextRemoteIndex++;
+                if (index >= remoteMarkdownFiles.length) return;
+                const file = remoteMarkdownFiles[index];
+                const content = await readTextBlob(file.sha);
+                preloadedContentBySha.set(file.sha, content);
+                const currentPath = existingPathChanges.get(file.path) ?? file.path;
+                remoteInputs[index] = {
+                  path: currentPath,
+                  content: rewriteWorkspaceMarkdownLinks(
+                    content, file.path, currentPath, existingPathChanges, existingPaths,
+                  ),
+                  sourceVersion: file.sha,
+                };
+              }
+            }));
+            const cachedInputs = cachedNotes.flatMap(note => note.path && isRemoteMarkdownPath(note.path)
+              ? [{ path: note.path, content: note.content, sourceVersion: `${note.updatedAt}:${note.baseSha ?? ''}` }]
+              : []);
+            await rebuildWorkspaceMarkdownIndex(
+              repositoryId, branch, [...cachedInputs, ...remoteInputs], manifest.headSha,
+            );
+          }
+
+          const pathOperations = await database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray();
+          const sourceByCurrentPath = new Map(pathOperations.flatMap(operation =>
+            operation.currentPath ? [[operation.currentPath, operation.sourcePath] as const] : [],
+          ));
+          const combinedPathChanges = new Map(pathOperations.flatMap(operation =>
+            operation.currentPath ? [[operation.sourcePath, operation.currentPath] as const] : [],
+          ));
+          for (const [currentPath, nextPath] of pathChanges) {
+            combinedPathChanges.set(sourceByCurrentPath.get(currentPath) ?? currentPath, nextPath);
+          }
+          const movedMarkdownPaths = new Set([...pathChanges.keys()].filter(isRemoteMarkdownPath));
+          const candidates = await findIndexedWorkspaceMarkdownDependents(
+            repositoryId, branch, pathChanges, movedMarkdownPaths,
+          );
+          const candidateSourcePaths = new Set(candidates.map(path => sourceByCurrentPath.get(path) ?? path));
+          const actualCandidateCount = manifest.files.filter(file =>
+            file.kind === 'note' && isRemoteMarkdownPath(file.path)
+              && !materializedPaths.has(file.path) && candidateSourcePaths.has(file.path),
+          ).length;
+          plan.candidateCount = actualCandidateCount;
+          return scanRemoteMarkdownLinkRewrites(
+            manifest.files,
+            materializedPaths,
+            combinedPathChanges,
+            { readTextBlob: async sha => preloadedContentBySha.get(sha) ?? readTextBlob(sha) },
+            onProgress,
+            candidateSourcePaths,
+            document => { pendingIndexUpdates.push(document); },
+          );
+        },
+        apply: async (rewrites: RemoteMarkdownLinkRewrite[]) => {
+          await cacheRemoteMarkdownLinkRewrites(repositoryId, rewrites, manifest.files);
+          const rewrittenSources = new Set(rewrites.map(rewrite => rewrite.sourcePath));
+          for (const document of pendingIndexUpdates) {
+            if (rewrittenSources.has(document.sourcePath)) continue;
+            if (document.sourcePath !== document.currentPath) {
+              await removeWorkspaceMarkdownIndexNote(repositoryId, document.sourcePath);
+            }
+            await replaceWorkspaceMarkdownIndexEntry(repositoryId, branch, {
+              path: document.currentPath,
+              content: document.content,
+              sourceVersion: document.sha,
+            });
+          }
+        },
       };
+      return plan;
     },
     setLinkRewriteProgress,
     setStorageNotice,

@@ -1,13 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { records, tables, databaseMock } = vi.hoisted(() => {
-  const names = ['fileNodes', 'notes', 'binaryDocuments', 'noteAttachments', 'remoteManifests', 'remotePathOperations', 'remoteFiles'];
+  const names = ['fileNodes', 'notes', 'binaryDocuments', 'noteAttachments', 'remoteManifests', 'remotePathOperations', 'remoteFiles', 'workspaceLinkIndex', 'workspaceLinkDependencies', 'workspaceLinkIndexVersions'];
   const records = Object.fromEntries(names.map(name => [name, new Map<string, Record<string, any>>()])) as
     Record<string, Map<string, Record<string, any>>>;
   const matches = (record: Record<string, any>, index: string, value: unknown): boolean => {
     if (index === 'repositoryId') return record.repositoryId === value;
     if (index === '[repositoryId+path]') return Array.isArray(value)
       && record.repositoryId === value[0] && record.path === value[1];
+    if (index === '[repositoryId+branch]') return Array.isArray(value)
+      && record.repositoryId === value[0] && record.branch === value[1];
+    if (index === '[repositoryId+branch+targetPath]') return Array.isArray(value)
+      && record.repositoryId === value[0] && record.branch === value[1] && record.targetPath === value[2];
+    if (index === '[repositoryId+branch+sourcePath]') return Array.isArray(value)
+      && record.repositoryId === value[0] && record.branch === value[1] && record.sourcePath === value[2];
     if (index === 'noteId') return record.noteId === value;
     return false;
   };
@@ -18,6 +24,7 @@ const { records, tables, databaseMock } = vi.hoisted(() => {
         equals: vi.fn((value: unknown) => ({
           toArray: vi.fn(async () => [...tableRecords.values()].filter(record => matches(record, index, value))),
           first: vi.fn(async () => [...tableRecords.values()].find(record => matches(record, index, value))),
+          delete: vi.fn(async () => { [...tableRecords.values()].filter(record => matches(record, index, value)).forEach(record => tableRecords.delete(String(record.id))); }),
           sortBy: vi.fn(async (field: string) => [...tableRecords.values()]
             .filter(record => matches(record, index, value))
             .sort((a, b) => String(a[field]).localeCompare(String(b[field])))),
@@ -92,10 +99,43 @@ describe('remote-only workspace path operations', () => {
     expect(records.notes.size).toBe(0);
     expect(records.binaryDocuments.size).toBe(0);
     expect(databaseMock.transaction).toHaveBeenCalledWith(
-      'rw', tables.fileNodes, tables.notes, tables.binaryDocuments,
-      tables.remoteManifests, tables.remotePathOperations, expect.any(Function),
+      'rw', [
+        tables.fileNodes, tables.notes, tables.binaryDocuments,
+        tables.remoteManifests, tables.remotePathOperations,
+        tables.workspaceLinkIndex, tables.workspaceLinkDependencies, tables.workspaceLinkIndexVersions,
+      ],
+      expect.any(Function),
     );
   });
+
+  it('does not read even a moved Markdown document when its indexed link list is empty', async () => {
+    records.fileNodes.set('docs-folder', folder('docs-folder', 'docs'));
+    records.fileNodes.set('archive-folder', folder('archive-folder', 'Archive'));
+    records.fileNodes.set('remote-file', remoteNode('remote-file', fileA.path));
+    records.notes.set('unrelated-note', {
+      id: 'unrelated-note', repositoryId, path: 'Notes/unrelated.md',
+      content: '# No links to docs/readme.md', updatedAt: 1,
+    });
+    const oldIndexId = JSON.stringify([repositoryId, 'main', fileA.path]);
+    records.workspaceLinkIndex.set(oldIndexId, {
+      id: oldIndexId, repositoryId, branch: 'main', path: fileA.path,
+      sourceVersion: fileA.sha, targets: [], indexedAt: 1,
+    });
+    records.workspaceLinkIndexVersions.set(JSON.stringify([repositoryId, 'main']), {
+      id: JSON.stringify([repositoryId, 'main']), repositoryId, branch: 'main',
+      manifestVersion: 'head-main', status: 'ready', updatedAt: 1,
+    });
+
+    await fileSystem.move(repositoryId, fileA.path, 'Archive');
+
+    expect(tables.notes.where).not.toHaveBeenCalled();
+    expect(records.notes.has('unrelated-note')).toBe(true);
+    expect(records.fileNodes.get('remote-file')).toMatchObject({ path: 'Archive/readme.md' });
+    expect(records.workspaceLinkIndex.has(oldIndexId)).toBe(false);
+    expect(records.workspaceLinkIndex.get(JSON.stringify([repositoryId, 'main', 'Archive/readme.md'])))
+      .toMatchObject({ path: 'Archive/readme.md', targets: [] });
+  });
+
 
   it('does not create a path operation when a file is moved or renamed to its current path', async () => {
     records.fileNodes.set('docs-folder', folder('docs-folder', 'docs'));

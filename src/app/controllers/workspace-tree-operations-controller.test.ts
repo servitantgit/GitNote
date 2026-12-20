@@ -60,8 +60,8 @@ function createHarness(overrides: Partial<WorkspaceTreeOperationsDependencies> =
     flushPendingNoteSaves: vi.fn().mockResolvedValue(undefined),
     invalidatePendingSave: vi.fn(),
     createFolder: vi.fn().mockResolvedValue({ ...folder, path: 'Folder/Renamed', parentPath: 'Folder', name: 'Renamed' }),
-    rename: vi.fn().mockResolvedValue(undefined),
-    move: vi.fn().mockResolvedValue(undefined),
+    rename: vi.fn().mockResolvedValue({ updatedNotePaths: ['Folder/Renamed.md'] }),
+    move: vi.fn().mockResolvedValue({ updatedNotePaths: [] }),
     remove: vi.fn().mockResolvedValue(undefined),
     prepareRemoteMarkdownLinkRewrite: vi.fn().mockResolvedValue(null),
     setLinkRewriteProgress: vi.fn(),
@@ -103,8 +103,11 @@ describe('workspace tree operations controller', () => {
 
     expect(harness.dependencies.flushPendingNoteSaves).toHaveBeenCalledOnce();
     expect(harness.dependencies.rename).toHaveBeenCalledWith('repo-1', 'Folder/Note.md', 'Renamed.md');
-    expect(harness.dependencies.readNotes).toHaveBeenCalledOnce();
-    expect(harness.dependencies.setNotes).toHaveBeenCalledWith([{ ...note, path: 'Folder/Renamed.md', title: 'Renamed' }]);
+    expect(harness.dependencies.readNotes).toHaveBeenCalledWith(['Folder/Renamed.md']);
+    const setNotesUpdater = vi.mocked(harness.dependencies.setNotes).mock.calls[0][0];
+    expect(typeof setNotesUpdater).toBe('function');
+    expect((setNotesUpdater as (notes: DocumentRecord[]) => DocumentRecord[])([note]))
+      .toEqual([{ ...note, path: 'Folder/Renamed.md', title: 'Renamed' }]);
     expect(harness.dependencies.refreshFileNodes).toHaveBeenCalledOnce();
     expect(harness.dependencies.persistWorkspace).toHaveBeenCalledOnce();
     expect(harness.dependencies.setStorageError).toHaveBeenCalledWith(null);
@@ -132,7 +135,7 @@ describe('workspace tree operations controller', () => {
     expect(vi.mocked(harness.dependencies.rename).mock.invocationCallOrder[0]).toBeLessThan(plan.apply.mock.invocationCallOrder[0]);
     expect(harness.dependencies.setLinkRewriteProgress).toHaveBeenNthCalledWith(1, { completed: 0, total: 3, path: '' });
     expect(harness.dependencies.setLinkRewriteProgress).toHaveBeenLastCalledWith(null);
-    expect(harness.dependencies.setStorageNotice).toHaveBeenCalledWith('Перевірено 3 віддалених Markdown-файлів; посилання оновлено у 1 файлах.');
+    expect(harness.dependencies.setStorageNotice).toHaveBeenCalledWith('Перевірено 3 залежних віддалених Markdown-файлів; посилання оновлено у 1 файлах.');
   });
 
   it('does not relocate a file when the user declines repository-wide link rewriting', async () => {

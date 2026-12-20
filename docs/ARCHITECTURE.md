@@ -184,3 +184,8 @@ or imports a snapshot into a new one; it does not reuse another branch's
 document records or remote baseline.
 
 Branch isolation is established when a workspace is created or selected: each branch receives a stable ID in the form `github:<owner>/<repository>#<encoded-branch>`. Notes, binary files, VFS nodes and remote baselines are stored under that ID from the outset. Switching branches activates its existing workspace or imports that branch into a new workspace; it does not rewrite records from another branch. The local-only workspace remains separate. Dexie schema version 11 is retained for compatibility with preview builds but adds no branch-related stores, indexes or data migration.
+
+
+## Markdown link dependency index
+
+Workspace Markdown links are indexed separately from full-text search. The Lezer parser extracts actual link/image destinations; IndexedDB schema v16 stores source documents, reverse dependencies and repository/branch index versions. Creation, save/edit, import, remote materialization/refresh and conflict resolution maintain the index. Local repositories backfill once on first relocation; GitHub branches backfill on first use and rebuild only when the manifest HEAD changes. Relocation queries reverse dependencies for changed paths and includes moved Markdown documents with links, then reads only those candidates. A link-free moved Markdown document is re-keyed from index metadata. Initial remote backfill is deferred until the user confirms; after the move, the controller refreshes only changed note paths rather than reloading every note. See [WORKSPACE-MARKDOWN-LINK-INDEX.md](./WORKSPACE-MARKDOWN-LINK-INDEX.md) for the data model, update lifecycle and regression coverage.

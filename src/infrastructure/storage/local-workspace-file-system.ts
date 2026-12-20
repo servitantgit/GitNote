@@ -1,4 +1,4 @@
-import type { WorkspaceFileNode, WorkspaceFileSystem } from '../../core/domain/workspace-file-system';
+import type { WorkspaceFileNode, WorkspaceFileSystem, WorkspaceRelocationResult } from '../../core/domain/workspace-file-system';
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import type { RemoteFileBaseline } from '../../core/domain/working-tree';
 import type { RemoteManifestFile } from '../../core/domain/remote-manifest';
@@ -6,6 +6,16 @@ import { createRemotePathOperation, deleteRemotePathOperation, moveRemotePathOpe
 import { normalizeWorkspacePath, parentWorkspacePath, validateWorkspaceName, workspacePathName } from '../../core/domain/workspace-file-system';
 import { database } from './database';
 import { rewriteWorkspaceMarkdownLinks } from './markdown-workspace-links';
+import {
+  ensureLocalWorkspaceMarkdownIndex,
+  rebuildWorkspaceMarkdownIndex,
+  findIndexedWorkspaceMarkdownDependents,
+  getWorkspaceMarkdownIndexVersion,
+  indexWorkspaceMarkdownNote,
+  removeWorkspaceMarkdownIndexNote,
+  relocateWorkspaceMarkdownIndexDocument,
+  resolveWorkspaceLinkIndexBranch,
+} from './workspace-link-index-store';
 
 export type RemoteWorkspaceImportFile =
   | { path: string; sha: string; mode: '100644' | '100755'; kind: 'note'; content: string }
@@ -15,6 +25,8 @@ export type RemoteWorkspaceImportFile =
 export async function importRemoteWorkspaceFiles(
   repositoryId: string,
   files: RemoteWorkspaceImportFile[],
+  branch = 'main',
+  manifestVersion = files.map(file => file.sha).join('|'),
 ): Promise<{ noteCount: number; binaryCount: number }> {
   if (!repositoryId.trim()) throw new Error('A repository ID is required.');
   const paths = new Set<string>();
@@ -113,6 +125,14 @@ export async function importRemoteWorkspaceFiles(
     if (binaries.length) await database.binaryDocuments.bulkAdd(binaries);
     if (remoteFiles.length) await database.remoteFiles.bulkAdd(remoteFiles);
   });
+  const markdownInputs = notes.map(note => ({
+    path: note.path ?? '',
+    content: note.content,
+    sourceVersion: `${note.updatedAt}:${note.baseSha ?? ''}`,
+  }));
+  await rebuildWorkspaceMarkdownIndex(
+    repositoryId, branch, markdownInputs, manifestVersion,
+  );
   return { noteCount: notes.length, binaryCount: binaries.length };
 }
 
@@ -213,6 +233,15 @@ export async function cacheRemoteMarkdownLinkRewrites(
       }
     },
   );
+  for (const rewrite of rewrites) {
+    if (rewrite.sourcePath !== rewrite.currentPath) {
+      await removeWorkspaceMarkdownIndexNote(repositoryId, rewrite.sourcePath);
+    }
+    await indexWorkspaceMarkdownNote({
+      repositoryId, path: rewrite.currentPath, content: rewrite.content,
+      updatedAt: Date.now(), baseSha: rewrite.sha,
+    });
+  }
 }
 
 /** Adds one lazily fetched remote file to an existing repository cache without replacing local data. */
@@ -229,7 +258,7 @@ export async function cacheRemoteWorkspaceFile(
   }
   if (!file.sha.trim()) throw new Error(`Missing remote blob SHA for "${file.path}".`);
 
-  return database.transaction(
+  const node = await database.transaction(
     'rw', database.fileNodes, database.notes, database.binaryDocuments, database.remoteFiles, database.remotePathOperations,
     async () => {
       const [nodes, notes, binaries, baselines, pathOperations] = await Promise.all([
@@ -333,6 +362,13 @@ export async function cacheRemoteWorkspaceFile(
       return node;
     },
   );
+  if (file.kind === 'note') {
+    await indexWorkspaceMarkdownNote({
+      repositoryId, path: file.path, content: file.content,
+      updatedAt: Date.now(), baseSha: file.sha,
+    });
+  }
+  return node;
 }
 
 function makeId(): string {
@@ -394,7 +430,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
     if (document.path && normalizeWorkspacePath(document.path) !== normalized) {
       throw new Error('The document path does not match the requested workspace path.');
     }
-    return database.transaction('rw', database.fileNodes, database.notes, database.remotePathOperations, async () => {
+    const node = await database.transaction('rw', database.fileNodes, database.notes, database.remotePathOperations, async () => {
       const nodes = await database.fileNodes.where('repositoryId').equals(document.repositoryId).toArray();
       const parent = parentWorkspacePath(normalized);
       assertParentFolder(nodes, parent);
@@ -416,6 +452,11 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
       await database.fileNodes.add(node);
       return node;
     });
+    await indexWorkspaceMarkdownNote({
+      repositoryId: document.repositoryId, path: normalized, content: document.content,
+      updatedAt: Date.now(), baseSha: document.baseSha,
+    });
+    return node;
   }
 
   async createBinaryDocument(document: BinaryDocumentRecord, path: string): Promise<WorkspaceFileNode> {
@@ -476,14 +517,14 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
     });
   }
 
-  async rename(repositoryId: string, path: string, name: string): Promise<void> {
+  async rename(repositoryId: string, path: string, name: string): Promise<WorkspaceRelocationResult> {
     const normalized = normalizeWorkspacePath(path);
     const safeName = validateWorkspaceName(name);
     const parent = parentWorkspacePath(normalized);
-    await this.relocate(repositoryId, normalized, nextPath(parent, safeName));
+    return this.relocate(repositoryId, normalized, nextPath(parent, safeName));
   }
 
-  async move(repositoryId: string, path: string, targetParentPath: string): Promise<void> {
+  async move(repositoryId: string, path: string, targetParentPath: string): Promise<WorkspaceRelocationResult> {
     const normalized = normalizeWorkspacePath(path);
     const targetParent = normalizeWorkspacePath(targetParentPath);
     const node = await database.fileNodes.where('[repositoryId+path]').equals([repositoryId, normalized]).first();
@@ -491,11 +532,12 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
     if (node.kind === 'folder' && (targetParent === normalized || targetParent.startsWith(`${normalized}/`))) {
       throw new Error('A folder cannot be moved into itself or one of its descendants.');
     }
-    await this.relocate(repositoryId, normalized, nextPath(targetParent, node.name));
+    return this.relocate(repositoryId, normalized, nextPath(targetParent, node.name));
   }
 
   async remove(repositoryId: string, path: string): Promise<void> {
     const normalized = normalizeWorkspacePath(path);
+    const removedMarkdownPaths: string[] = [];
     await database.transaction('rw', [
       database.fileNodes, database.notes, database.binaryDocuments, database.noteAttachments,
       database.remoteManifests, database.remotePathOperations,
@@ -504,6 +546,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
         const target = nodes.find(node => node.path === normalized);
         if (!target) return;
         const removed = nodes.filter(node => node.path === normalized || node.path.startsWith(`${normalized}/`));
+        removedMarkdownPaths.push(...removed.filter(node => node.kind === 'file' && ['.md', '.markdown', '.mdown', '.mkd'].some(extension => node.path.toLowerCase().endsWith(extension))).map(node => node.path));
         const [operations, manifests] = await Promise.all([
           database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray(),
           database.remoteManifests.where('repositoryId').equals(repositoryId).toArray(),
@@ -535,14 +578,23 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
         }
       },
     );
+    for (const markdownPath of removedMarkdownPaths) {
+      await removeWorkspaceMarkdownIndexNote(repositoryId, markdownPath);
+    }
   }
 
-  private async relocate(repositoryId: string, oldPath: string, newPath: string): Promise<void> {
+  private async relocate(repositoryId: string, oldPath: string, newPath: string): Promise<WorkspaceRelocationResult> {
     const normalizedNew = normalizeWorkspacePath(newPath);
     if (!normalizedNew) throw new Error('A destination path is required.');
+    const changedNotes: Array<{ note: DocumentRecord; previousPath: string }> = [];
+    const movedRemoteMarkdownPaths: Array<{ previousPath: string; nextPath: string }> = [];
+    let relocationPathChanges: ReadonlyMap<string, string> = new Map();
     await database.transaction(
-      'rw', database.fileNodes, database.notes, database.binaryDocuments,
-      database.remoteManifests, database.remotePathOperations,
+      'rw', [
+        database.fileNodes, database.notes, database.binaryDocuments,
+        database.remoteManifests, database.remotePathOperations,
+        database.workspaceLinkIndex, database.workspaceLinkDependencies, database.workspaceLinkIndexVersions,
+      ],
       async () => {
       const nodes = await database.fileNodes.where('repositoryId').equals(repositoryId).toArray();
       const source = nodes.find(node => node.path === oldPath);
@@ -565,9 +617,13 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
         node.path,
         normalizedNew + node.path.slice(oldPath.length),
       ]));
+      relocationPathChanges = pathChanges;
+      movedRemoteMarkdownPaths.push(...moving
+        .filter(node => node.kind === 'file' && !node.documentId
+          && ['.md', '.markdown', '.mdown', '.mkd'].some(extension => node.path.toLowerCase().endsWith(extension)))
+        .map(node => ({ previousPath: node.path, nextPath: pathChanges.get(node.path)! })));
       const existingPaths = new Set(nodes.map(node => node.path));
-      const [repositoryNotes, pathOperations, manifests] = await Promise.all([
-        database.notes.where('repositoryId').equals(repositoryId).toArray(),
+      const [pathOperations, manifests] = await Promise.all([
         database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray(),
         database.remoteManifests.where('repositoryId').equals(repositoryId).toArray(),
       ]);
@@ -594,15 +650,34 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
         await database.remotePathOperations.put(createRemotePathOperation(repositoryId, manifestFile, destinationPath, now));
       }
 
-      for (const note of repositoryNotes) {
+      const branch = await resolveWorkspaceLinkIndexBranch(repositoryId);
+      const indexVersion = await getWorkspaceMarkdownIndexVersion(repositoryId, branch);
+      if (indexVersion?.status !== 'ready') {
+        // One-time backfill for repositories that predate the dependency index.
+        const existingNotes = await database.notes.where('repositoryId').equals(repositoryId).toArray();
+        await ensureLocalWorkspaceMarkdownIndex(repositoryId, existingNotes);
+      }
+      const movedMarkdownPaths = new Set(moving
+        .filter(node => node.kind === 'file' && /\.(?:md|markdown|mdown|mkd)$/i.test(node.path))
+        .map(node => node.path));
+      const candidatePaths = await findIndexedWorkspaceMarkdownDependents(
+        repositoryId, branch, pathChanges, movedMarkdownPaths,
+      );
+      const movedMaterializedMarkdownPaths = moving
+        .filter(node => node.kind === 'file' && Boolean(node.documentId)
+          && /\.(?:md|markdown|mdown|mkd)$/i.test(node.path))
+        .map(node => node.path);
+      const notePathsToUpdate = new Set([...candidatePaths, ...movedMaterializedMarkdownPaths]);
+      const candidateNotes = (await Promise.all([...notePathsToUpdate].map(path =>
+        database.notes.where('[repositoryId+path]').equals([repositoryId, path]).first(),
+      ))).filter((note): note is DocumentRecord => Boolean(note));
+
+      for (const note of candidateNotes) {
         if (!note.path) continue;
+        const previousPath = note.path;
         const updatedPath = pathChanges.get(note.path) ?? note.path;
         const updatedContent = rewriteWorkspaceMarkdownLinks(
-          note.content,
-          note.path,
-          updatedPath,
-          pathChanges,
-          existingPaths,
+          note.content, note.path, updatedPath, pathChanges, existingPaths,
         );
         if (updatedPath !== note.path || updatedContent !== note.content) {
           if (updatedContent !== note.content && note.syncState !== 'conflict') {
@@ -612,6 +687,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
           note.content = updatedContent;
           note.updatedAt = now;
           await database.notes.put(note);
+          changedNotes.push({ note: { ...note }, previousPath });
         }
       }
 
@@ -633,6 +709,17 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
         }
       }
     });
+    const branch = await resolveWorkspaceLinkIndexBranch(repositoryId);
+    for (const moved of movedRemoteMarkdownPaths) {
+      await relocateWorkspaceMarkdownIndexDocument(
+        repositoryId, branch, moved.previousPath, moved.nextPath, relocationPathChanges,
+      );
+    }
+    for (const { note, previousPath } of changedNotes) {
+      if (previousPath !== note.path) await removeWorkspaceMarkdownIndexNote(repositoryId, previousPath);
+      await indexWorkspaceMarkdownNote(note);
+    }
+    return { updatedNotePaths: [...new Set(changedNotes.map(({ note }) => note.path).filter((path): path is string => Boolean(path)))] };
   }
 }
 
@@ -679,6 +766,7 @@ export async function applyRemoteWorkspaceRefresh(
   const result: RemoteWorkspaceRefreshResult = {
     added: 0, updated: 0, deleted: 0, conflicts: 0, updatedDocumentIds: [], removedDocumentIds: [],
   };
+  const removedMarkdownPaths: string[] = [];
   const now = Date.now();
   await database.transaction(
     'rw', database.fileNodes, database.notes, database.binaryDocuments, database.remoteFiles, database.noteAttachments,
@@ -746,6 +834,8 @@ export async function applyRemoteWorkspaceRefresh(
       const removeDocument = async (documentId: string) => {
         result.removedDocumentIds.push(documentId);
         if (noteById.has(documentId)) {
+          const removedNote = noteById.get(documentId)!;
+          if (removedNote.path) removedMarkdownPaths.push(removedNote.path);
           await database.notes.delete(documentId);
           const attachmentIds = await database.noteAttachments.where('noteId').equals(documentId).primaryKeys();
           if (attachmentIds.length) await database.noteAttachments.bulkDelete(attachmentIds);
@@ -867,5 +957,10 @@ export async function applyRemoteWorkspaceRefresh(
       if (updatedBaseline.length) await database.remoteFiles.bulkPut(updatedBaseline);
     },
   );
+  for (const path of removedMarkdownPaths) await removeWorkspaceMarkdownIndexNote(repositoryId, path);
+  for (const documentId of result.updatedDocumentIds) {
+    const note = await database.notes.get(documentId);
+    if (note) await indexWorkspaceMarkdownNote(note);
+  }
   return result;
 }
