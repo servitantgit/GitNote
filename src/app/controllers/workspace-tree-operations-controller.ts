@@ -8,6 +8,7 @@ import {
   validateWorkspaceName,
   workspacePathName,
   type WorkspaceFileNode,
+  type WorkspaceRelocationResult,
 } from '../../core/domain/workspace-file-system';
 
 type BinaryUiState = {
