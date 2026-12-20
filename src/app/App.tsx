@@ -12,6 +12,12 @@ import { findBacklinks } from '../modules/editor/backlinks';
 import type { EditorMode } from '../modules/editor/types';
 import type { SearchMatchRange } from '../modules/search/search-query';
 import { database, settingsStore, workspaceStore } from '../infrastructure/storage/database';
+import {
+  findIndexedWorkspaceMarkdownDependents,
+  getWorkspaceMarkdownIndexVersion,
+  indexWorkspaceMarkdownNote,
+  rebuildWorkspaceMarkdownIndex,
+} from '../infrastructure/storage/workspace-link-index-store';
 import { DEFAULT_PREFERENCES, type AppPreferences } from '../modules/settings/preferences';
 import type { WorkspaceActionDialogRequest, WorkspaceActionDialogResult, WorkspaceActionDialogProgressRequest } from '../modules/workspace/WorkspaceActionDialog';
 import type { GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
@@ -50,6 +56,7 @@ import { useWorkspaceSession } from './hooks/useWorkspaceSession';
 import { useDocumentSave } from './hooks/useDocumentSave';
 import { useApplicationController } from './hooks/useApplicationController';
 import { scanRemoteMarkdownLinkRewrites, isRemoteMarkdownPath, type RemoteMarkdownLinkRewrite, type RemoteMarkdownLinkRewriteProgress } from './services/scan-remote-markdown-link-rewrites';
+import { rewriteWorkspaceMarkdownLinks } from '../infrastructure/storage/markdown-workspace-links';
 import './app.css';
 
 const LOCAL_REPOSITORY_ID = 'local-workspace';
@@ -730,17 +737,67 @@ export function App() {
       if (!manifest) throw new Error('Manifest гілки відсутній. Оновіть дерево GitHub перед переміщенням.');
       const baselines = await database.remoteFiles.where('repositoryId').equals(repositoryId).toArray();
       const materializedPaths = new Set(baselines.map(file => file.path));
-      const candidateCount = manifest.files.filter(file => file.kind === 'note' && isRemoteMarkdownPath(file.path) && !materializedPaths.has(file.path)).length;
       const token = readGitHubAccessToken();
       if (!token) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
       const client = new GitHubClient(token, activeRepository.owner, activeRepository.name);
+      const readTextBlob = async (sha: string) =>
+        new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes((await client.getBlobBase64(sha)).contentBase64));
+
+      const indexVersion = await getWorkspaceMarkdownIndexVersion(repositoryId, branch);
+      if (indexVersion?.status !== 'ready' || indexVersion.manifestVersion !== manifest.headSha) {
+        // A new remote HEAD requires one index refresh. Unchanged HEADs never trigger blob reads here.
+        const [cachedNotes, pathOperations] = await Promise.all([
+          database.notes.where('repositoryId').equals(repositoryId).toArray(),
+          database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray(),
+        ]);
+        const pathChanges = new Map(pathOperations.flatMap(operation =>
+          operation.currentPath ? [[operation.sourcePath, operation.currentPath] as const] : [],
+        ));
+        const existingPaths = new Set(manifest.files.map(file => file.path));
+        const remoteMarkdownFiles = manifest.files.filter(file =>
+          file.kind === 'note' && isRemoteMarkdownPath(file.path) && !materializedPaths.has(file.path),
+        );
+        const remoteInputs = await Promise.all(remoteMarkdownFiles.map(async file => {
+          const content = await readTextBlob(file.sha);
+          const currentPath = pathChanges.get(file.path) ?? file.path;
+          return {
+            path: currentPath,
+            content: rewriteWorkspaceMarkdownLinks(content, file.path, currentPath, pathChanges, existingPaths),
+            sourceVersion: file.sha,
+          };
+        }));
+        const cachedInputs = cachedNotes.flatMap(note => note.path && isRemoteMarkdownPath(note.path)
+          ? [{ path: note.path, content: note.content, sourceVersion: note.baseSha ?? String(note.updatedAt) }]
+          : []);
+        await rebuildWorkspaceMarkdownIndex(
+          repositoryId, branch, [...cachedInputs, ...remoteInputs],
+          new Set([...existingPaths, ...pathChanges.values()]), manifest.headSha,
+        );
+      }
+
+      const candidateCount = manifest.files.filter(file =>
+        file.kind === 'note' && isRemoteMarkdownPath(file.path) && !materializedPaths.has(file.path),
+      ).length;
       return {
         candidateCount,
-        scan: (pathChanges: ReadonlyMap<string, string>, onProgress: (progress: RemoteMarkdownLinkRewriteProgress) => void) =>
-          scanRemoteMarkdownLinkRewrites(manifest.files, materializedPaths, pathChanges, {
-            readTextBlob: async sha => new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes((await client.getBlobBase64(sha)).contentBase64)),
-          }, onProgress),
-        apply: (rewrites: RemoteMarkdownLinkRewrite[]) => cacheRemoteMarkdownLinkRewrites(repositoryId, rewrites, manifest.files),
+        scan: async (pathChanges: ReadonlyMap<string, string>, onProgress: (progress: RemoteMarkdownLinkRewriteProgress) => void) => {
+          const movedMarkdownPaths = new Set([...pathChanges.keys()].filter(isRemoteMarkdownPath));
+          const candidates = await findIndexedWorkspaceMarkdownDependents(
+            repositoryId, branch, pathChanges, movedMarkdownPaths,
+          );
+          return scanRemoteMarkdownLinkRewrites(
+            manifest.files, materializedPaths, pathChanges, { readTextBlob }, onProgress, new Set(candidates),
+          );
+        },
+        apply: async (rewrites: RemoteMarkdownLinkRewrite[]) => {
+          await cacheRemoteMarkdownLinkRewrites(repositoryId, rewrites, manifest.files);
+          for (const rewrite of rewrites) {
+            await indexWorkspaceMarkdownNote({
+              repositoryId, path: rewrite.currentPath, content: rewrite.content,
+              updatedAt: Date.now(), baseSha: rewrite.sha,
+            });
+          }
+        },
       };
     },
     setLinkRewriteProgress,
