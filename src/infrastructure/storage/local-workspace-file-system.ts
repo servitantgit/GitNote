@@ -232,6 +232,12 @@ export async function cacheRemoteMarkdownLinkRewrites(
       }
     },
   );
+  for (const rewrite of rewrites) {
+    await indexWorkspaceMarkdownNote({
+      repositoryId, path: rewrite.currentPath, content: rewrite.content,
+      updatedAt: Date.now(), baseSha: rewrite.sha,
+    });
+  }
 }
 
 /** Adds one lazily fetched remote file to an existing repository cache without replacing local data. */
