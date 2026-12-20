@@ -26,24 +26,26 @@ export class LocalIndexedDbDocumentSource implements MutableDocumentSource {
     note.syncState = note.syncState === 'conflict' ? 'conflict' : note.baseSha ? 'dirty' : 'local';
     note.updatedAt = Math.max(Date.now(), note.updatedAt + 1);
     await this.database.notes.put(note);
-    await indexWorkspaceMarkdownNote(note);
+    if (this.database === database) await indexWorkspaceMarkdownNote(note);
     return {};
   }
 
   async remove(id: string): Promise<void> {
+    const note = await this.database.notes.get(id);
     await this.database.transaction('rw', this.database.notes, this.database.noteAttachments, async () => {
-      const note = await this.database.notes.get(id);
       await this.database.notes.delete(id);
-      if (note?.path) await removeWorkspaceMarkdownIndexNote(note.repositoryId, note.path);
       const attachmentIds = await this.database.noteAttachments.where('noteId').equals(id).primaryKeys();
       await this.database.noteAttachments.bulkDelete(attachmentIds);
     });
+    if (note?.path && this.database === database) {
+      await removeWorkspaceMarkdownIndexNote(note.repositoryId, note.path);
+    }
   }
 
   async create(meta: DocumentMeta, content: string): Promise<void> {
     const note = { ...meta, content };
     await this.database.notes.add(note);
-    await indexWorkspaceMarkdownNote(note);
+    if (this.database === database) await indexWorkspaceMarkdownNote(note);
   }
 
   async rename(id: string, title: string): Promise<void> {
