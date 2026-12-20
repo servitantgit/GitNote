@@ -131,7 +131,7 @@ export async function importRemoteWorkspaceFiles(
     sourceVersion: `${note.updatedAt}:${note.baseSha ?? ''}`,
   }));
   await rebuildWorkspaceMarkdownIndex(
-    repositoryId, branch, markdownInputs, new Set([...folders.keys(), ...nodes.map(node => node.path)]), manifestVersion,
+    repositoryId, branch, markdownInputs, manifestVersion,
   );
   return { noteCount: notes.length, binaryCount: binaries.length };
 }
@@ -655,7 +655,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
       if (indexVersion?.status !== 'ready') {
         // One-time backfill for repositories that predate the dependency index.
         const existingNotes = await database.notes.where('repositoryId').equals(repositoryId).toArray();
-        await ensureLocalWorkspaceMarkdownIndex(repositoryId, existingNotes, existingPaths);
+        await ensureLocalWorkspaceMarkdownIndex(repositoryId, existingNotes);
       }
       const movedMarkdownPaths = new Set(moving
         .filter(node => node.kind === 'file' && /\.(?:md|markdown|mdown|mkd)$/i.test(node.path))
