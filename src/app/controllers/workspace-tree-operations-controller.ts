@@ -145,7 +145,9 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
     pathChanges: Map<string, string>,
     prepared: { plan: PreparedRemoteMarkdownLinkRewrite; rewrites: RemoteMarkdownLinkRewrite[] },
   ): Promise<void> => {
-    if (prepared.rewrites.length) await prepared.plan.apply(prepared.rewrites);
+    if (prepared.rewrites.length || prepared.plan.candidateCount > 0) {
+      await prepared.plan.apply(prepared.rewrites);
+    }
     await refreshAfterRelocation(pathChanges);
     if (prepared.plan.candidateCount > 0) {
       dependencies.setStorageNotice(`Перевірено ${prepared.plan.candidateCount} залежних віддалених Markdown-файлів; посилання оновлено у ${prepared.rewrites.length} файлах.`);
