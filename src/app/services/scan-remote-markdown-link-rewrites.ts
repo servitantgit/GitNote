@@ -39,6 +39,7 @@ export async function scanRemoteMarkdownLinkRewrites(
   runtime: RemoteMarkdownLinkRewriteRuntime,
   onProgress?: (progress: RemoteMarkdownLinkRewriteProgress) => void,
   indexedCandidatePaths?: ReadonlySet<string>,
+  onIndexedDocument?: (document: { sourcePath: string; currentPath: string; sha: string; content: string }) => void | Promise<void>,
 ): Promise<RemoteMarkdownLinkRewrite[]> {
   const candidates = files.filter(file =>
     file.kind === 'note' && MARKDOWN_EXTENSION.test(file.path) && !materializedPaths.has(file.path)
@@ -63,6 +64,7 @@ export async function scanRemoteMarkdownLinkRewrites(
         const rewritten = rewriteWorkspaceMarkdownLinks(
           content, file.path, currentPath, pathChanges, existingPaths,
         );
+        await onIndexedDocument?.({ sourcePath: file.path, currentPath, sha: file.sha, content: rewritten });
         if (rewritten !== content) {
           results.push({
             sourcePath: file.path,
