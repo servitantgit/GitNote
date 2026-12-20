@@ -717,6 +717,7 @@ export async function applyRemoteWorkspaceRefresh(
   const result: RemoteWorkspaceRefreshResult = {
     added: 0, updated: 0, deleted: 0, conflicts: 0, updatedDocumentIds: [], removedDocumentIds: [],
   };
+  const removedMarkdownPaths: string[] = [];
   const now = Date.now();
   await database.transaction(
     'rw', database.fileNodes, database.notes, database.binaryDocuments, database.remoteFiles, database.noteAttachments,
@@ -784,6 +785,8 @@ export async function applyRemoteWorkspaceRefresh(
       const removeDocument = async (documentId: string) => {
         result.removedDocumentIds.push(documentId);
         if (noteById.has(documentId)) {
+          const removedNote = noteById.get(documentId)!;
+          if (removedNote.path) removedMarkdownPaths.push(removedNote.path);
           await database.notes.delete(documentId);
           const attachmentIds = await database.noteAttachments.where('noteId').equals(documentId).primaryKeys();
           if (attachmentIds.length) await database.noteAttachments.bulkDelete(attachmentIds);
@@ -905,5 +908,10 @@ export async function applyRemoteWorkspaceRefresh(
       if (updatedBaseline.length) await database.remoteFiles.bulkPut(updatedBaseline);
     },
   );
+  for (const path of removedMarkdownPaths) await removeWorkspaceMarkdownIndexNote(repositoryId, path);
+  for (const documentId of result.updatedDocumentIds) {
+    const note = await database.notes.get(documentId);
+    if (note) await indexWorkspaceMarkdownNote(note);
+  }
   return result;
 }
