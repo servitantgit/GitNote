@@ -44,8 +44,7 @@ function resolveLinkTarget(documentPath: string, target: string): { path: string
 export function extractWorkspaceMarkdownLinkTargets(
   content: string,
   documentPath: string,
-  existingPaths: ReadonlySet<string>,
-): string[] {
+  ): string[] {
   const tree = markdownLanguage.parser.parse(content);
   const targets = new Set<string>();
   tree.iterate({
@@ -54,7 +53,7 @@ export function extractWorkspaceMarkdownLinkTargets(
       const destination = node.node.getChild('URL');
       if (!destination) return;
       const resolved = resolveLinkTarget(documentPath, content.slice(destination.from, destination.to));
-      if (resolved && existingPaths.has(resolved.path)) targets.add(resolved.path);
+      if (resolved) targets.add(resolved.path);
     },
   });
   return [...targets].sort((a, b) => a.localeCompare(b));
