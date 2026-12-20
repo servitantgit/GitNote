@@ -28,6 +28,34 @@ interface StoredPreferences { id: string; value: AppPreferences; updatedAt: numb
 export interface StoredRemoteRepositoryManifest extends RemoteRepositoryManifest { id: string; }
 
 export interface GitHubMutationLockRecord { id: string; owner: string; expiresAt: number; }
+export interface WorkspaceLinkIndexRecord {
+  id: string;
+  repositoryId: string;
+  branch: string;
+  path: string;
+  sourceVersion: string;
+  targets: string[];
+  indexedAt: number;
+}
+
+export interface WorkspaceLinkDependencyRecord {
+  id: string;
+  repositoryId: string;
+  branch: string;
+  targetPath: string;
+  sourcePath: string;
+  sourceVersion: string;
+}
+
+export interface WorkspaceLinkIndexVersionRecord {
+  id: string;
+  repositoryId: string;
+  branch: string;
+  manifestVersion: string;
+  status: 'building' | 'ready' | 'stale';
+  updatedAt: number;
+}
+
 
 export interface LocalSearchDocument {
   id: string;
@@ -113,6 +141,9 @@ export class GitNotesDatabase extends Dexie {
   remoteManifests!: EntityTable<StoredRemoteRepositoryManifest, 'id'>;
   remotePathOperations!: EntityTable<RemotePathOperation, 'id'>;
   mutationLocks!: EntityTable<GitHubMutationLockRecord, 'id'>;
+  workspaceLinkIndex!: EntityTable<WorkspaceLinkIndexRecord, 'id'>;
+  workspaceLinkDependencies!: EntityTable<WorkspaceLinkDependencyRecord, 'id'>;
+  workspaceLinkIndexVersions!: EntityTable<WorkspaceLinkIndexVersionRecord, 'id'>;
 
   constructor(databaseName: string) {
     super(databaseName);
@@ -303,6 +334,21 @@ export class GitNotesDatabase extends Dexie {
           workspaceGrams: row.workspaceGrams,
         });
       }
+    });
+
+    // Persistent Markdown link dependencies are isolated by repository and branch.
+    this.version(16).stores({
+      drafts: 'id, repositoryId, path, updatedAt', notes: 'id, repositoryId, title, createdAt, updatedAt, path, syncState',
+      workspaces: 'id, updatedAt', fileNodes: 'id, repositoryId, [repositoryId+path], [repositoryId+parentPath], [repositoryId+kind], documentId',
+      binaryDocuments: 'id, repositoryId, title, createdAt, updatedAt, path, syncState',
+      searchDocuments: 'id, repositoryId, documentType, sourceUpdatedAt, *grams, *workspaceGrams',
+      settings: 'id', noteAttachments: 'id, noteId, createdAt', remoteFiles: 'id, repositoryId, path, documentId',
+      remoteManifests: 'id, repositoryId, branch, headSha, capturedAt',
+      remotePathOperations: 'id, repositoryId, sourcePath, currentPath, updatedAt, [repositoryId+sourcePath], [repositoryId+currentPath]',
+      mutationLocks: 'id, expiresAt',
+      workspaceLinkIndex: 'id, repositoryId, branch, path, [repositoryId+branch+path]',
+      workspaceLinkDependencies: 'id, repositoryId, branch, targetPath, sourcePath, sourceVersion, [repositoryId+branch+targetPath]',
+      workspaceLinkIndexVersions: 'id, repositoryId, branch, manifestVersion, status, updatedAt, [repositoryId+branch]',
     });
 
     // A logout lock blocks every Dexie mutation, including writes that resume
