@@ -49,6 +49,9 @@ describe('single active workspace database', () => {
     const database = new GitNotesDatabase(DATABASE_NAME);
     expect(database.tables.map(table => table.name)).toContain('mutationLocks');
     expect(database.tables.map(table => table.name)).toContain('remotePathOperations');
+    expect(database.tables.map(table => table.name)).toContain('workspaceLinkIndex');
+    expect(database.tables.map(table => table.name)).toContain('workspaceLinkDependencies');
+    expect(database.tables.map(table => table.name)).toContain('workspaceLinkIndexVersions');
     expect(() => database.assertSessionOpen()).not.toThrow();
     database.lockWrites();
     expect(() => database.assertSessionOpen()).toThrow('GitNotes session is closing.');
