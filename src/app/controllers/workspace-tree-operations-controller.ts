@@ -155,9 +155,10 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       title: 'Створити папку',
       label: 'Назва папки',
       initialValue: '',
+      details: `Розташування: ${context.selectedFolderPath || 'Корінь робочого простору'}`,
       confirmLabel: 'Створити',
     });
-    if (!name) return;
+    if (name === null) return;
     try {
       await dependencies.createFolder(context.activeRepositoryId, context.selectedFolderPath, name);
       await dependencies.refreshFileNodes();
