@@ -59,6 +59,7 @@ function createDependencies(overrides: Partial<ApplicationStartupDependencies> =
     loadBinaryMetadata: vi.fn().mockResolvedValue([]),
     loadPreferences: vi.fn().mockResolvedValue(DEFAULT_PREFERENCES),
     createWelcomeNote: vi.fn(() => note),
+    updateWelcomeNote: vi.fn(async (legacy, title, content) => ({ ...legacy, title, content, updatedAt: legacy.updatedAt + 1 })),
     createDocument: vi.fn().mockResolvedValue(undefined),
     listWorkspaceTree: vi.fn().mockResolvedValue([]),
     readBinaryDocument: vi.fn(),
@@ -109,6 +110,48 @@ describe('initializeApplicationWorkspace', () => {
       documentId: 'demo-note',
       title: 'Демонстраційна вкладка',
     })]);
+  });
+
+
+  it('migrates an untouched legacy welcome note and updates its restored tab title', async () => {
+    const legacy: DocumentRecord = {
+      ...note,
+      title: 'Моя перша нотатка',
+      content: '# Моя перша нотатка\\n\\nGitNotes — робочий простір для нотаток і документів із Git-контролем версій.\\n\\n- Source: редагування Markdown\\n- Live: Source і Preview поруч із синхронізованою прокруткою\\n- Preview: режим читання',
+    };
+    const savedTab: WorkspaceTab = {
+      id: 'note:note-1', repositoryId: 'local-workspace', branch: 'main', documentType: 'note',
+      documentId: 'note-1', noteId: 'note-1', title: 'Моя перша нотатка', openedAt: 1,
+    };
+    const commands = createCommands({
+      repositories: [localRepository], tabs: [savedTab], activeRepositoryId: 'local-workspace', activeTabId: savedTab.id,
+    });
+    const dependencies = createDependencies({
+      loadNotes: vi.fn().mockResolvedValue([legacy]),
+      loadWorkspace: vi.fn().mockResolvedValue(commands.getSnapshot()),
+    });
+
+    const result = await initializeApplicationWorkspace(commands, dependencies);
+
+    expect(dependencies.updateWelcomeNote).toHaveBeenCalledWith(
+      legacy,
+      'Демонстраційна вкладка',
+      expect.stringContaining('Цю вкладку можна безпечно закрити.'),
+    );
+    expect(result?.notes[0]).toMatchObject({ title: 'Демонстраційна вкладка' });
+    expect(result?.notes[0].content).toContain('Цю вкладку можна безпечно закрити.');
+    expect(commands.getSnapshot().tabs[0]).toMatchObject({ title: 'Демонстраційна вкладка' });
+  });
+
+  it('does not overwrite a legacy welcome note that the user has edited', async () => {
+    const editedLegacy: DocumentRecord = { ...note, title: 'Моя перша нотатка', content: '# Моя перша нотатка\\n\\nМій власний текст' };
+    const commands = createCommands({ repositories: [], tabs: [], activeRepositoryId: null, activeTabId: null });
+    const dependencies = createDependencies({ loadNotes: vi.fn().mockResolvedValue([editedLegacy]) });
+
+    await initializeApplicationWorkspace(commands, dependencies);
+
+    expect(dependencies.updateWelcomeNote).not.toHaveBeenCalled();
+    expect(dependencies.createDocument).toHaveBeenCalledOnce();
   });
 
   it('keeps an intentionally empty saved tab strip empty', async () => {
