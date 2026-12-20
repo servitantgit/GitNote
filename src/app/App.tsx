@@ -810,15 +810,8 @@ export function App() {
             manifest.files, materializedPaths, combinedPathChanges, { readTextBlob }, onProgress, candidateSourcePaths,
           );
         },
-        apply: async (rewrites: RemoteMarkdownLinkRewrite[]) => {
-          await cacheRemoteMarkdownLinkRewrites(repositoryId, rewrites, manifest.files);
-          for (const rewrite of rewrites) {
-            await indexWorkspaceMarkdownNote({
-              repositoryId, path: rewrite.currentPath, content: rewrite.content,
-              updatedAt: Date.now(), baseSha: rewrite.sha,
-            });
-          }
-        },
+        apply: (rewrites: RemoteMarkdownLinkRewrite[]) =>
+          cacheRemoteMarkdownLinkRewrites(repositoryId, rewrites, manifest.files),
       };
     },
     setLinkRewriteProgress,
