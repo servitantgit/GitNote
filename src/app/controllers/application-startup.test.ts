@@ -126,6 +126,7 @@ describe('initializeApplicationWorkspace', () => {
 
     expect(commands.getSnapshot().tabs).toEqual([]);
     expect(commands.getSnapshot().activeTabId).toBeNull();
+    expect(dependencies.createDocument).not.toHaveBeenCalled();
   });
 
   it('removes restored local tabs whose documents no longer exist', async () => {
