@@ -767,7 +767,7 @@ export function App() {
           };
         }));
         const cachedInputs = cachedNotes.flatMap(note => note.path && isRemoteMarkdownPath(note.path)
-          ? [{ path: note.path, content: note.content, sourceVersion: note.baseSha ?? String(note.updatedAt) }]
+          ? [{ path: note.path, content: note.content, sourceVersion: `${note.updatedAt}:${note.baseSha ?? ''}` }]
           : []);
         await rebuildWorkspaceMarkdownIndex(
           repositoryId, branch, [...cachedInputs, ...remoteInputs],
