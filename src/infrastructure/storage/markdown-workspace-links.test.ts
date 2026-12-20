@@ -81,7 +81,7 @@ describe('extractWorkspaceMarkdownLinkTargets', () => {
       '```md',
       '[Code](../Images/code.png)',
       '```',
-    ].join('\\n'), 'Notes/index.md', paths)).toEqual([
+    ].join('\n'), 'Notes/index.md', paths)).toEqual([
       'Images/photo one.png',
       'Notes/guide.md',
     ]);
