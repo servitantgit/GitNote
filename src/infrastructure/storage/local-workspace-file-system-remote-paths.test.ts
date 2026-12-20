@@ -99,9 +99,11 @@ describe('remote-only workspace path operations', () => {
     expect(records.notes.size).toBe(0);
     expect(records.binaryDocuments.size).toBe(0);
     expect(databaseMock.transaction).toHaveBeenCalledWith(
-      'rw', tables.fileNodes, tables.notes, tables.binaryDocuments,
-      tables.remoteManifests, tables.remotePathOperations,
-      tables.workspaceLinkIndex, tables.workspaceLinkDependencies, tables.workspaceLinkIndexVersions,
+      'rw', [
+        tables.fileNodes, tables.notes, tables.binaryDocuments,
+        tables.remoteManifests, tables.remotePathOperations,
+        tables.workspaceLinkIndex, tables.workspaceLinkDependencies, tables.workspaceLinkIndexVersions,
+      ],
       expect.any(Function),
     );
   });
