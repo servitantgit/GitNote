@@ -1,13 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { records, tables, databaseMock } = vi.hoisted(() => {
-  const names = ['fileNodes', 'notes', 'binaryDocuments', 'noteAttachments', 'remoteManifests', 'remotePathOperations', 'remoteFiles'];
+  const names = ['fileNodes', 'notes', 'binaryDocuments', 'noteAttachments', 'remoteManifests', 'remotePathOperations', 'remoteFiles', 'workspaceLinkIndex', 'workspaceLinkDependencies', 'workspaceLinkIndexVersions'];
   const records = Object.fromEntries(names.map(name => [name, new Map<string, Record<string, any>>()])) as
     Record<string, Map<string, Record<string, any>>>;
   const matches = (record: Record<string, any>, index: string, value: unknown): boolean => {
     if (index === 'repositoryId') return record.repositoryId === value;
     if (index === '[repositoryId+path]') return Array.isArray(value)
       && record.repositoryId === value[0] && record.path === value[1];
+    if (index === '[repositoryId+branch]') return Array.isArray(value)
+      && record.repositoryId === value[0] && record.branch === value[1];
+    if (index === '[repositoryId+branch+targetPath]') return Array.isArray(value)
+      && record.repositoryId === value[0] && record.branch === value[1] && record.targetPath === value[2];
+    if (index === '[repositoryId+branch+sourcePath]') return Array.isArray(value)
+      && record.repositoryId === value[0] && record.branch === value[1] && record.sourcePath === value[2];
     if (index === 'noteId') return record.noteId === value;
     return false;
   };
@@ -18,6 +24,7 @@ const { records, tables, databaseMock } = vi.hoisted(() => {
         equals: vi.fn((value: unknown) => ({
           toArray: vi.fn(async () => [...tableRecords.values()].filter(record => matches(record, index, value))),
           first: vi.fn(async () => [...tableRecords.values()].find(record => matches(record, index, value))),
+          delete: vi.fn(async () => { [...tableRecords.values()].filter(record => matches(record, index, value)).forEach(record => tableRecords.delete(String(record.id))); }),
           sortBy: vi.fn(async (field: string) => [...tableRecords.values()]
             .filter(record => matches(record, index, value))
             .sort((a, b) => String(a[field]).localeCompare(String(b[field])))),
