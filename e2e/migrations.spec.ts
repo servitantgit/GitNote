@@ -334,7 +334,7 @@ test('upgrades a version 1 database without losing existing drafts', async ({ pa
   });
 
   await page.goto('/app');
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Моя перша нотатка');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
   const stored = await readDatabase(page);
   expect(stored.nativeVersion).toBe(150);
   expect(stored.remotePathOperationsStoreExists).toBe(true);
