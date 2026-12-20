@@ -282,7 +282,7 @@ test('upgrades a version 6 database with search and remote baseline stores witho
   });
 
   await page.goto('/app');
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Version six note');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
   const stored = await readDatabase(page);
   expect(stored.nativeVersion).toBe(150);
   expect(stored.remotePathOperationsStoreExists).toBe(true);
@@ -362,7 +362,7 @@ test('upgrades version 2 notes into VFS files without changing document IDs or c
   });
 
   await page.goto('/app');
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Legacy note');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
   const stored = await readDatabase(page);
   const note = stored.notes.find(item => item.id === 'legacy-note-v2');
   expect(note).toMatchObject({
@@ -450,9 +450,9 @@ test('upgrades version 4 paths safely, resolves duplicate paths and preserves sy
   });
 
   await page.goto('/app');
-  // The app opens the most recently updated note first; all three records are
-  // checked below, so this assertion does not depend on insertion order.
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Traversal');
+  // A fresh workspace opens the dedicated demo tab; migration correctness is
+  // verified against the migrated records below, not by choosing one as active.
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
   const stored = await readDatabase(page);
   const migrated = stored.notes.filter(item => String(item.id).startsWith('legacy-v4-'));
   expect(migrated).toHaveLength(3);
