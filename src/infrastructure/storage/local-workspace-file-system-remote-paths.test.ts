@@ -107,23 +107,27 @@ describe('remote-only workspace path operations', () => {
   });
 
   it('does not read unrelated Markdown documents when a moved file has no indexed dependents', async () => {
+    const unlinkedBinary = {
+      path: 'docs/unlinked.pdf', sha: 'pdf-sha', size: 12, mode: '100644' as const, kind: 'binary' as const,
+    };
+    records.remoteManifests.set(manifest.id, { ...manifest, files: [...manifest.files, unlinkedBinary] });
     records.fileNodes.set('docs-folder', folder('docs-folder', 'docs'));
     records.fileNodes.set('archive-folder', folder('archive-folder', 'Archive'));
-    records.fileNodes.set('remote-file', remoteNode('remote-file', fileA.path));
+    records.fileNodes.set('remote-pdf', remoteNode('remote-pdf', unlinkedBinary.path));
     records.notes.set('unrelated-note', {
       id: 'unrelated-note', repositoryId, path: 'Notes/unrelated.md',
-      content: '# No links to docs/readme.md', updatedAt: 1,
+      content: '# No links to docs/unlinked.pdf', updatedAt: 1,
     });
     records.workspaceLinkIndexVersions.set(JSON.stringify([repositoryId, 'main']), {
       id: JSON.stringify([repositoryId, 'main']), repositoryId, branch: 'main',
       manifestVersion: 'head-main', status: 'ready', updatedAt: 1,
     });
 
-    await fileSystem.move(repositoryId, fileA.path, 'Archive');
+    await fileSystem.move(repositoryId, unlinkedBinary.path, 'Archive');
 
     expect(tables.notes.where).not.toHaveBeenCalled();
     expect(records.notes.has('unrelated-note')).toBe(true);
-    expect(records.fileNodes.get('remote-file')).toMatchObject({ path: 'Archive/readme.md' });
+    expect(records.fileNodes.get('remote-pdf')).toMatchObject({ path: 'Archive/unlinked.pdf' });
   });
 
   it('does not create a path operation when a file is moved or renamed to its current path', async () => {
