@@ -60,8 +60,8 @@ function createHarness(overrides: Partial<WorkspaceTreeOperationsDependencies> =
     flushPendingNoteSaves: vi.fn().mockResolvedValue(undefined),
     invalidatePendingSave: vi.fn(),
     createFolder: vi.fn().mockResolvedValue({ ...folder, path: 'Folder/Renamed', parentPath: 'Folder', name: 'Renamed' }),
-    rename: vi.fn().mockResolvedValue(undefined),
-    move: vi.fn().mockResolvedValue(undefined),
+    rename: vi.fn().mockResolvedValue({ updatedNotePaths: ['Folder/Renamed.md'] }),
+    move: vi.fn().mockResolvedValue({ updatedNotePaths: [] }),
     remove: vi.fn().mockResolvedValue(undefined),
     prepareRemoteMarkdownLinkRewrite: vi.fn().mockResolvedValue(null),
     setLinkRewriteProgress: vi.fn(),
@@ -103,8 +103,11 @@ describe('workspace tree operations controller', () => {
 
     expect(harness.dependencies.flushPendingNoteSaves).toHaveBeenCalledOnce();
     expect(harness.dependencies.rename).toHaveBeenCalledWith('repo-1', 'Folder/Note.md', 'Renamed.md');
-    expect(harness.dependencies.readNotes).toHaveBeenCalledOnce();
-    expect(harness.dependencies.setNotes).toHaveBeenCalledWith([{ ...note, path: 'Folder/Renamed.md', title: 'Renamed' }]);
+    expect(harness.dependencies.readNotes).toHaveBeenCalledWith(['Folder/Renamed.md']);
+    const setNotesUpdater = vi.mocked(harness.dependencies.setNotes).mock.calls[0][0];
+    expect(typeof setNotesUpdater).toBe('function');
+    expect((setNotesUpdater as (notes: DocumentRecord[]) => DocumentRecord[])([note]))
+      .toEqual([{ ...note, path: 'Folder/Renamed.md', title: 'Renamed' }]);
     expect(harness.dependencies.refreshFileNodes).toHaveBeenCalledOnce();
     expect(harness.dependencies.persistWorkspace).toHaveBeenCalledOnce();
     expect(harness.dependencies.setStorageError).toHaveBeenCalledWith(null);
