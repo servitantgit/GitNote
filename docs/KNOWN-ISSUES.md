@@ -43,3 +43,13 @@ Statuses below reflect the latest inspected documentation and main CI on 2026-12
 ## Regression investigation record format
 
 For each new incident record: symptom; exact known-good and first-bad SHA; first failing test/log; causal code path; confirmed root cause; minimal fix; regression tests; CI run and exact SHA; browser/device verification; status. Mark hypotheses as hypotheses, never as confirmed causes.
+
+## A-13 — startup demonstration tab E2E expectations
+
+- **Status:** test adaptation committed; final CI verification pending.
+- **Symptom:** Chromium E2E run `50639728165` on `5d410c1125ebbbd454d681efaeb7bda25c83696a` failed 10 tests while 105 passed. Each failure was an assertion that the active note should be an old welcome or migrated user note; the actual active title was `Демонстраційна вкладка`.
+- **Known-good baseline:** PR base `0bcab3ecf8840d8c3a6154493167e55188f98b7a` predates the dedicated demo-tab behavior. The exact first introducing commit has not been isolated; `5d410c1` is the first observed failing CI head.
+- **Confirmed cause:** startup now opens a dedicated demo note for a fresh workspace and deliberately does not open an arbitrary existing/migrated user document. Several E2E tests still assumed the previous startup selection. The failures were stale test setup/expectations, not failed migration data assertions or an application runtime error.
+- **Minimal correction:** update startup-facing assertions in `e2e/editor.spec.ts`, `e2e/migrations.spec.ts`, `e2e/workspace-layout.spec.ts` and `e2e/workspace-tree.spec.ts` to expect the demo tab. Migration tests continue to verify migrated IDs, content, paths, sync metadata and VFS nodes directly in IndexedDB; they no longer infer migration correctness from which note happens to be active.
+- **Fix commit:** `d30674d58d98c0fe4bd02083a35b1268e2af3bc3`.
+- **Verification:** prior run `50639728165` failed as described; rerun for the fix commit is pending. Do not mark resolved until all required CI jobs pass on the exact fix SHA.
