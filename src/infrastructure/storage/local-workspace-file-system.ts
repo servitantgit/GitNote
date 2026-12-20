@@ -127,7 +127,7 @@ export async function importRemoteWorkspaceFiles(
   const markdownInputs = notes.map(note => ({
     path: note.path ?? '',
     content: note.content,
-    sourceVersion: note.baseSha ?? String(note.updatedAt),
+    sourceVersion: `${note.updatedAt}:${note.baseSha ?? ''}`,
   }));
   await rebuildWorkspaceMarkdownIndex(
     repositoryId, branch, markdownInputs, new Set([...folders.keys(), ...nodes.map(node => node.path)]), manifestVersion,
