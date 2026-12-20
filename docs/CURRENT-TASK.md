@@ -3,11 +3,24 @@
 Last checked: 2026-12-20 CET
 Repository: servitantgit/GitNote
 Branch: main
-Verified HEAD: 2bd8bf8839deaa6c730222eaf5a34d1da36a80a5
+Verified HEAD: dd86d322fb57ae8cb851fdf5568745595d8b5b89
 
 ## Completed task
 
-Independent architecture/reliability audit of the current main and reconciliation of stale project documentation, preserving all approved product decisions.
+Implement and merge the IndexedDB-backed Markdown link dependency index so local and GitHub rename/move operations read only indexed dependents, while preserving existing link-rewrite semantics and the remote-first workflow.
+
+Merged as PR #28: `dd86d322fb57ae8cb851fdf5568745595d8b5b89`.
+
+- Added `workspace-link-index` with Lezer-based extraction, forward records, reverse dependencies and repository/branch version records.
+- Added IndexedDB schema v16 and maintained the index across create/edit/save, import, lazy materialization, GitHub refresh, delete, relocation and conflict resolution.
+- Added one-time local backfill and confirmed, bounded-concurrency remote backfill; later GitHub moves reuse the index and fetch only dependent blobs.
+- Re-keyed remote-only Markdown documents without reading link-free content; moved Markdown documents with links are re-indexed after relocation.
+- Removed the post-move full note reload; only changed note paths are refreshed.
+- Added unit, storage, controller and browser regression coverage and documented the design in `docs/WORKSPACE-MARKDOWN-LINK-INDEX.md`.
+
+## Previous completed task: independent architecture/reliability audit
+
+The 2026-12-20 audit remains the source for follow-up priorities A-09 through A-12; no audit finding was silently closed by the link-index implementation.
 
 ## Audit scope and result
 
@@ -20,8 +33,8 @@ Independent architecture/reliability audit of the current main and reconciliatio
 
 ## Verification
 
-Main SHA `2bd8bf8839deaa6c730222eaf5a34d1da36a80a5`.
-CI run `50670468225` (#1150): Unit tests, Production build, Chromium E2E, Firefox smoke, WebKit smoke and Cloudflare Pages deployment all succeeded.
+Main SHA `dd86d322fb57ae8cb851fdf5568745595d8b5b89`.
+CI run `50680056923` (#1195): Unit tests, Production build, Chromium E2E, Firefox smoke, WebKit smoke and Cloudflare Pages deployment all succeeded.
 
 ## Follow-up priorities
 
