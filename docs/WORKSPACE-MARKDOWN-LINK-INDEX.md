@@ -4,7 +4,7 @@
 
 Moving or renaming one workspace path must not read every Markdown document just to discover whether any document links to it. GitNotes now maintains a reverse dependency index built from parsed Markdown link and image destinations.
 
-The Lezer Markdown parser remains the source of truth. The index excludes code examples, external URLs, fragments and unresolved targets using the same path-resolution rules as link rewriting.
+The Lezer Markdown parser remains the source of truth. The index excludes code examples, external URLs and fragment-only links. It retains resolved internal paths even when the target does not currently exist, so a dangling link is already indexed if that target is created later. Path rewriting still checks the current VFS before changing content.
 
 ## Data model
 
