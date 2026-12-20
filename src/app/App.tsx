@@ -744,64 +744,82 @@ export function App() {
         new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes((await client.getBlobBase64(sha)).contentBase64));
 
       const indexVersion = await getWorkspaceMarkdownIndexVersion(repositoryId, branch);
-      if (indexVersion?.status !== 'ready' || indexVersion.manifestVersion !== manifest.headSha) {
-        // A new remote HEAD requires one index refresh. Unchanged HEADs never trigger blob reads here.
-        const [cachedNotes, pathOperations, workspaceNodes] = await Promise.all([
-          database.notes.where('repositoryId').equals(repositoryId).toArray(),
-          database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray(),
-          database.fileNodes.where('repositoryId').equals(repositoryId).toArray(),
-        ]);
-        const pathChanges = new Map(pathOperations.flatMap(operation =>
-          operation.currentPath ? [[operation.sourcePath, operation.currentPath] as const] : [],
-        ));
-        const existingPaths = new Set([
-          ...manifest.files.map(file => file.path),
-          ...workspaceNodes.map(node => node.path),
-        ]);
-        const remoteMarkdownFiles = manifest.files.filter(file =>
+      const indexBuildRequired = indexVersion?.status !== 'ready' || indexVersion.manifestVersion !== manifest.headSha;
+      let candidateCount = 0;
+      if (indexBuildRequired) {
+        candidateCount = manifest.files.filter(file =>
           file.kind === 'note' && isRemoteMarkdownPath(file.path) && !materializedPaths.has(file.path),
+        ).length;
+      } else {
+        const pathOperations = await database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray();
+        const sourceByCurrentPath = new Map(pathOperations.flatMap(operation =>
+          operation.currentPath ? [[operation.currentPath, operation.sourcePath] as const] : [],
+        ));
+        const movedMarkdownPaths = new Set([...requestedPathChanges.keys()].filter(isRemoteMarkdownPath));
+        const indexedCandidates = await findIndexedWorkspaceMarkdownDependents(
+          repositoryId, branch, requestedPathChanges, movedMarkdownPaths,
         );
-        const remoteInputs: Array<{ path: string; content: string; sourceVersion: string }> =
-          new Array(remoteMarkdownFiles.length);
-        let nextRemoteIndex = 0;
-        await Promise.all(Array.from({ length: Math.min(4, remoteMarkdownFiles.length) }, async () => {
-          while (true) {
-            const index = nextRemoteIndex++;
-            if (index >= remoteMarkdownFiles.length) return;
-            const file = remoteMarkdownFiles[index];
-            const content = await readTextBlob(file.sha);
-            const currentPath = pathChanges.get(file.path) ?? file.path;
-            remoteInputs[index] = {
-              path: currentPath,
-              content: rewriteWorkspaceMarkdownLinks(content, file.path, currentPath, pathChanges, existingPaths),
-              sourceVersion: file.sha,
-            };
-          }
-        }));
-        const cachedInputs = cachedNotes.flatMap(note => note.path && isRemoteMarkdownPath(note.path)
-          ? [{ path: note.path, content: note.content, sourceVersion: `${note.updatedAt}:${note.baseSha ?? ''}` }]
-          : []);
-        await rebuildWorkspaceMarkdownIndex(
-          repositoryId, branch, [...cachedInputs, ...remoteInputs], manifest.headSha,
-        );
+        const candidateSourcePaths = new Set(indexedCandidates.map(path => sourceByCurrentPath.get(path) ?? path));
+        candidateCount = manifest.files.filter(file =>
+          file.kind === 'note' && isRemoteMarkdownPath(file.path)
+            && !materializedPaths.has(file.path) && candidateSourcePaths.has(file.path),
+        ).length;
       }
 
-      const currentPathOperations = await database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray();
-      const sourceByCurrentPath = new Map(currentPathOperations.flatMap(operation =>
-        operation.currentPath ? [[operation.currentPath, operation.sourcePath] as const] : [],
-      ));
-      const movedMarkdownPaths = new Set([...requestedPathChanges.keys()].filter(isRemoteMarkdownPath));
-      const indexedCandidates = await findIndexedWorkspaceMarkdownDependents(
-        repositoryId, branch, requestedPathChanges, movedMarkdownPaths,
-      );
-      const candidateSourcePaths = new Set(indexedCandidates.map(path => sourceByCurrentPath.get(path) ?? path));
-      const candidateCount = manifest.files.filter(file =>
-        file.kind === 'note' && isRemoteMarkdownPath(file.path)
-          && !materializedPaths.has(file.path) && candidateSourcePaths.has(file.path),
-      ).length;
-      return {
+      const pendingIndexUpdates: Array<{
+        sourcePath: string; currentPath: string; sha: string; content: string;
+      }> = [];
+      const plan = {
         candidateCount,
+        indexBuildRequired,
         scan: async (pathChanges: ReadonlyMap<string, string>, onProgress: (progress: RemoteMarkdownLinkRewriteProgress) => void) => {
+          const preloadedContentBySha = new Map<string, string>();
+          const currentIndexVersion = await getWorkspaceMarkdownIndexVersion(repositoryId, branch);
+          if (currentIndexVersion?.status !== 'ready' || currentIndexVersion.manifestVersion !== manifest.headSha) {
+            // The first backfill happens only after the user confirms the move.
+            const [cachedNotes, pathOperations, workspaceNodes] = await Promise.all([
+              database.notes.where('repositoryId').equals(repositoryId).toArray(),
+              database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray(),
+              database.fileNodes.where('repositoryId').equals(repositoryId).toArray(),
+            ]);
+            const existingPathChanges = new Map(pathOperations.flatMap(operation =>
+              operation.currentPath ? [[operation.sourcePath, operation.currentPath] as const] : [],
+            ));
+            const existingPaths = new Set([
+              ...manifest.files.map(file => file.path),
+              ...workspaceNodes.map(node => node.path),
+            ]);
+            const remoteMarkdownFiles = manifest.files.filter(file =>
+              file.kind === 'note' && isRemoteMarkdownPath(file.path) && !materializedPaths.has(file.path),
+            );
+            const remoteInputs: Array<{ path: string; content: string; sourceVersion: string }> =
+              new Array(remoteMarkdownFiles.length);
+            let nextRemoteIndex = 0;
+            await Promise.all(Array.from({ length: Math.min(4, remoteMarkdownFiles.length) }, async () => {
+              while (true) {
+                const index = nextRemoteIndex++;
+                if (index >= remoteMarkdownFiles.length) return;
+                const file = remoteMarkdownFiles[index];
+                const content = await readTextBlob(file.sha);
+                preloadedContentBySha.set(file.sha, content);
+                const currentPath = existingPathChanges.get(file.path) ?? file.path;
+                remoteInputs[index] = {
+                  path: currentPath,
+                  content: rewriteWorkspaceMarkdownLinks(
+                    content, file.path, currentPath, existingPathChanges, existingPaths,
+                  ),
+                  sourceVersion: file.sha,
+                };
+              }
+            }));
+            const cachedInputs = cachedNotes.flatMap(note => note.path && isRemoteMarkdownPath(note.path)
+              ? [{ path: note.path, content: note.content, sourceVersion: `${note.updatedAt}:${note.baseSha ?? ''}` }]
+              : []);
+            await rebuildWorkspaceMarkdownIndex(
+              repositoryId, branch, [...cachedInputs, ...remoteInputs], manifest.headSha,
+            );
+          }
+
           const pathOperations = await database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray();
           const sourceByCurrentPath = new Map(pathOperations.flatMap(operation =>
             operation.currentPath ? [[operation.currentPath, operation.sourcePath] as const] : [],
@@ -810,27 +828,45 @@ export function App() {
             operation.currentPath ? [[operation.sourcePath, operation.currentPath] as const] : [],
           ));
           for (const [currentPath, nextPath] of pathChanges) {
-            combinedPathChanges.set(sourceByCurrentPath.get(currentPath) ?? sourceByCurrentPath.get(nextPath) ?? currentPath, nextPath);
+            combinedPathChanges.set(sourceByCurrentPath.get(currentPath) ?? currentPath, nextPath);
           }
           const movedMarkdownPaths = new Set([...pathChanges.keys()].filter(isRemoteMarkdownPath));
           const candidates = await findIndexedWorkspaceMarkdownDependents(
             repositoryId, branch, pathChanges, movedMarkdownPaths,
           );
-          const candidateSourcePaths = new Set(candidates.map(path =>
-            sourceByCurrentPath.get(path)
-              ?? sourceByCurrentPath.get(pathChanges.get(path) ?? '')
-              ?? path,
-          ));
+          const candidateSourcePaths = new Set(candidates.map(path => sourceByCurrentPath.get(path) ?? path));
+          const actualCandidateCount = manifest.files.filter(file =>
+            file.kind === 'note' && isRemoteMarkdownPath(file.path)
+              && !materializedPaths.has(file.path) && candidateSourcePaths.has(file.path),
+          ).length;
+          plan.candidateCount = actualCandidateCount;
           return scanRemoteMarkdownLinkRewrites(
-            manifest.files, materializedPaths, combinedPathChanges, { readTextBlob }, onProgress, candidateSourcePaths,
-            document => replaceWorkspaceMarkdownIndexEntry(repositoryId, branch, {
-              path: document.currentPath, content: document.content, sourceVersion: document.sha,
-            }),
+            manifest.files,
+            materializedPaths,
+            combinedPathChanges,
+            { readTextBlob: async sha => preloadedContentBySha.get(sha) ?? readTextBlob(sha) },
+            onProgress,
+            candidateSourcePaths,
+            document => { pendingIndexUpdates.push(document); },
           );
         },
-        apply: (rewrites: RemoteMarkdownLinkRewrite[]) =>
-          cacheRemoteMarkdownLinkRewrites(repositoryId, rewrites, manifest.files),
+        apply: async (rewrites: RemoteMarkdownLinkRewrite[]) => {
+          await cacheRemoteMarkdownLinkRewrites(repositoryId, rewrites, manifest.files);
+          const rewrittenSources = new Set(rewrites.map(rewrite => rewrite.sourcePath));
+          for (const document of pendingIndexUpdates) {
+            if (rewrittenSources.has(document.sourcePath)) continue;
+            if (document.sourcePath !== document.currentPath) {
+              await removeWorkspaceMarkdownIndexNote(repositoryId, document.sourcePath);
+            }
+            await replaceWorkspaceMarkdownIndexEntry(repositoryId, branch, {
+              path: document.currentPath,
+              content: document.content,
+              sourceVersion: document.sha,
+            });
+          }
+        },
       };
+      return plan;
     },
     setLinkRewriteProgress,
     setStorageNotice,
