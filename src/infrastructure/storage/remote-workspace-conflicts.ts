@@ -6,6 +6,7 @@ import { normalizeWorkspacePath, validateWorkspaceName, workspacePathName } from
 import type { RemoteWorkspaceImportFile } from './local-workspace-file-system';
 import { database } from './database';
 import { rewriteWorkspaceMarkdownLinks } from './markdown-workspace-links';
+import { indexWorkspaceMarkdownNote, removeWorkspaceMarkdownIndexNote } from './workspace-link-index-store';
 
 export interface RemoteConflictResolutionResult {
   updatedDocumentIds: string[];
@@ -308,6 +309,15 @@ export async function resolveRemoteWorkspaceConflict(
       }
     },
   );
+
+  if (previousPath !== path) await removeWorkspaceMarkdownIndexNote(repositoryId, previousPath);
+  const targetNote = await database.notes.where('[repositoryId+path]').equals([repositoryId, path]).first();
+  if (targetNote) await indexWorkspaceMarkdownNote(targetNote);
+  else await removeWorkspaceMarkdownIndexNote(repositoryId, path);
+  for (const documentId of new Set([...result.updatedDocumentIds, ...result.createdDocumentIds])) {
+    const note = await database.notes.get(documentId);
+    if (note) await indexWorkspaceMarkdownNote(note);
+  }
 
   return result;
 }
