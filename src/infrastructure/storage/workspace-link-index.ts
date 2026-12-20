@@ -27,7 +27,6 @@ export function createWorkspaceLinkIndexDocument(
   path: string,
   content: string,
   sourceVersion: string,
-  existingPaths: ReadonlySet<string>,
 ): WorkspaceLinkIndexDocument {
   if (!repositoryId.trim() || !branch.trim() || !path.trim()) {
     throw new Error('Repository, branch and document path are required to index Markdown links.');
@@ -37,7 +36,7 @@ export function createWorkspaceLinkIndexDocument(
     branch,
     path,
     sourceVersion,
-    targets: extractWorkspaceMarkdownLinkTargets(content, path, existingPaths),
+    targets: extractWorkspaceMarkdownLinkTargets(content, path),
   };
 }
 
