@@ -45,11 +45,30 @@ const { records, tables, databaseMock } = vi.hoisted(() => {
     };
   };
   const tables = Object.fromEntries(names.map(name => [name, makeTable(name)]));
+  let transactionDepth = 0;
   const databaseMock = {
     ...tables,
+    // Model Dexie semantics: only the outermost transaction commits; a throw
+    // anywhere inside rolls every table back to the pre-transaction state.
     transaction: vi.fn(async (_mode: string, ...args: unknown[]) => {
       const callback = args.at(-1) as () => Promise<unknown>;
-      return callback();
+      if (transactionDepth > 0) return callback();
+      const snapshot = Object.fromEntries(names.map(name => [
+        name,
+        new Map([...records[name]].map(([key, value]) => [key, { ...value }])),
+      ]));
+      transactionDepth += 1;
+      try {
+        return await callback();
+      } catch (error) {
+        for (const name of names) {
+          records[name].clear();
+          for (const [key, value] of snapshot[name]) records[name].set(key, value);
+        }
+        throw error;
+      } finally {
+        transactionDepth -= 1;
+      }
     }),
   };
   return { records, tables, databaseMock };
@@ -136,6 +155,33 @@ describe('remote-only workspace path operations', () => {
       .toMatchObject({ path: 'Archive/readme.md', targets: [] });
   });
 
+
+  it('rolls back the VFS move when index maintenance is interrupted', async () => {
+    records.fileNodes.set('docs-folder', folder('docs-folder', 'docs'));
+    records.fileNodes.set('archive-folder', folder('archive-folder', 'Archive'));
+    records.fileNodes.set('remote-file', remoteNode('remote-file', fileA.path));
+    const oldIndexId = JSON.stringify([repositoryId, 'main', fileA.path]);
+    records.workspaceLinkIndex.set(oldIndexId, {
+      id: oldIndexId, repositoryId, branch: 'main', path: fileA.path,
+      sourceVersion: fileA.sha, targets: [], indexedAt: 1,
+    });
+    records.workspaceLinkIndexVersions.set(JSON.stringify([repositoryId, 'main']), {
+      id: JSON.stringify([repositoryId, 'main']), repositoryId, branch: 'main',
+      manifestVersion: 'head-main', status: 'ready', updatedAt: 1,
+    });
+    tables.workspaceLinkIndex.put.mockRejectedValueOnce(new Error('simulated interruption'));
+
+    await expect(fileSystem.move(repositoryId, fileA.path, 'Archive'))
+      .rejects.toThrow('simulated interruption');
+
+    // No moved VFS with a stale index: every table is back to its pre-move state.
+    expect(records.fileNodes.get('remote-file')).toMatchObject({ path: fileA.path });
+    expect(records.remotePathOperations.size).toBe(0);
+    expect(records.workspaceLinkIndex.has(oldIndexId)).toBe(true);
+    expect(records.workspaceLinkIndex.has(
+      JSON.stringify([repositoryId, 'main', 'Archive/readme.md']),
+    )).toBe(false);
+  });
 
   it('does not create a path operation when a file is moved or renamed to its current path', async () => {
     records.fileNodes.set('docs-folder', folder('docs-folder', 'docs'));
