@@ -6,6 +6,7 @@ All notable changes to GitNotes are documented here.
 ## [Unreleased]
 
 ### Added
+- Port three MD-Editor conveniences: pasting a URL over selected text creates a Markdown link (not inside code), the file-tree menu can copy a file as a root-absolute Markdown link, and dropping a folder from the OS onto the file tree imports supported files recursively, preserving structure and reporting skipped files.
 - Add a ChatGPT-style desktop sidebar: collapse/restore from the top bar, resize with a pointer or keyboard within 220–420px, and persist the chosen width; preserve the mobile drawer. Add Chromium regression coverage.
 - Add account Logout with explicit warnings for unsaved workspace changes and browser-only attachments; clear GitNotes IndexedDB/cache data without touching GitHub repositories, preserve device preferences and GitHub rate-limit safeguards, and synchronize logout across open tabs.
 - Add the master product roadmap in `docs/ROADMAP.md`, including the recovered decision chronology, implementation priorities and unresolved product questions.
