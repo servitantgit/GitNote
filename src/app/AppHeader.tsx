@@ -1,4 +1,5 @@
 import type { RefObject } from 'react';
+import { BrandMark } from '../shared/BrandMark';
 import { CircleHelp, GitBranch, LockKeyhole, LockKeyholeOpen, LogOut, PanelLeftClose, PanelLeftOpen, Search, Settings, UserRound } from 'lucide-react';
 
 interface AppHeaderProps {
@@ -44,7 +45,7 @@ export function AppHeader({ navigation, repository, activity, search, account }:
   return (
     <header className="topbar">
                   <button className="icon-button mobile-toggle" aria-label="Перемкнути навігацію" title={sidebarOpen ? 'Згорнути бічну панель' : 'Розгорнути бічну панель'} onClick={onToggleSidebar}>{sidebarOpen ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}</button>
-                  <div className="brand-mark">G</div><strong className="brand-name">GitNotes</strong>
+                  <BrandMark className="brand-mark" /><strong className="brand-name">GitNotes</strong>
                   <button
                     type="button"
                     className="repo-indicator repo-picker-trigger"
