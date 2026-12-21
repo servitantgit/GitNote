@@ -3,7 +3,8 @@ import type { AppPreferences } from '../modules/settings/preferences';
 import type { DocumentRecord } from '../core/domain/document-source';
 import type { WorkspaceActionDialogRequest, WorkspaceActionDialogResult, WorkspaceActionDialogProgressRequest } from '../modules/workspace/WorkspaceActionDialog';
 import type { GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
-import type { WorkspaceSearchResult } from '../modules/search/search-service';
+import type { WorkspaceFileNode } from '../core/domain/workspace-file-system';
+import type { RemoteSearchSource, WorkspaceSearchResult } from '../modules/search/search-service';
 import { GitHubConnectionDialog } from '../modules/github/GitHubConnectionDialog';
 import { WorkspaceActionDialog } from '../modules/workspace/WorkspaceActionDialog';
 import { HelpDialog } from '../modules/help/HelpDialog';
@@ -43,6 +44,8 @@ export interface AppOverlaysProps {
     open: boolean;
     repositoryId: string;
     notes: DocumentRecord[];
+    fileNodes: WorkspaceFileNode[];
+    loadRemoteSource: () => Promise<RemoteSearchSource | null>;
     onClose: () => void;
     onOpenResult: (result: WorkspaceSearchResult) => void;
   };
@@ -59,7 +62,7 @@ export function AppOverlays({ repository, workspaceAction, linkRewriteProgress, 
       {attachments.open && attachments.note && <NoteAttachmentsDialog key={attachments.note.id} noteId={attachments.note.id} noteTitle={attachments.note.title} onClose={attachments.onClose} />}
       {search.open && (
         <Suspense fallback={<div className="workspace-search-loading" role="status">Завантаження пошуку…</div>}>
-          <SearchDialog repositoryId={search.repositoryId} notes={search.notes} onClose={search.onClose} onOpenResult={search.onOpenResult} />
+          <SearchDialog repositoryId={search.repositoryId} notes={search.notes} fileNodes={search.fileNodes} loadRemoteSource={search.loadRemoteSource} onClose={search.onClose} onOpenResult={search.onOpenResult} />
         </Suspense>
       )}
     </>

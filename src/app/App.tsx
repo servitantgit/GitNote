@@ -1476,12 +1476,30 @@ export function App() {
           open: searchOpen,
           repositoryId: activeRepositoryId,
           notes,
+          fileNodes,
+          loadRemoteSource: async () => {
+            if (activeRepositoryId === LOCAL_REPOSITORY_ID) return null;
+            const token = readGitHubAccessToken();
+            if (!token) return null;
+            const branch = activeRepository.selectedBranch ?? activeRepository.defaultBranch;
+            const manifest = await remoteManifestStore.get(activeRepositoryId, branch);
+            if (!manifest) return null;
+            const client = new GitHubClient(token, activeRepository.owner, activeRepository.name);
+            return {
+              files: manifest.files,
+              readTextBlob: async (sha: string) =>
+                new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes((await client.getBlobBase64(sha)).contentBase64)),
+            };
+          },
           onClose: () => setSearchOpen(false),
           onOpenResult: result => {
             setSearchOpen(false);
             if (result.documentType === 'note') {
               const note = notes.find(item => item.id === result.documentId);
-              if (note) {
+              if (!note) {
+                const node = fileNodes.find(item => item.path === result.path);
+                if (node) void openFileNode(node);
+              } else {
                 openNote(note);
                 setMode(current => current === 'preview' ? 'source' : current);
                 setSearchNavigation({

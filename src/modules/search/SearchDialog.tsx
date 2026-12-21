@@ -1,17 +1,20 @@
 import { useState, type FormEvent } from 'react';
 import { Search, X, FileText } from 'lucide-react';
 import type { DocumentRecord } from '../../core/domain/document-source';
-import { searchWorkspaceDocuments, type WorkspaceSearchReport, type WorkspaceSearchResult } from './search-service';
+import type { WorkspaceFileNode } from '../../core/domain/workspace-file-system';
+import { searchWorkspaceDocuments, type RemoteSearchSource, type WorkspaceSearchReport, type WorkspaceSearchResult } from './search-service';
 import './search.css';
 
 interface Props {
   repositoryId: string;
   notes: DocumentRecord[];
+  fileNodes?: WorkspaceFileNode[];
+  loadRemoteSource?: () => Promise<RemoteSearchSource | null>;
   onClose: () => void;
   onOpenResult: (result: WorkspaceSearchResult) => void;
 }
 
-export function SearchDialog({ repositoryId, notes, onClose, onOpenResult }: Props) {
+export function SearchDialog({ repositoryId, notes, fileNodes = [], loadRemoteSource, onClose, onOpenResult }: Props) {
   const [query, setQuery] = useState('');
   const [report, setReport] = useState<WorkspaceSearchReport | null>(null);
   const [searching, setSearching] = useState(false);
@@ -27,7 +30,8 @@ export function SearchDialog({ repositoryId, notes, onClose, onOpenResult }: Pro
     setReport(null);
     setProgress({ completed: 0, total: 0, currentTitle: '' });
     try {
-      const next = await searchWorkspaceDocuments(repositoryId, notes, term, setProgress);
+      const remote = loadRemoteSource ? await loadRemoteSource().catch(() => null) : null;
+      const next = await searchWorkspaceDocuments(repositoryId, notes, term, setProgress, fileNodes, remote);
       setReport(next);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
