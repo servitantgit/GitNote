@@ -1476,12 +1476,16 @@ export function App() {
           open: searchOpen,
           repositoryId: activeRepositoryId,
           notes,
+          fileNodes,
           onClose: () => setSearchOpen(false),
           onOpenResult: result => {
             setSearchOpen(false);
             if (result.documentType === 'note') {
               const note = notes.find(item => item.id === result.documentId);
-              if (note) {
+              if (!note) {
+                const node = fileNodes.find(item => item.path === result.path);
+                if (node) void openFileNode(node);
+              } else {
                 openNote(note);
                 setMode(current => current === 'preview' ? 'source' : current);
                 setSearchNavigation({

@@ -251,6 +251,7 @@ export async function searchWorkspaceDocuments(
   notes: DocumentRecord[],
   query: string,
   onProgress?: (progress: WorkspaceSearchProgress) => void,
+  fileNodes: Array<{ id: string; repositoryId: string; path: string; name: string; kind: string; documentId?: string }> = [],
 ): Promise<WorkspaceSearchReport> {
   const term = query.trim();
   if (!term) return { results: [], scannedCount: 0, skippedPdfCount: 0, errors: [] };
@@ -317,6 +318,51 @@ export async function searchWorkspaceDocuments(
         });
       }
     }
+  }
+
+  // Title/path matches: searching "agent" must find agent.md even when the
+  // content never contains the word. Content matches keep priority.
+  const knownIds = new Set(results.map(result => result.documentId));
+  const needle = term.toLocaleLowerCase();
+  const indexed = await database.searchDocuments.where('repositoryId').equals(repositoryId).toArray();
+  for (const document of indexed) {
+    if (knownIds.has(document.id)) continue;
+    const title = document.title || '';
+    const path = document.path || '';
+    if (!title.toLocaleLowerCase().includes(needle) && !path.toLocaleLowerCase().includes(needle)) continue;
+    results.push({
+      documentId: document.id,
+      documentType: document.documentType,
+      title: title || 'Без назви',
+      path: document.path,
+      format: document.format as DocumentFormatId,
+      matchCount: 1,
+      matchKind: 'exact',
+      matchRanges: [],
+      snippet: path || title,
+    });
+  }
+
+  // Remote-only files that were never opened are not in the content index,
+  // but their paths are known from the tree: match them by name/path so a
+  // visible file is always findable. Opening the result materializes it.
+  const indexedPaths = new Set(indexed.map(document => document.path).filter(Boolean));
+  for (const node of fileNodes) {
+    if (node.kind !== 'file' || node.repositoryId !== repositoryId) continue;
+    if (indexedPaths.has(node.path)) continue;
+    if (!node.name.toLocaleLowerCase().includes(needle) && !node.path.toLocaleLowerCase().includes(needle)) continue;
+    const format = detectDocumentFormat(node.name, '').id;
+    results.push({
+      documentId: node.documentId ?? node.id,
+      documentType: format === 'markdown' ? 'note' : 'binary',
+      title: node.name,
+      path: node.path,
+      format,
+      matchCount: 1,
+      matchKind: 'exact',
+      matchRanges: [],
+      snippet: node.path,
+    });
   }
 
   const report: WorkspaceSearchReport = {

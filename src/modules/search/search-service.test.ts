@@ -69,6 +69,24 @@ describe('workspace-scoped document search', () => {
     expect(records.get('remote-note')?.repositoryId).toBe('github:owner/repo#main');
   });
 
+  it('finds a note by file name even when the content never contains the query', async () => {
+    const report = await searchWorkspaceDocuments('local-workspace', [
+      { ...note('agent', 'local-workspace', 'instructions for assistants'), title: 'agent.md', path: 'docs/agent.md' },
+      note('other', 'local-workspace', 'unrelated text'),
+    ], 'agent');
+    expect(report.results.map(result => result.documentId)).toEqual(['agent']);
+    expect(report.results[0].snippet).toBe('docs/agent.md');
+  });
+
+  it('finds a remote-only file by path before it is ever opened', async () => {
+    const report = await searchWorkspaceDocuments('github:owner/repo#main', [], 'agent', undefined, [
+      { id: 'node-1', repositoryId: 'github:owner/repo#main', path: 'docs/agent.md', name: 'agent.md', kind: 'file' },
+      { id: 'node-2', repositoryId: 'github:owner/repo#main', path: 'docs/other.md', name: 'other.md', kind: 'file' },
+      { id: 'node-3', repositoryId: 'local-workspace', path: 'agent.md', name: 'agent.md', kind: 'file' },
+    ]);
+    expect(report.results.map(result => result.path)).toEqual(['docs/agent.md']);
+  });
+
   it('scopes the one-character fallback query to the requested workspace', async () => {
     records.set('remote-note', {
       id: 'remote-note', repositoryId: 'github:owner/repo#main', documentType: 'note',
