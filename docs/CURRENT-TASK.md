@@ -39,8 +39,8 @@ CI run `50680056923` (#1195): Unit tests, Production build, Chromium E2E, Firefo
 ## Follow-up priorities
 
 1. ~~Semantic-anchor browser coverage (A-09)~~ — done in PR #29; the scenario exposed and fixed a real scroll-preservation runtime defect. Workspace link-index hardening followed in PR #30–#32 (atomic relocation index update, local stale detection).
-2. A-10 multi-browser-tab workspace semantics: hybrid model approved 2026-12-21 (shared repositories/tabs with tombstones and merge; per-window active repository/tab). See `docs/DECISIONS.md`.
-3. Perform a separate OAuth security review before changing scopes, token delivery, PKCE or revocation behavior (A-12).
-4. Profile several large Office/PDF tabs before changing hidden-viewer lifecycle (A-11).
+2. ~~A-10 multi-browser-tab workspace semantics~~ — done in PR #33: shared repositories/tabs with merge and tombstones, per-window active repository/tab. See `docs/DECISIONS.md`.
+3. ~~A-12 OAuth security hardening~~ — done in PR #34: PKCE S256, D1-backed AES-256-GCM single-use handoff, token never in redirect URL, logout stays local without grant revocation. Production login verified end-to-end in an incognito window 2026-12-21. Residual: concurrent redemption proven locally on SQLite, not on deployed D1 runtime (preview has no GitHub OAuth secrets/callback domain).
+4. ~~A-11 hidden viewer profiling~~ — baseline recorded in `docs/HIDDEN-VIEWER-PROFILING.md`. Viewer lifecycle intentionally unchanged; LRU unmount remains a possible next step only if weak-device measurements or real many-tab scenarios confirm a problem.
 
 No runtime implementation task is started by this audit. Preserve the approved local/GitHub workspace model, explicit Save versus Commit behavior, global tab identity, remote-first lazy loading, branch-scoped operations and logout cleanup contract.
