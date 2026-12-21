@@ -6,6 +6,9 @@ All notable changes to GitNotes are documented here.
 ## [Unreleased]
 
 ### Added
+- Pasting rich HTML (Word, web pages) into the Markdown editor converts headings, emphasis, links, lists and tables to Markdown, stripping Word mso markup; plain-text, image and paste-link behavior unchanged.
+
+### Added
 - Visible save status in the workspace header (Збережено / Зберігається… / Є незбережені зміни), driven by the real autosave and binary-document dirty state.
 - Undo deletion: deleting a file or folder shows a 10-second «Скасувати» toast restoring the exact snapshot (nodes, notes, binaries, attachments, remote path operations).
 - Landing page refreshed to match the current product: full-text search including unopened remote files, wiki links/backlinks with dependency index, installable PWA with offline local workspace, PKCE OAuth with token never in the URL, explicit commits.
