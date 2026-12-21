@@ -5,8 +5,10 @@ import { downloadRemoteWorkspaceImage } from './remote-workspace-image-resolver'
 const imageBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 const imageBase64 = btoa(String.fromCharCode(...imageBytes));
 
+let manifestCounter = 0;
 function manifest() {
-  return createRemoteRepositoryManifest('github:owner/repo#main', 'main', 'head', [
+  manifestCounter += 1;
+  return createRemoteRepositoryManifest(`github:owner/repo-${manifestCounter}#main`, 'main', 'head', [
     { path: 'assets/cover image.png', sha: 'image-sha', size: imageBytes.length, mode: '100644', kind: 'binary' },
     { path: 'assets/readme.md', sha: 'note-sha', size: 12, mode: '100644', kind: 'note' },
     { path: 'assets/data.bin', sha: 'binary-sha', size: 4, mode: '100644', kind: 'binary' },
@@ -69,12 +71,43 @@ describe('downloadRemoteWorkspaceImage', () => {
     let release!: (value: { contentBase64: string; size: number }) => void;
     const getBlobBase64 = vi.fn(() => new Promise<{ contentBase64: string; size: number }>(resolve => { release = resolve; }));
     const client = { getBlobBase64 };
-    const first = downloadRemoteWorkspaceImage(client, manifest(), 'docs/README.md', '../assets/cover%20image.png');
-    const second = downloadRemoteWorkspaceImage(client, manifest(), 'other/README.md', '../assets/cover%20image.png');
+    const sharedManifest = manifest();
+    const first = downloadRemoteWorkspaceImage(client, sharedManifest, 'docs/README.md', '../assets/cover%20image.png');
+    const second = downloadRemoteWorkspaceImage(client, sharedManifest, 'other/README.md', '../assets/cover%20image.png');
     expect(getBlobBase64).toHaveBeenCalledOnce();
     release({ contentBase64: imageBase64, size: imageBytes.length });
     const [a, b] = await Promise.all([first, second]);
     expect(a?.path).toBe('assets/cover image.png');
     expect(b?.path).toBe('assets/cover image.png');
+  });
+
+  it('reuses the completed download while the caller is still caching it', async () => {
+    const getBlobBase64 = vi.fn(async () => ({ contentBase64: imageBase64, size: imageBytes.length }));
+    const sharedManifest = manifest();
+    const first = await downloadRemoteWorkspaceImage(
+      { getBlobBase64 }, sharedManifest, 'docs/README.md', '../assets/cover%20image.png',
+    );
+    // Regression: the pending entry used to be dropped as soon as the fetch
+    // settled, before cacheRemoteWorkspaceFile finished, so a second
+    // resolver in that window fetched the same blob again.
+    const second = await downloadRemoteWorkspaceImage(
+      { getBlobBase64 }, sharedManifest, 'docs/README.md', '../assets/cover%20image.png',
+    );
+    expect(getBlobBase64).toHaveBeenCalledOnce();
+    expect(second).toBe(first);
+  });
+
+  it('does not cache failures, so a later resolve retries', async () => {
+    const sharedManifest = manifest();
+    const failing = vi.fn(async () => { throw new Error('network down'); });
+    await expect(downloadRemoteWorkspaceImage(
+      { getBlobBase64: failing }, sharedManifest, 'README.md', 'assets/cover%20image.png',
+    )).rejects.toThrow('network down');
+    const getBlobBase64 = vi.fn(async () => ({ contentBase64: imageBase64, size: imageBytes.length }));
+    const result = await downloadRemoteWorkspaceImage(
+      { getBlobBase64 }, sharedManifest, 'README.md', 'assets/cover%20image.png',
+    );
+    expect(result?.path).toBe('assets/cover image.png');
+    expect(getBlobBase64).toHaveBeenCalledOnce();
   });
 });
