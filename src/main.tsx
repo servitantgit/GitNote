@@ -5,7 +5,7 @@ import { shouldRenderAuthenticatedWorkspace } from './app/route-access';
 import { LandingPage } from './modules/landing/LandingPage';
 import './shared/styles/global.css';
 import { clearGitHubAccessToken, GITHUB_ACCOUNT_ID_STORAGE_KEY, GITHUB_REPOSITORY_PICKER_PENDING_KEY, GITHUB_SESSION_GENERATION_STORAGE_KEY, GITHUB_TOKEN_STORAGE_KEY, readGitHubAccessToken, subscribeToGitNotesLogout } from './infrastructure/github/github-session';
-import { resolveGitHubAccountIdentity } from './infrastructure/github/github-account-identity';
+import { isInvalidGitHubTokenError, resolveGitHubAccountIdentity } from './infrastructure/github/github-account-identity';
 import { claimActiveGitHubAccount } from './infrastructure/github/github-active-account';
 import { database } from './infrastructure/storage/database';
 
@@ -160,7 +160,13 @@ function AppEntry() {
         });
       })
       .catch(error => {
-        if (!cancelled) setIdentity({
+        if (cancelled) return;
+        if (isInvalidGitHubTokenError(error)) {
+          clearGitHubAccessToken();
+          window.location.replace('/');
+          return;
+        }
+        setIdentity({
           token,
           status: 'error',
           message: error instanceof Error ? error.message : 'Не вдалося перевірити GitHub-акаунт.',
@@ -209,6 +215,14 @@ void consumeGitHubOAuthCallback().then(authorized => {
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    void navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+    void navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => undefined);
+  });
+  // A new service worker taking control means a new deploy: reload once so
+  // the page never runs a stale shell against fresh assets.
+  let reloadingForUpdate = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloadingForUpdate) return;
+    reloadingForUpdate = true;
+    window.location.reload();
   });
 }

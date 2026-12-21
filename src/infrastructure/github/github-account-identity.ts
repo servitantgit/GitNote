@@ -1,4 +1,4 @@
-import { GitHubClient, type GitHubUser } from './github-client';
+import { GitHubApiError, GitHubClient, type GitHubUser } from './github-client';
 
 export interface VerifiedGitHubAccount extends GitHubUser {
   id: number;
@@ -32,4 +32,13 @@ export async function resolveGitHubAccountIdentity(
   }
 
   return { ...user, id: user.id as number };
+}
+
+/**
+ * A 401 from /user means the stored token itself is dead (revoked, expired or
+ * issued for another app). Retrying cannot help; the session must be dropped
+ * and the user sent back to sign-in instead of a dead-end error gate.
+ */
+export function isInvalidGitHubTokenError(error: unknown): boolean {
+  return error instanceof GitHubApiError && error.status === 401;
 }

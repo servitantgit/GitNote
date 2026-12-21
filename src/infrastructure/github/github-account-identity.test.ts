@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { resolveGitHubAccountIdentity } from './github-account-identity';
+import { isInvalidGitHubTokenError, resolveGitHubAccountIdentity } from './github-account-identity';
+import { GitHubApiError, GitHubRateLimitError } from './github-client';
 
 const validUser = {
   id: 123456,
@@ -52,5 +53,13 @@ describe('resolveGitHubAccountIdentity', () => {
     await expect(resolveGitHubAccountIdentity('expired-token', () => ({
       getAuthenticatedUser: async () => { throw new Error('Bad credentials'); },
     }))).rejects.toThrow('Bad credentials');
+  });
+
+  it('classifies only a 401 API error as a dead token', () => {
+    expect(isInvalidGitHubTokenError(new GitHubApiError('Bad credentials', 401, '/user'))).toBe(true);
+    expect(isInvalidGitHubTokenError(new GitHubApiError('Forbidden', 403, '/user'))).toBe(false);
+    expect(isInvalidGitHubTokenError(new GitHubRateLimitError('rate', 429, '/user', 1000))).toBe(false);
+    expect(isInvalidGitHubTokenError(new Error('Bad credentials'))).toBe(false);
+    expect(isInvalidGitHubTokenError(null)).toBe(false);
   });
 });
