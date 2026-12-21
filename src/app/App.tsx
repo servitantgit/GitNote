@@ -165,6 +165,13 @@ export function App() {
   const [storageError, setStorageErrorState] = useState<string | null>(null);
   const setStorageError = useCallback((message: string | null) => setStorageErrorState(humanizeUserErrorMessage(message)), []);
   const [storageNotice, setStorageNotice] = useState<string | null>(null);
+  const [undoNotice, setUndoNotice] = useState<{ message: string; undo: () => Promise<void> } | null>(null);
+  const undoNoticeTimerRef = useRef<number | null>(null);
+  const showUndoNotice = useCallback((message: string, undo: () => Promise<void>) => {
+    if (undoNoticeTimerRef.current) window.clearTimeout(undoNoticeTimerRef.current);
+    setUndoNotice({ message, undo });
+    undoNoticeTimerRef.current = window.setTimeout(() => setUndoNotice(null), 10_000);
+  }, []);
   const logoutInProgressRef = useRef(false);
   const activeNoteIdRef = useRef<string | null>(null);
   const editorStatesRef = useRef(new Map<string, EditorState>());
@@ -751,6 +758,9 @@ export function App() {
     rename: (repositoryId: string, path: string, name: string) => workspaceFileSystem.rename(repositoryId, path, name),
     move: (repositoryId: string, path: string, targetParentPath: string) => workspaceFileSystem.move(repositoryId, path, targetParentPath),
     remove: (repositoryId: string, path: string) => workspaceFileSystem.remove(repositoryId, path),
+    captureDeletionSnapshot: (repositoryId: string, path: string) => workspaceFileSystem.captureDeletionSnapshot(repositoryId, path),
+    restoreDeletionSnapshot: (snapshot: unknown) => workspaceFileSystem.restoreDeletionSnapshot(snapshot as Parameters<typeof workspaceFileSystem.restoreDeletionSnapshot>[0]),
+    showUndoNotice,
     prepareRemoteMarkdownLinkRewrite: async (repositoryId: string, requestedPathChanges: ReadonlyMap<string, string>) => {
       if (repositoryId === LOCAL_REPOSITORY_ID) return null;
       if (!activeRepository || activeRepository.id !== repositoryId) throw new Error('Активний GitHub-репозиторій змінився. Повторіть переміщення.');
@@ -1243,7 +1253,12 @@ export function App() {
       <AppHeader
         navigation={{ sidebarOpen, onToggleSidebar: toggleSidebar }}
         repository={{ name: activeRepository.name, isRemote: isRemoteRepository, isPrivate: activeRepository.isPrivate, pickerOpen: githubConnectionOpen, onOpenPicker: () => setGithubConnectionOpen(true) }}
-        activity={{ busy: saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteOpen.loadingPaths.size > 0 }}
+        activity={{
+          busy: saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteOpen.loadingPaths.size > 0,
+          saveState: Object.values(binaryUiState).some(state => state.saveState === 'saving') ? 'saving'
+            : saveState === 'saved' && Object.values(binaryUiState).some(state => state.dirty) ? 'pending'
+            : saveState,
+        }}
         search={{ disabled: saveState === 'loading', onOpen: () => setSearchOpen(true) }}
         account={{
           menuRef: accountMenuRef,
@@ -1261,7 +1276,12 @@ export function App() {
       />
     ),
     notice: (
-      storageError ? <div className="storage-error" role="alert"><pre>{storageError}</pre><button type="button" className="storage-error-copy" aria-label="Копіювати діагностику" onClick={() => { if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(storageError); }}><Copy size={14} />Копіювати</button></div> : storageNotice ? <div className="storage-notice" role="status">{storageNotice}</div> : null
+      storageError ? <div className="storage-error" role="alert"><pre>{storageError}</pre><button type="button" className="storage-error-copy" aria-label="Копіювати діагностику" onClick={() => { if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(storageError); }}><Copy size={14} />Копіювати</button></div> : undoNotice ? (
+        <div className="storage-notice undo-notice" role="status">
+          <span>{undoNotice.message}</span>
+          <button type="button" onClick={() => { const { undo } = undoNotice; setUndoNotice(null); void undo().catch(error => setStorageError(error instanceof Error ? error.message : 'Не вдалося скасувати видалення.')); }}>Скасувати</button>
+        </div>
+      ) : storageNotice ? <div className="storage-notice" role="status">{storageNotice}</div> : null
     ),
     sidebar: (
       <AppSidebar

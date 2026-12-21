@@ -16,6 +16,7 @@ interface AppHeaderProps {
   };
   activity: {
     busy: boolean;
+    saveState?: 'loading' | 'saved' | 'pending' | 'saving' | 'error';
   };
   search: {
     disabled: boolean;
@@ -39,7 +40,7 @@ interface AppHeaderProps {
 export function AppHeader({ navigation, repository, activity, search, account }: AppHeaderProps) {
   const { sidebarOpen, onToggleSidebar } = navigation;
   const { name, isRemote, isPrivate, pickerOpen, onOpenPicker } = repository;
-  const { busy } = activity;
+  const { busy, saveState } = activity;
   const { menuRef, open, onToggle, onHelp, onSettings, onLogout, hasGitHubToken, login, avatarUrl, logoutDisabled, logoutLabel } = account;
 
   return (
@@ -60,6 +61,11 @@ export function AppHeader({ navigation, repository, activity, search, account }:
                     {isRemote && isPrivate === true && <span className="repository-visibility-private" role="img" aria-label="Приватний репозиторій" title="Приватний репозиторій. Нотатки доступні лише користувачам із доступом."><LockKeyhole size={15} /></span>}
                     {isRemote && isPrivate === false && <span className="repository-visibility-public" role="img" aria-label="Публічний репозиторій" title="Репозиторій відкритий. Нотатки з цього репозиторію видні всім."><LockKeyholeOpen size={15} /></span>}
                   </button>
+                  {saveState && saveState !== 'loading' && (
+                    <span className="save-status" role="status" data-testid="save-status">
+                      {saveState === 'saving' ? 'Зберігається…' : saveState === 'pending' ? 'Є незбережені зміни' : saveState === 'error' ? 'Помилка збереження' : 'Збережено'}
+                    </span>
+                  )}
                   <div className="top-actions">
                     <button className="icon-button" aria-label="Пошук у робочому просторі" title="Пошук у поточному робочому просторі" onClick={() => search.onOpen()} disabled={search.disabled}><Search size={18} /></button>
                     <div className="account-menu" ref={menuRef}>

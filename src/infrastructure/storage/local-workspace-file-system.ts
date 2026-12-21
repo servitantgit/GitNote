@@ -1,6 +1,8 @@
 import type { WorkspaceFileNode, WorkspaceFileSystem, WorkspaceRelocationResult } from '../../core/domain/workspace-file-system';
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import type { RemoteFileBaseline } from '../../core/domain/working-tree';
+import type { RemotePathOperation } from '../../core/domain/remote-path-operations';
+import type { DocumentAttachmentRecord } from '../../core/domain/document-source';
 import type { RemoteManifestFile } from '../../core/domain/remote-manifest';
 import { createRemotePathOperation, deleteRemotePathOperation, moveRemotePathOperation } from '../../core/domain/remote-path-operations';
 import { normalizeWorkspacePath, parentWorkspacePath, validateWorkspaceName, workspacePathName } from '../../core/domain/workspace-file-system';
@@ -396,6 +398,17 @@ async function assertNoPendingRemoteDeletion(repositoryId: string, paths: Iterab
   }
 }
 
+/** Exact pre-deletion snapshot enabling undo of a file/folder deletion. */
+export interface WorkspaceDeletionSnapshot {
+  repositoryId: string;
+  path: string;
+  nodes: WorkspaceFileNode[];
+  notes: DocumentRecord[];
+  binaries: BinaryDocumentRecord[];
+  attachments: DocumentAttachmentRecord[];
+  remotePathOperations: RemotePathOperation[];
+}
+
 /** IndexedDB-backed virtual file system for the local workspace. */
 export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
   async list(repositoryId: string, parentPath = ''): Promise<WorkspaceFileNode[]> {
@@ -585,6 +598,51 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
     }
   }
 
+  async captureDeletionSnapshot(repositoryId: string, path: string): Promise<WorkspaceDeletionSnapshot> {
+    const normalized = normalizeWorkspacePath(path);
+    const within = (value: string | null) => value !== null && (value === normalized || value.startsWith(`${normalized}/`));
+    const nodes = (await database.fileNodes.where('repositoryId').equals(repositoryId).toArray())
+      .filter(node => within(node.path));
+    const documentIds = nodes.flatMap(node => node.documentId ? [node.documentId] : []);
+    const [notes, binaries, attachments, operations] = await Promise.all([
+      documentIds.length ? database.notes.where('id').anyOf(documentIds).toArray() : Promise.resolve([]),
+      documentIds.length ? database.binaryDocuments.where('id').anyOf(documentIds).toArray() : Promise.resolve([]),
+      documentIds.length ? database.noteAttachments.where('noteId').anyOf(documentIds).toArray() : Promise.resolve([]),
+      database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray(),
+    ]);
+    return {
+      repositoryId, path: normalized, nodes, notes, binaries, attachments,
+      remotePathOperations: operations.filter(op => within(op.sourcePath) || within(op.currentPath)),
+    };
+  }
+
+  async restoreDeletionSnapshot(snapshot: WorkspaceDeletionSnapshot): Promise<void> {
+    const within = (value: string | null) => value !== null && (value === snapshot.path || value.startsWith(`${snapshot.path}/`));
+    await database.transaction('rw', [
+      database.fileNodes, database.notes, database.binaryDocuments,
+      database.noteAttachments, database.remotePathOperations,
+    ], async () => {
+      const existing = await database.fileNodes.where('repositoryId').equals(snapshot.repositoryId).toArray();
+      if (existing.some(node => within(node.path))) {
+        throw new Error('Не вдалося скасувати видалення: шлях уже зайнято.');
+      }
+      const operations = await database.remotePathOperations.where('repositoryId').equals(snapshot.repositoryId).toArray();
+      const snapshotOperationIds = new Set(snapshot.remotePathOperations.map(op => op.id));
+      // Drop tombstones created by the deletion, restore pre-deletion operations exactly.
+      await database.remotePathOperations.bulkDelete(
+        operations.filter(op => (within(op.sourcePath) || within(op.currentPath)) && !snapshotOperationIds.has(op.id)).map(op => op.id),
+      );
+      if (snapshot.remotePathOperations.length) await database.remotePathOperations.bulkPut(snapshot.remotePathOperations);
+      if (snapshot.notes.length) await database.notes.bulkPut(snapshot.notes);
+      if (snapshot.binaries.length) await database.binaryDocuments.bulkPut(snapshot.binaries);
+      if (snapshot.attachments.length) await database.noteAttachments.bulkPut(snapshot.attachments);
+      if (snapshot.nodes.length) await database.fileNodes.bulkPut(snapshot.nodes);
+    });
+    for (const note of snapshot.notes) {
+      if (note.path && /\.(?:md|markdown|mdown|mkd)$/i.test(note.path)) await indexWorkspaceMarkdownNote(note);
+    }
+  }
+
   private async relocate(repositoryId: string, oldPath: string, newPath: string): Promise<WorkspaceRelocationResult> {
     const normalizedNew = normalizeWorkspacePath(newPath);
     if (!normalizedNew) throw new Error('A destination path is required.');
@@ -747,7 +805,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
   }
 }
 
-export const workspaceFileSystem: WorkspaceFileSystem = new LocalWorkspaceFileSystem();
+export const workspaceFileSystem = new LocalWorkspaceFileSystem();
 
 
 export interface RemoteWorkspaceRefreshResult {
