@@ -53,6 +53,7 @@ All notable changes to GitNotes are documented here.
 - Chromium regression coverage for Live layout, live rendering and bidirectional scroll synchronization.
 
 ### Fixed
+- Merge shared workspace tabs/repositories across browser windows instead of last-write-wins snapshot replacement (A-10): open documents are visible in every window, closed tabs stay closed via tombstones, and active repository/tab selection remains per-window.
 - Detect stale local workspace link-index entries by canonical content hash and repair only divergent records, including direct writes that changed content without changing the record count. Version the local indexed set with a generation that moves atomically with document and index mutations; guard against direct note mutations outside centralized store paths.
 - Make workspace link-index maintenance part of the same IndexedDB transaction as a rename/move, so an interrupted relocation cannot leave moved files with a stale dependency index. Add a rollback regression test.
 - Preserve the logical scroll position across editor/preview reflow and delayed image loading: layout changes now restore the shared document position instead of being read back as user scrolling, and programmatic CodeMirror scrolls converge over measured line heights without publishing their intermediate estimated landings. Add semantic-anchor Chromium regression coverage for wrapping, image load, width reflow and Source/Live/Source transitions (A-09).

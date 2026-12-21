@@ -39,3 +39,10 @@
 ## Application workflow ownership
 
 - Keep `App.tsx` focused on React state, UI composition and presentation adapters. Document opening (binary documents, VFS nodes and internal workspace links, including lazy branch-scoped GitHub loading and stale-operation guards) belongs in `document-open-workflow-controller.ts`; note deletion and its cleanup/tab/replacement lifecycle belongs in `note-document-operations-controller.ts`. `useApplicationController` wires these workflows to current application services. Preserve focused controller regression tests for local/remote opens, internal-link failures, session-exit guards, deletion and storage errors.
+
+## Multi-browser-tab workspace semantics (A-10, 2026-12-21)
+
+- Shared state: repositories and open document tabs. Open documents are visible in every browser tab/window of the same origin.
+- Per-browser-tab state: `activeRepositoryId` and `activeTabId`. Switching document or repository in one window must not switch it in another.
+- Closing a tab or removing a repository records a tombstone so a stale snapshot from another window cannot resurrect it. Reopening after the tombstone survives.
+- Synchronization is a merge of the shared state inside one IndexedDB transaction, never last-write-wins replacement of the full snapshot. BroadcastChannel propagates merged state to other windows; merge-on-save is the correctness mechanism when it is unavailable.

@@ -124,7 +124,7 @@ describe('useWorkspaceSession', () => {
       await result.current.persistCurrentWorkspace({ onError });
     });
 
-    expect(result.current.workspace).toEqual(snapshot);
+    expect(result.current.workspace).toMatchObject(snapshot);
     expect(onError).toHaveBeenCalledWith(error);
     save.mockRestore();
   });
