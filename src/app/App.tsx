@@ -1477,6 +1477,20 @@ export function App() {
           repositoryId: activeRepositoryId,
           notes,
           fileNodes,
+          loadRemoteSource: async () => {
+            if (activeRepositoryId === LOCAL_REPOSITORY_ID) return null;
+            const token = readGitHubAccessToken();
+            if (!token) return null;
+            const branch = activeRepository.selectedBranch ?? activeRepository.defaultBranch;
+            const manifest = await remoteManifestStore.get(activeRepositoryId, branch);
+            if (!manifest) return null;
+            const client = new GitHubClient(token, activeRepository.owner, activeRepository.name);
+            return {
+              files: manifest.files,
+              readTextBlob: async (sha: string) =>
+                new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes((await client.getBlobBase64(sha)).contentBase64)),
+            };
+          },
           onClose: () => setSearchOpen(false),
           onOpenResult: result => {
             setSearchOpen(false);

@@ -72,6 +72,8 @@ export interface LocalSearchDocument {
   grams: string[];
   /** Source document timestamp used to detect stale extracted text. */
   sourceUpdatedAt: number;
+  /** Blob SHA for remote-only documents indexed without materializing them. */
+  sourceSha?: string;
 }
 
 export interface WorkspaceSearchIndexMigrationPlan {

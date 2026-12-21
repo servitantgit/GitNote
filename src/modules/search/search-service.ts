@@ -181,7 +181,7 @@ async function syncSearchIndex(
   const binaryMetas = (await binaryDocumentSource.list()).filter(document => document.repositoryId === repositoryId);
   const sourceIds = new Set([...workspaceNotes.map(note => note.id), ...binaryMetas.map(document => document.id)]);
   const indexedIds = await database.searchDocuments.where('repositoryId').equals(repositoryId).primaryKeys();
-  const staleIds = indexedIds.filter(id => !sourceIds.has(String(id)));
+  const staleIds = indexedIds.filter(id => !sourceIds.has(String(id)) && !String(id).startsWith('remote-search:'));
   if (staleIds.length) await database.searchDocuments.bulkDelete(staleIds);
 
   const total = workspaceNotes.length + binaryMetas.length;
@@ -246,17 +246,91 @@ async function syncSearchIndex(
   return { total, skippedPdfCount, errors };
 }
 
+export interface RemoteSearchSource {
+  files: Array<{ path: string; sha: string; size: number; kind: 'note' | 'binary' }>;
+  readTextBlob(sha: string): Promise<string>;
+}
+
+const MAX_REMOTE_SEARCH_FILE_BYTES = 2 * 1024 * 1024;
+const REMOTE_SEARCH_CONCURRENCY = 4;
+
+async function syncRemoteSearchIndex(
+  repositoryId: string,
+  materializedPaths: ReadonlySet<string>,
+  remote: RemoteSearchSource,
+  onProgress?: (progress: WorkspaceSearchProgress) => void,
+): Promise<{ ids: Set<string>; errors: string[] }> {
+  const candidates = remote.files.filter(file =>
+    file.kind === 'note' && !materializedPaths.has(file.path) && file.size <= MAX_REMOTE_SEARCH_FILE_BYTES);
+  const ids = new Set<string>();
+  const errors: string[] = [];
+  let nextIndex = 0;
+  let completed = 0;
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      const index = nextIndex++;
+      if (index >= candidates.length) return;
+      const file = candidates[index];
+      const id = `remote-search:${repositoryId}:${file.path}`;
+      ids.add(id);
+      try {
+        const cached = await database.searchDocuments.get(id);
+        if (!cached || cached.sourceSha !== file.sha) {
+          const text = await remote.readTextBlob(file.sha);
+          const name = file.path.split('/').pop() ?? file.path;
+          await database.searchDocuments.put({
+            id,
+            repositoryId,
+            workspaceGrams: createWorkspaceSearchGrams(repositoryId, text),
+            documentType: 'note',
+            title: name,
+            path: file.path,
+            format: 'markdown',
+            text,
+            grams: createSearchGrams(text),
+            sourceUpdatedAt: 0,
+            sourceSha: file.sha,
+          });
+        }
+      } catch (error) {
+        errors.push(file.path + ': ' + (error instanceof Error ? error.message : String(error)));
+      }
+      completed += 1;
+      onProgress?.({ completed, total: candidates.length, currentTitle: file.path });
+    }
+  };
+  await Promise.all(Array.from(
+    { length: Math.min(REMOTE_SEARCH_CONCURRENCY, candidates.length) },
+    () => worker(),
+  ));
+  return { ids, errors };
+}
+
 export async function searchWorkspaceDocuments(
   repositoryId: string,
   notes: DocumentRecord[],
   query: string,
   onProgress?: (progress: WorkspaceSearchProgress) => void,
   fileNodes: Array<{ id: string; repositoryId: string; path: string; name: string; kind: string; documentId?: string }> = [],
+  remote?: RemoteSearchSource | null,
 ): Promise<WorkspaceSearchReport> {
   const term = query.trim();
   if (!term) return { results: [], scannedCount: 0, skippedPdfCount: 0, errors: [] };
 
   const synced = await syncSearchIndex(repositoryId, notes, onProgress);
+  if (remote) {
+    const materializedPaths = new Set([
+      ...notes.filter(note => note.repositoryId === repositoryId).map(note => note.path).filter(Boolean) as string[],
+      ...fileNodes.filter(node => node.documentId).map(node => node.path),
+    ]);
+    const remoteSync = await syncRemoteSearchIndex(repositoryId, materializedPaths, remote, onProgress);
+    synced.errors.push(...remoteSync.errors);
+    // Drop remote entries for files that became materialized or disappeared.
+    const indexedIds = await database.searchDocuments.where('repositoryId').equals(repositoryId).primaryKeys();
+    const staleRemoteIds = indexedIds.map(String).filter(id =>
+      id.startsWith(`remote-search:${repositoryId}:`) && !remoteSync.ids.has(id));
+    if (staleRemoteIds.length) await database.searchDocuments.bulkDelete(staleRemoteIds);
+  }
   const grams = createSearchGrams(term);
   let exactCandidates: LocalSearchDocument[];
 

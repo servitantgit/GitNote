@@ -87,6 +87,20 @@ describe('workspace-scoped document search', () => {
     expect(report.results.map(result => result.path)).toEqual(['docs/agent.md']);
   });
 
+  it('searches content of unopened remote files and caches them by blob SHA', async () => {
+    const readTextBlob = vi.fn(async () => 'the needle lives in an unopened file');
+    const remote = {
+      files: [{ path: 'docs/agent.md', sha: 'sha-1', size: 38, kind: 'note' as const }],
+      readTextBlob,
+    };
+    const first = await searchWorkspaceDocuments('github:owner/repo#main', [], 'needle', undefined, [], remote);
+    expect(first.results.map(result => result.path)).toEqual(['docs/agent.md']);
+    expect(readTextBlob).toHaveBeenCalledTimes(1);
+    const second = await searchWorkspaceDocuments('github:owner/repo#main', [], 'needle', undefined, [], remote);
+    expect(second.results.map(result => result.path)).toEqual(['docs/agent.md']);
+    expect(readTextBlob).toHaveBeenCalledTimes(1);
+  });
+
   it('scopes the one-character fallback query to the requested workspace', async () => {
     records.set('remote-note', {
       id: 'remote-note', repositoryId: 'github:owner/repo#main', documentType: 'note',
