@@ -1,4 +1,5 @@
 import { ArrowRight, BookOpen, FileText, GitBranch, Github, HardDrive, LockKeyhole, ShieldCheck } from 'lucide-react';
+import { BrandMark } from '../../shared/BrandMark';
 import './landing-page.css';
 
 interface LandingPageProps {
@@ -12,7 +13,7 @@ export function LandingPage({ githubAuthorized }: LandingPageProps) {
     <main className="landing-page">
       <header className="landing-header">
         <a className="landing-brand" href="/" aria-label="GitNotes, головна">
-          <span className="landing-brand-mark">G</span>
+          <BrandMark className="landing-brand-mark" />
           <span>GitNotes</span>
         </a>
         <nav className="landing-nav" aria-label="Головна навігація">
@@ -56,7 +57,7 @@ export function LandingPage({ githubAuthorized }: LandingPageProps) {
         <div className="landing-preview" aria-label="Приклад інтерфейсу GitNotes">
           <div className="landing-preview-window">
             <div className="landing-preview-top">
-              <div className="landing-preview-brand"><span>G</span> GitNotes</div>
+              <div className="landing-preview-brand"><BrandMark className="landing-preview-brand-mark" /> GitNotes</div>
               <div className="landing-preview-dots"><i /><i /><i /></div>
             </div>
             <div className="landing-preview-body">
@@ -128,7 +129,7 @@ export function LandingPage({ githubAuthorized }: LandingPageProps) {
       </section>
 
       <footer className="landing-footer">
-        <a className="landing-brand" href="/"><span className="landing-brand-mark">G</span><span>GitNotes</span></a>
+        <a className="landing-brand" href="/"><BrandMark className="landing-brand-mark" /><span>GitNotes</span></a>
         <span>Особистий простір для нотаток і документів.</span>
       </footer>
     </main>
