@@ -19,8 +19,8 @@ const AUDITED_OCCURRENCES: Record<string, number> = {
   '/src/infrastructure/storage/database.ts': 1,
   // Centralized document source; index maintained in the same transaction.
   '/src/infrastructure/storage/local-document-source.ts': 7,
-  // VFS operations with index maintenance.
-  '/src/infrastructure/storage/local-workspace-file-system.ts': 11,
+  // VFS operations with index maintenance; deletion-snapshot restore re-indexes restored Markdown.
+  '/src/infrastructure/storage/local-workspace-file-system.ts': 12,
   // Conflict resolution re-indexes after applying the chosen version.
   '/src/infrastructure/storage/remote-workspace-conflicts.ts': 6,
 };

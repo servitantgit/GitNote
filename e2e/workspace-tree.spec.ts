@@ -206,6 +206,17 @@ test('renames, moves by drag and drop, and recursively deletes workspace tree en
   const confirmDeleteDialog = page.getByRole('dialog', { name: 'Видалити папку та весь її вміст?' });
   await confirmDeleteDialog.getByRole('button', { name: 'Видалити' }).click();
   await expect(treeA).toHaveCount(0);
+  await expect(page.getByTestId('save-status')).toHaveText('Збережено');
+  const undoNotice = page.locator('.undo-notice');
+  await expect(undoNotice).toContainText('Видалено');
+  await undoNotice.getByRole('button', { name: 'Скасувати' }).click();
+  await expect(treeA).toBeVisible();
+
+  await treeA.locator('..').locator('.file-tree-more').click();
+  await page.getByRole('menuitem', { name: 'Видалити' }).click();
+  const finalDeleteDialog = page.getByRole('dialog', { name: 'Видалити папку та весь її вміст?' });
+  await finalDeleteDialog.getByRole('button', { name: 'Видалити' }).click();
+  await expect(treeA).toHaveCount(0);
 
   const remaining = await page.evaluate(async () => {
     const request = indexedDB.open('gitnote-local');

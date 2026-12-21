@@ -5,7 +5,9 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
-### Changed
+### Added
+- Visible save status in the workspace header (Збережено / Зберігається… / Є незбережені зміни), driven by the real autosave and binary-document dirty state.
+- Undo deletion: deleting a file or folder shows a 10-second «Скасувати» toast restoring the exact snapshot (nodes, notes, binaries, attachments, remote path operations).
 - Landing page refreshed to match the current product: full-text search including unopened remote files, wiki links/backlinks with dependency index, installable PWA with offline local workspace, PKCE OAuth with token never in the URL, explicit commits.
 - Workspace search now also matches note titles and file paths, so searching "agent" finds `agent.md` even when its content never contains the word. Content matches keep priority. Unopened remote Markdown files are full-text indexed on search: bodies are fetched with bounded concurrency (4), cached in the search index keyed by blob SHA so repeat searches do not refetch, and never materialized as notes; files over 2 MiB are skipped.
 - The in-app brand mark (header, landing, footer, preview mock) now uses the PWA icon design — dark rounded square with notebook lines and a teal git-branch accent — instead of the letter G on blue.

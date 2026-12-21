@@ -61,6 +61,9 @@ export interface WorkspaceTreeOperationsDependencies {
   rename(repositoryId: string, path: string, name: string): Promise<WorkspaceRelocationResult | void>;
   move(repositoryId: string, path: string, targetParentPath: string): Promise<WorkspaceRelocationResult | void>;
   remove(repositoryId: string, path: string): Promise<void>;
+  captureDeletionSnapshot?(repositoryId: string, path: string): Promise<unknown>;
+  restoreDeletionSnapshot?(snapshot: unknown): Promise<void>;
+  showUndoNotice?(message: string, undo: () => Promise<void>): void;
   prepareRemoteMarkdownLinkRewrite(repositoryId: string, pathChanges: ReadonlyMap<string, string>): Promise<PreparedRemoteMarkdownLinkRewrite | null>;
   setLinkRewriteProgress(progress: RemoteMarkdownLinkRewriteProgress | null): void;
   setStorageNotice(value: string | null): void;
@@ -276,7 +279,7 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
     const confirmed = await dependencies.requestConfirmation({
       title: node.kind === 'folder' ? 'Видалити папку та весь її вміст?' : 'Видалити файл?',
       message: `«${node.name}»`,
-      details: [details, 'Дію неможливо скасувати.'].filter(Boolean).join('\n\n'),
+      details: [details, 'Після видалення дію можна скасувати протягом 10 секунд.'].filter(Boolean).join('\n\n'),
       confirmLabel: 'Видалити',
       danger: true,
     });
@@ -284,6 +287,9 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
 
     try {
       dependencies.invalidatePendingSave();
+      const snapshot = dependencies.captureDeletionSnapshot
+        ? await dependencies.captureDeletionSnapshot(context.activeRepositoryId, node.path).catch(() => null)
+        : null;
       await dependencies.remove(context.activeRepositoryId, node.path);
       for (const note of removedNotes) {
         context.dirtyNoteIds.delete(note.id);
@@ -304,6 +310,19 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       dependencies.setSelectedFolderPath(current => isPathWithin(current, node.path) ? parentWorkspacePath(node.path) : current);
       await dependencies.refreshFileNodes();
       dependencies.setStorageError(null);
+      if (snapshot && dependencies.restoreDeletionSnapshot && dependencies.showUndoNotice) {
+        const restore = dependencies.restoreDeletionSnapshot;
+        dependencies.showUndoNotice(`Видалено «${node.name}»`, async () => {
+          await restore(snapshot);
+          dependencies.setNotes(current => [...current.filter(note => !removedIds.has(note.id)), ...removedNotes]);
+          dependencies.setBinaryDocuments(current => ({
+            ...current,
+            ...Object.fromEntries(removedBinaries.map(document => [document.id, document])),
+          }));
+          await dependencies.refreshFileNodes();
+          dependencies.persistWorkspace();
+        });
+      }
     } catch (error) {
       dependencies.setStorageError(error instanceof Error ? error.message : 'Не вдалося видалити елемент.');
     }

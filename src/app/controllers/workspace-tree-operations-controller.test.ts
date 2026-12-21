@@ -196,6 +196,24 @@ describe('workspace tree operations controller', () => {
     expect(harness.dependencies.refreshFileNodes).toHaveBeenCalledOnce();
   });
 
+  it('offers undo after deletion and restores snapshot and state', async () => {
+    const snapshot = { path: 'Folder' };
+    let undo: (() => Promise<void>) | null = null;
+    const harness = createHarness({
+      captureDeletionSnapshot: vi.fn().mockResolvedValue(snapshot),
+      restoreDeletionSnapshot: vi.fn().mockResolvedValue(undefined),
+      showUndoNotice: vi.fn((_message: string, action: () => Promise<void>) => { undo = action; }),
+    });
+    await harness.controller.deleteTreeNode(folder);
+    expect(harness.dependencies.captureDeletionSnapshot).toHaveBeenCalledWith('repo-1', 'Folder');
+    expect(harness.dependencies.showUndoNotice).toHaveBeenCalledWith('Видалено «Folder»', expect.any(Function));
+    await undo!();
+    expect(harness.dependencies.restoreDeletionSnapshot).toHaveBeenCalledWith(snapshot);
+    const setNotesUpdater = vi.mocked(harness.dependencies.setNotes).mock.calls.at(-1)![0];
+    expect((setNotesUpdater as (notes: DocumentRecord[]) => DocumentRecord[])([])).toEqual([note]);
+    expect(harness.dependencies.refreshFileNodes).toHaveBeenCalledTimes(2);
+  });
+
   it('does not delete while a save is active and respects confirmation cancellation', async () => {
     const savingContext = createHarness().context;
     const saving = createHarness({

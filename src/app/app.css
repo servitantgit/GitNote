@@ -950,3 +950,7 @@ html[data-theme="black"] .html-document-viewer .de-root {
 }
 
 .storage-notice{margin:0 clamp(16px,5vw,68px) 10px;padding:9px 12px;border:1px solid var(--border);border-radius:7px;background:var(--panel);color:var(--text);font-size:12px}
+
+.save-status{font-size:12px;color:var(--muted,#667085);white-space:nowrap}
+.undo-notice{display:flex;align-items:center;gap:12px}
+.undo-notice button{font-weight:600;text-decoration:underline;background:none;border:none;cursor:pointer;color:inherit}
