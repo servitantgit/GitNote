@@ -25,6 +25,26 @@ describe('humanizeUserErrorMessage', () => {
       .toBe('Щось пішло не так. Спробуйте ще раз; якщо повторюється — перезавантажте сторінку.');
   });
 
+  it('preserves structured diagnostics verbatim', () => {
+    const diagnostic = [
+      'repository: owner/notes',
+      'branch: main',
+      'sourceNote: README.md',
+      'resolvedPath: AI corrected/SWAM/NotFound.md',
+      'remoteFile: not found',
+    ].join('\n');
+    expect(humanizeUserErrorMessage(diagnostic)).toBe(diagnostic);
+  });
+
+  it('preserves a single diagnostic field line', () => {
+    expect(humanizeUserErrorMessage('repository: owner/notes')).toBe('repository: owner/notes');
+  });
+
+  it('still replaces plain unknown English without structure', () => {
+    expect(humanizeUserErrorMessage('Something exploded in the parser'))
+      .toContain('Щось пішло не так');
+  });
+
   it('passes null through', () => {
     expect(humanizeUserErrorMessage(null)).toBeNull();
   });

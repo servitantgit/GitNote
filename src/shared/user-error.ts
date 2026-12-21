@@ -9,6 +9,17 @@ export function humanizeUserErrorMessage(message: string | null): string | null 
   const text = message.trim();
   if (!text) return message;
 
+  // Structured diagnostics are meant to be copied verbatim (e.g. the
+  // missing-link alert: repository:/branch:/sourceNote:/resolvedPath:).
+  // Never replace them with a generic fallback, even though their field
+  // names are English.
+  const structuredLines = text.split('\n')
+    .filter(line => /^[A-Za-z][\w-]*:\s+\S/.test(line.trim()));
+  if (structuredLines.length >= 2
+    || /^(?:repository|branch|sourceNote|resolvedPath|remoteFile|diagnostic):/im.test(text)) {
+    return message;
+  }
+
   const pathExists = text.match(/^(?:Path already exists|Remote file path already exists locally):\s*(.+)$/i);
   if (pathExists) {
     return `Файл або папка «${pathExists[1]}» уже існує. Оберіть іншу назву.`;
