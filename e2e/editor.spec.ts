@@ -790,9 +790,13 @@ test('preserves a semantic scroll anchor through wrapping, image load, reflow an
     element.scrollTop = 0;
     element.dispatchEvent(new Event('scroll'));
   });
-  for (let attempt = 0; attempt < 80 && await sourceAnchor.count() === 0; attempt += 1) {
+  for (let attempt = 0; attempt < 140 && await sourceAnchor.count() === 0; attempt += 1) {
     await source.evaluate(element => {
-      element.scrollTop += 250;
+      // A layout restore can reset the offset while stepping; if we reach
+      // the bottom without the anchor rendering, start the sweep again.
+      element.scrollTop = element.scrollTop + element.clientHeight >= element.scrollHeight - 1
+        ? 0
+        : element.scrollTop + 250;
       element.dispatchEvent(new Event('scroll'));
     });
     await page.waitForTimeout(50);
@@ -921,6 +925,10 @@ test('restores one logical scroll position per note across Source and Preview wh
   }).toBe(true);
   await expect(preview).toBeVisible();
   await expect.poll(() => preview.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  // Switching to Live narrows the source pane and triggers a layout restore
+  // of the logical position; let it settle before simulating a user scroll,
+  // otherwise the restore legitimately overwrites the simulated scroll.
+  await page.waitForTimeout(400);
 
   const previewTopBeforeSourceScroll = await preview.evaluate(element => element.scrollTop);
   await source.evaluate(element => {

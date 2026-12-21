@@ -219,6 +219,9 @@ export function createCodeMirrorScrollSurface(view: EditorView): ScrollSurface {
     },
     subscribe(listener) {
       const handleScroll = () => {
+        // CodeMirror adjusts scrollTop itself while it measures wrapped
+        // lines around a programmatic landing, so scroll events during the
+        // settle window cannot be told apart from user input by offset.
         if (!settling) listener('scroll');
       };
       view.scrollDOM.addEventListener('scroll', handleScroll, { passive: true });
