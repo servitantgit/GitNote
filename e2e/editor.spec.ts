@@ -843,7 +843,7 @@ test('preserves a semantic scroll anchor through wrapping, image load, reflow an
   })).toBe(true);
 
   await page.getByRole('tab', { name: 'Source' }).click();
-  await expect.poll(() => isAnchorVisible(source, sourceAnchor)).toBe(true);
+  await expect.poll(() => isAnchorVisible(sourceAnchor)).toBe(true);
   await expect(sourceAnchor).toContainText('Semantic anchor target');
 });
 
