@@ -833,7 +833,7 @@ test('preserves a semantic scroll anchor through wrapping, image load, reflow an
   await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).getBoundingClientRect().height)).toBeGreaterThan(400);
 
-  await expect.poll(() => isAnchorVisible(source, sourceAnchor)).toBe(true);
+  await expect.poll(() => isAnchorVisible(sourceAnchor)).toBe(true);
   await expect.poll(() => previewAnchor.evaluate(node => {
     const viewport = node.closest('.markdown-preview') as HTMLElement | null;
     if (!viewport) return false;
