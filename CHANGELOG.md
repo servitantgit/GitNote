@@ -5,7 +5,8 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
-### Fixed
+### Changed
+- Landing page refreshed to match the current product: full-text search including unopened remote files, wiki links/backlinks with dependency index, installable PWA with offline local workspace, PKCE OAuth with token never in the URL, explicit commits.
 - Workspace search now also matches note titles and file paths, so searching "agent" finds `agent.md` even when its content never contains the word. Content matches keep priority. Unopened remote Markdown files are full-text indexed on search: bodies are fetched with bounded concurrency (4), cached in the search index keyed by blob SHA so repeat searches do not refetch, and never materialized as notes; files over 2 MiB are skipped.
 - The in-app brand mark (header, landing, footer, preview mock) now uses the PWA icon design — dark rounded square with notebook lines and a teal git-branch accent — instead of the letter G on blue.
 - A stored GitHub token that GitHub rejects with 401 (revoked/expired) no longer leaves a dead-end "Bad credentials" gate after an update: the dead session is cleared automatically and the user returns to the sign-in page. Transient/network identity errors still show the retry gate.
