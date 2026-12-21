@@ -50,7 +50,11 @@ A moved binary/file with no inbound links therefore produces no unrelated Markdo
    detecting a direct write that changed content without changing the
    record count — and repairs only divergent entries. Record count is an
    auxiliary guard, not an integrity check. A verified ready index is left
-   untouched; ordinary saves never trigger a full rebuild.
+   untouched; ordinary saves never trigger a full rebuild. Note the
+   distinction: verification is a full scan of local Markdown documents on
+   each ensure (inside the readwrite transaction), even though repair is
+   targeted and rebuild is avoided. Its cost on large workspaces should be
+   measured before optimizing the mechanism.
 4. No production path mutates Markdown notes bypassing the centralized
    store functions. A guard test fails CI on direct `database.notes`
    mutations outside audited call sites.
