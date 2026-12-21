@@ -9,7 +9,9 @@ test('shows the GitNotes landing page and clear entry points', async ({ page }) 
   await expect(page.getByRole('navigation', { name: 'Головна навігація' }).getByRole('link', { name: 'Як це працює' })).toHaveAttribute('href', '#workflow');
   await expect(page.getByRole('link', { name: 'Відкрити локальний простір' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Різні формати' })).toBeVisible();
-  await expect(page.getByText('GitNotes поєднує робочий кеш браузера з вашими GitHub-репозиторіями. Після входу оберіть репозиторій і гілку, а потім працюйте з файлами та керуйте версіями.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Пошук по всьому' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Встановлюється як застосунок' })).toBeVisible();
+  await expect(page.getByText(/Токен ніколи не потрапляє в URL/)).toBeVisible();
 
   const dimensions = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,

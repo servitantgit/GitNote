@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, FileText, GitBranch, Github, HardDrive, LockKeyhole, ShieldCheck } from 'lucide-react';
+import { ArrowRight, BookOpen, FileText, GitBranch, Github, HardDrive, Link2, LockKeyhole, Search, ShieldCheck, Smartphone } from 'lucide-react';
 import { BrandMark } from '../../shared/BrandMark';
 import './landing-page.css';
 
@@ -31,8 +31,8 @@ export function LandingPage({ githubAuthorized }: LandingPageProps) {
           <div className="landing-eyebrow"><span />Особистий простір для ваших файлів</div>
           <h1>Нотатки й документи. <span>Під вашим контролем.</span></h1>
           <p className="landing-lead">
-            Один простір для нотаток, Office-документів, PDF та HTML.
-            Працюйте локально, зберігайте свої файли й керуйте ними без зайвих сервісів.
+            Markdown-нотатки й Office-документи у ваших GitHub-репозиторіях та локальному просторі.
+            Повнотекстовий пошук, посилання між нотатками й явні коміти — без вендорного замкнення.
           </p>
 
           {githubAuthorized ? (
@@ -41,7 +41,7 @@ export function LandingPage({ githubAuthorized }: LandingPageProps) {
               <span><strong>GitHub авторизовано.</strong> Відкрийте робочий простір, щоб обрати репозиторій і гілку.</span>
             </div>
           ) : (
-            <p className="landing-github-note">Увійдіть через GitHub, щоб підготувати підключення власного репозиторію.</p>
+            <p className="landing-github-note">Увійдіть через GitHub, щоб підключити власний репозиторій, або працюйте локально без акаунта.</p>
           )}
 
           <div className="landing-actions">
@@ -51,7 +51,7 @@ export function LandingPage({ githubAuthorized }: LandingPageProps) {
             </a>
             <a className="landing-secondary-action" href="#workflow">Як це працює</a>
           </div>
-          <div className="landing-trust-line"><LockKeyhole size={14} /> Зміни зберігаються у вашому браузері. Автоматичних комітів немає.</div>
+          <div className="landing-trust-line"><LockKeyhole size={14} /> Локальні зміни живуть у браузері. Коміт у GitHub — тільки явною дією, автоматичних комітів немає.</div>
         </div>
 
         <div className="landing-preview" aria-label="Приклад інтерфейсу GitNotes">
@@ -112,6 +112,21 @@ export function LandingPage({ githubAuthorized }: LandingPageProps) {
             <h3>Локальне збереження</h3>
             <p>Редагування та звичайні файлові операції зберігаються у браузері й не створюють комітів.</p>
           </article>
+          <article className="landing-feature">
+            <div className="landing-feature-icon"><Search size={19} /></div>
+            <h3>Пошук по всьому</h3>
+            <p>Повнотекстовий пошук за вмістом, назвами й шляхами — включно з файлами репозиторію, які ви ще не відкривали.</p>
+          </article>
+          <article className="landing-feature">
+            <div className="landing-feature-icon"><Link2 size={19} /></div>
+            <h3>Посилання, що не ламаються</h3>
+            <p>Wiki-посилання, backlinks і індекс залежностей: перейменування й переміщення оновлюють посилання у всьому просторі.</p>
+          </article>
+          <article className="landing-feature">
+            <div className="landing-feature-icon"><Smartphone size={19} /></div>
+            <h3>Встановлюється як застосунок</h3>
+            <p>PWA для телефона й комп’ютера: локальний простір працює офлайн, вкладки синхронізуються між вікнами браузера.</p>
+          </article>
         </div>
       </section>
 
@@ -119,12 +134,12 @@ export function LandingPage({ githubAuthorized }: LandingPageProps) {
         <div>
           <span className="landing-section-kicker">ПРОЗОРО І ПЕРЕДБАЧУВАНО</span>
           <h2>Ваші файли залишаються вашими</h2>
-          <p>GitNotes поєднує робочий кеш браузера з вашими GitHub-репозиторіями. Після входу оберіть репозиторій і гілку, а потім працюйте з файлами та керуйте версіями.</p>
+          <p>GitNotes поєднує робочий кеш браузера з вашими GitHub-репозиторіями: файли лишаються звичайним Markdown у вашому Git, з повною історією. Токен ніколи не потрапляє в URL — авторизація йде через PKCE та одноразову передачу.</p>
         </div>
         <div className="landing-workflow-steps">
-          <div><span>01</span><p><strong>Увійдіть через GitHub</strong><small>Авторизація через офіційний механізм GitHub.</small></p></div>
+          <div><span>01</span><p><strong>Увійдіть через GitHub</strong><small>Офіційний OAuth GitHub із PKCE; токен не світиться в адресі.</small></p></div>
           <div><span>02</span><p><strong>Оберіть репозиторій</strong><small>Вкажіть GitHub-репозиторій і потрібну гілку.</small></p></div>
-          <div><span>03</span><p><strong>Працюйте з файлами</strong><small>Редагуйте документи, переглядайте зміни та створюйте коміти.</small></p></div>
+          <div><span>03</span><p><strong>Працюйте з файлами</strong><small>Редагуйте, шукайте, переглядайте Working Tree і комітьте явно.</small></p></div>
         </div>
       </section>
 
