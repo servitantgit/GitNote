@@ -25,20 +25,43 @@ export async function replaceWorkspaceMarkdownIndexEntry(
   repositoryId: string,
   branch: string,
   input: WorkspaceMarkdownIndexInput,
-): Promise<void> {
+): Promise<boolean> {
   const document = createWorkspaceLinkIndexDocument(
     repositoryId, branch, input.path, input.content, input.sourceVersion,
   );
   const id = workspaceLinkIndexId(repositoryId, branch, input.path);
+  let changed = false;
   await database.transaction('rw', database.workspaceLinkIndex, database.workspaceLinkDependencies, async () => {
+    const existing = await database.workspaceLinkIndex.get(id);
+    if (existing?.sourceVersion === document.sourceVersion) return;
+    changed = true;
     await database.workspaceLinkDependencies
       .where('[repositoryId+branch+sourcePath]').equals([repositoryId, branch, input.path]).delete();
     await database.workspaceLinkIndex.put({ id, ...document, indexedAt: Date.now() });
     const edges = document.targets.map(targetPath => ({
       id: JSON.stringify([repositoryId, branch, targetPath, input.path]),
-      repositoryId, branch, targetPath, sourcePath: input.path, sourceVersion: input.sourceVersion,
+      repositoryId, branch, targetPath, sourcePath: input.path, sourceVersion: document.sourceVersion,
     }));
     if (edges.length) await database.workspaceLinkDependencies.bulkPut(edges);
+  });
+  return changed;
+}
+
+/**
+ * Advances the local indexed-set generation by one. Must run inside the same
+ * IndexedDB transaction as the document and index mutation it versions; a
+ * missing/non-ready version record is left alone so legacy data still
+ * triggers a one-time rebuild in ensureLocalWorkspaceMarkdownIndex.
+ */
+export async function bumpWorkspaceLinkIndexGeneration(
+  repositoryId: string, branch: string,
+): Promise<void> {
+  const id = workspaceLinkIndexVersionId(repositoryId, branch);
+  const version = await database.workspaceLinkIndexVersions.get(id);
+  if (!version || version.status !== 'ready') return;
+  const generation = (version.generation ?? 0) + 1;
+  await database.workspaceLinkIndexVersions.put({
+    ...version, generation, manifestVersion: `local-generation:${generation}`, updatedAt: Date.now(),
   });
 }
 
@@ -70,9 +93,15 @@ export async function rebuildWorkspaceMarkdownIndex(
       await database.workspaceLinkDependencies.where('[repositoryId+branch]').equals([repositoryId, branch]).delete();
       if (indexRows.length) await database.workspaceLinkIndex.bulkPut(indexRows);
       if (dependencyRows.length) await database.workspaceLinkDependencies.bulkPut(dependencyRows);
+      const existingVersion = await database.workspaceLinkIndexVersions
+        .get(workspaceLinkIndexVersionId(repositoryId, branch));
       await database.workspaceLinkIndexVersions.put({
         id: workspaceLinkIndexVersionId(repositoryId, branch),
-        repositoryId, branch, manifestVersion, status: 'ready', updatedAt: Date.now(),
+        repositoryId, branch,
+        manifestVersion: branch === 'local'
+          ? `local-generation:${(existingVersion?.generation ?? 0) + 1}` : manifestVersion,
+        generation: (existingVersion?.generation ?? 0) + 1,
+        status: 'ready', updatedAt: Date.now(),
       });
     },
   );
@@ -117,41 +146,108 @@ export async function resolveWorkspaceLinkIndexBranch(repositoryId: string): Pro
   return manifests.sort((a, b) => b.capturedAt - a.capturedAt)[0]?.branch ?? 'main';
 }
 
-export async function indexWorkspaceMarkdownNote(note: {
-  repositoryId: string; path?: string; content: string; updatedAt: number; baseSha?: string;
-}): Promise<void> {
-  if (!note.path || !/\.(?:md|markdown|mdown|mkd)$/i.test(note.path)) return;
+export async function indexWorkspaceMarkdownNote(
+  note: {
+    repositoryId: string; path?: string; content: string; updatedAt: number; baseSha?: string;
+  },
+  options: { suppressGeneration?: boolean } = {},
+): Promise<boolean> {
+  if (!note.path || !/\.(?:md|markdown|mdown|mkd)$/i.test(note.path)) return false;
   const branch = await resolveWorkspaceLinkIndexBranch(note.repositoryId);
-  await replaceWorkspaceMarkdownIndexEntry(
-    note.repositoryId, branch, {
-      path: note.path,
-      content: note.content,
-      sourceVersion: `${note.updatedAt}:${note.baseSha ?? ''}`,
+  let changed = false;
+  await database.transaction(
+    'rw', database.workspaceLinkIndex, database.workspaceLinkDependencies,
+    database.workspaceLinkIndexVersions,
+    async () => {
+      changed = await replaceWorkspaceMarkdownIndexEntry(
+        note.repositoryId, branch, {
+          path: note.path!, content: note.content, sourceVersion: '',
+        },
+      );
+      if (changed && !options.suppressGeneration) {
+        await bumpWorkspaceLinkIndexGeneration(note.repositoryId, branch);
+      }
     },
   );
+  return changed;
 }
 
-export async function removeWorkspaceMarkdownIndexNote(repositoryId: string, path: string): Promise<void> {
+export async function removeWorkspaceMarkdownIndexNote(
+  repositoryId: string, path: string,
+  options: { suppressGeneration?: boolean } = {},
+): Promise<boolean> {
   const branch = await resolveWorkspaceLinkIndexBranch(repositoryId);
-  await database.transaction('rw', database.workspaceLinkIndex, database.workspaceLinkDependencies, async () => {
-    await database.workspaceLinkIndex.delete(workspaceLinkIndexId(repositoryId, branch, path));
-    await database.workspaceLinkDependencies
-      .where('[repositoryId+branch+sourcePath]').equals([repositoryId, branch, path]).delete();
-  });
+  let changed = false;
+  await database.transaction(
+    'rw', database.workspaceLinkIndex, database.workspaceLinkDependencies,
+    database.workspaceLinkIndexVersions,
+    async () => {
+      const id = workspaceLinkIndexId(repositoryId, branch, path);
+      changed = Boolean(await database.workspaceLinkIndex.get(id));
+      await database.workspaceLinkIndex.delete(id);
+      await database.workspaceLinkDependencies
+        .where('[repositoryId+branch+sourcePath]').equals([repositoryId, branch, path]).delete();
+      if (changed && !options.suppressGeneration) {
+        await bumpWorkspaceLinkIndexGeneration(repositoryId, branch);
+      }
+    },
+  );
+  return changed;
 }
 
+/**
+ * Verifies the local index against the actual Markdown documents and repairs
+ * only divergent entries. Reading, verification and repair run in one
+ * readwrite transaction, so a concurrent document change cannot produce an
+ * index built from mixed state. Record count is only an auxiliary guard:
+ * content changes are detected by comparing canonical sourceVersion hashes,
+ * including a direct write that bypassed the index without changing the
+ * number of records. A ready, verified index is left untouched — ordinary
+ * saves never trigger a rebuild.
+ */
 export async function ensureLocalWorkspaceMarkdownIndex(
   repositoryId: string,
-  notes: Array<{ path?: string; content: string; updatedAt: number; baseSha?: string }>,
 ): Promise<string> {
   const branch = await resolveWorkspaceLinkIndexBranch(repositoryId);
-  const version = await getWorkspaceMarkdownIndexVersion(repositoryId, branch);
-  if (version?.status === 'ready') return branch;
-  const inputs = notes.flatMap(note => note.path && /\.(?:md|markdown|mdown|mkd)$/i.test(note.path)
-    ? [{ path: note.path, content: note.content, sourceVersion: `${note.updatedAt}:${note.baseSha ?? ''}` }]
-    : []);
-  const manifestVersion = inputs.map(input => input.sourceVersion).sort().join('|');
-  await rebuildWorkspaceMarkdownIndex(repositoryId, branch, inputs, manifestVersion);
+  await database.transaction(
+    'rw', database.notes, database.workspaceLinkIndex,
+    database.workspaceLinkDependencies, database.workspaceLinkIndexVersions,
+    async () => {
+      const [notes, indexRows, version] = await Promise.all([
+        database.notes.where('repositoryId').equals(repositoryId).toArray(),
+        database.workspaceLinkIndex.where('[repositoryId+branch]').equals([repositoryId, branch]).toArray(),
+        getWorkspaceMarkdownIndexVersion(repositoryId, branch),
+      ]);
+      const inputs = notes.flatMap(note => note.path && /\.(?:md|markdown|mdown|mkd)$/i.test(note.path)
+        ? [{ path: note.path, content: note.content, sourceVersion: '' }]
+        : []);
+      if (version?.status !== 'ready') {
+        await rebuildWorkspaceMarkdownIndex(repositoryId, branch, inputs, 'local-generation:1');
+        return;
+      }
+      const rowByPath = new Map(indexRows.map(row => [row.path, row]));
+      const inputPaths = new Set(inputs.map(input => input.path));
+      let repaired = false;
+      for (const input of inputs) {
+        const expected = createWorkspaceLinkIndexDocument(
+          repositoryId, branch, input.path, input.content, '',
+        );
+        if (rowByPath.get(input.path)?.sourceVersion !== expected.sourceVersion) {
+          await replaceWorkspaceMarkdownIndexEntry(repositoryId, branch, input);
+          repaired = true;
+        }
+      }
+      for (const row of indexRows) {
+        if (!inputPaths.has(row.path)) {
+          await database.workspaceLinkIndex.delete(row.id);
+          await database.workspaceLinkDependencies
+            .where('[repositoryId+branch+sourcePath]').equals([repositoryId, branch, row.path]).delete();
+          repaired = true;
+        }
+      }
+      if (repaired) await bumpWorkspaceLinkIndexGeneration(repositoryId, branch);
+    },
+  );
   return branch;
 }
 

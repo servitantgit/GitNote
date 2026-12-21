@@ -4,6 +4,8 @@ import {
   findWorkspaceLinkDependents,
   relocateWorkspaceLinkIndexDocument,
   replaceWorkspaceLinkIndexDocument,
+  workspaceLinkIndexSourceVersion,
+  createWorkspaceLinkIndexDocument,
   type WorkspaceLinkIndexDocument,
 } from './workspace-link-index';
 
@@ -145,5 +147,16 @@ describe('workspace-link-index', () => {
     expect(findWorkspaceLinkDependents(
       next, 'repo-a', 'main', new Map([['new.png', 'moved.png']]),
     )).toEqual(['a.md']);
+  });
+
+  it('hashes only the canonical indexed representation', () => {
+    const base = workspaceLinkIndexSourceVersion('repo-a', 'main', 'a.md', '[x](x.png)');
+    expect(workspaceLinkIndexSourceVersion('repo-a', 'main', 'a.md', '[x](x.png)')).toBe(base);
+    expect(workspaceLinkIndexSourceVersion('repo-a', 'main', 'a.md', '[y](y.png)')).not.toBe(base);
+    expect(workspaceLinkIndexSourceVersion('repo-a', 'main', 'b.md', '[x](x.png)')).not.toBe(base);
+    expect(workspaceLinkIndexSourceVersion('repo-a', 'dev', 'a.md', '[x](x.png)')).not.toBe(base);
+    // Caller-supplied sync metadata never leaks into the derived version.
+    const doc = createWorkspaceLinkIndexDocument('repo-a', 'main', 'a.md', '[x](x.png)', '999:sha-xyz');
+    expect(doc.sourceVersion).toBe(base);
   });
 });

@@ -16,6 +16,7 @@ import {
   findIndexedWorkspaceMarkdownDependents,
   getWorkspaceMarkdownIndexVersion,
   rebuildWorkspaceMarkdownIndex,
+  indexWorkspaceMarkdownNote,
   removeWorkspaceMarkdownIndexNote,
   replaceWorkspaceMarkdownIndexEntry,
 } from '../infrastructure/storage/workspace-link-index-store';
@@ -415,9 +416,18 @@ export function App() {
     createWelcomeNote: () => makeNote(DEMONSTRATION_NOTE_TITLE, DEMONSTRATION_NOTE_CONTENT),
     updateWelcomeNote: async (note: DocumentRecord, title: string, content: string) => {
       const updatedAt = Math.max(Date.now(), note.updatedAt + 1);
-      const updated = await database.notes.update(note.id, { title, content, updatedAt });
-      if (!updated) throw new Error('Не вдалося оновити демонстраційну нотатку.');
-      return { ...note, title, content, updatedAt };
+      const next = { ...note, title, content, updatedAt };
+      await database.transaction(
+        'rw', database.notes, database.workspaceLinkIndex,
+        database.workspaceLinkDependencies, database.workspaceLinkIndexVersions,
+        database.remoteManifests,
+        async () => {
+          const updated = await database.notes.update(note.id, { title, content, updatedAt });
+          if (!updated) throw new Error('Не вдалося оновити демонстраційну нотатку.');
+          await indexWorkspaceMarkdownNote(next);
+        },
+      );
+      return next;
     },
     createDocument: async (note: DocumentRecord) => { await workspaceFileSystem.createDocument(note, note.path!); },
     listWorkspaceTree,

@@ -35,6 +35,30 @@ For existing local data, the first relocation performs a one-time backfill from 
 
 A moved binary/file with no inbound links therefore produces no unrelated Markdown document reads once its index has been built. A moved Markdown document is still read because its own relative links may change.
 
+## Local stale detection invariants
+
+1. `sourceVersion` is a hash of the canonical indexed representation
+   (`workspace-link-index/v1`, repository, branch, path, content). Sync
+   metadata (`updatedAt`, `baseSha`, `syncState`) and title never affect it.
+2. `generation` versions the whole local indexed set. It changes atomically
+   in the same IndexedDB transaction as the document and index mutation,
+   once per logical transaction, and only when the indexed representation
+   actually changes. No-op saves and identical re-imports do not move it.
+3. `ensureLocalWorkspaceMarkdownIndex` reads, verifies and repairs in one
+   readwrite transaction, so a concurrent change cannot produce an index
+   built from mixed state. It compares individual `sourceVersion` hashes —
+   detecting a direct write that changed content without changing the
+   record count — and repairs only divergent entries. Record count is an
+   auxiliary guard, not an integrity check. A verified ready index is left
+   untouched; ordinary saves never trigger a full rebuild. Note the
+   distinction: verification is a full scan of local Markdown documents on
+   each ensure (inside the readwrite transaction), even though repair is
+   targeted and rebuild is avoided. Its cost on large workspaces should be
+   measured before optimizing the mechanism.
+4. No production path mutates Markdown notes bypassing the centralized
+   store functions. A guard test fails CI on direct `database.notes`
+   mutations outside audited call sites.
+
 ## Failure and invalidation behavior
 
 - Index records are isolated by repository and branch.

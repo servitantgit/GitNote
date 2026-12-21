@@ -15,6 +15,7 @@ import {
   removeWorkspaceMarkdownIndexNote,
   relocateWorkspaceMarkdownIndexDocument,
   resolveWorkspaceLinkIndexBranch,
+  bumpWorkspaceLinkIndexGeneration,
 } from './workspace-link-index-store';
 
 export type RemoteWorkspaceImportFile =
@@ -430,7 +431,11 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
     if (document.path && normalizeWorkspacePath(document.path) !== normalized) {
       throw new Error('The document path does not match the requested workspace path.');
     }
-    const node = await database.transaction('rw', database.fileNodes, database.notes, database.remotePathOperations, async () => {
+    const node = await database.transaction(
+      'rw', [database.fileNodes, database.notes, database.remotePathOperations,
+        database.workspaceLinkIndex, database.workspaceLinkDependencies,
+        database.workspaceLinkIndexVersions, database.remoteManifests],
+      async () => {
       const nodes = await database.fileNodes.where('repositoryId').equals(document.repositoryId).toArray();
       const parent = parentWorkspacePath(normalized);
       assertParentFolder(nodes, parent);
@@ -450,11 +455,8 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
       };
       await database.notes.add(note);
       await database.fileNodes.add(node);
+      await indexWorkspaceMarkdownNote(note);
       return node;
-    });
-    await indexWorkspaceMarkdownNote({
-      repositoryId: document.repositoryId, path: normalized, content: document.content,
-      updatedAt: Date.now(), baseSha: document.baseSha,
     });
     return node;
   }
@@ -651,11 +653,22 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
       }
 
       const branch = await resolveWorkspaceLinkIndexBranch(repositoryId);
-      const indexVersion = await getWorkspaceMarkdownIndexVersion(repositoryId, branch);
-      if (indexVersion?.status !== 'ready') {
-        // One-time backfill for repositories that predate the dependency index.
-        const existingNotes = await database.notes.where('repositoryId').equals(repositoryId).toArray();
-        await ensureLocalWorkspaceMarkdownIndex(repositoryId, existingNotes);
+      // Verify/repair the local index (legacy backfill included) in its own
+      // readwrite transaction before candidate selection. GitHub workspaces
+      // verify against the branch manifest HEAD in the move preparation.
+      if (repositoryId === 'local-workspace') {
+        await ensureLocalWorkspaceMarkdownIndex(repositoryId);
+      } else {
+        const indexVersion = await getWorkspaceMarkdownIndexVersion(repositoryId, branch);
+        if (indexVersion?.status !== 'ready') {
+          const existingNotes = await database.notes.where('repositoryId').equals(repositoryId).toArray();
+          await rebuildWorkspaceMarkdownIndex(
+            repositoryId, branch,
+            existingNotes.flatMap(note => note.path && /\.(?:md|markdown|mdown|mkd)$/i.test(note.path)
+              ? [{ path: note.path, content: note.content, sourceVersion: '' }] : []),
+            'local-backfill',
+          );
+        }
       }
       const movedMarkdownPaths = new Set(moving
         .filter(node => node.kind === 'file' && /\.(?:md|markdown|mdown|mkd)$/i.test(node.path))
@@ -716,10 +729,19 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
           repositoryId, branch, moved.previousPath, moved.nextPath, relocationPathChanges,
         );
       }
+      let indexChanged = movedRemoteMarkdownPaths.length > 0;
       for (const { note, previousPath } of changedNotes) {
-        if (previousPath !== note.path) await removeWorkspaceMarkdownIndexNote(repositoryId, previousPath);
-        await indexWorkspaceMarkdownNote(note);
+        if (previousPath !== note.path) {
+          indexChanged = await removeWorkspaceMarkdownIndexNote(
+            repositoryId, previousPath, { suppressGeneration: true },
+          ) || indexChanged;
+        }
+        indexChanged = await indexWorkspaceMarkdownNote(
+          note, { suppressGeneration: true },
+        ) || indexChanged;
       }
+      // One logical transaction, one generation increment.
+      if (indexChanged) await bumpWorkspaceLinkIndexGeneration(repositoryId, branch);
     });
     return { updatedNotePaths: [...new Set(changedNotes.map(({ note }) => note.path).filter((path): path is string => Boolean(path)))] };
   }

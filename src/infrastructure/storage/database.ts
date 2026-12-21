@@ -52,6 +52,8 @@ export interface WorkspaceLinkIndexVersionRecord {
   repositoryId: string;
   branch: string;
   manifestVersion: string;
+  /** Local indexed-set generation; changes atomically with documents+index. */
+  generation?: number;
   status: 'building' | 'ready' | 'stale';
   updatedAt: number;
 }
@@ -430,22 +432,6 @@ export const draftStore = {
     return database.drafts.where('repositoryId').equals(repositoryId).toArray();
   },
   async remove(id: string): Promise<void> { await database.drafts.delete(id); },
-};
-
-/** Local-first note storage. This store never contacts GitHub. */
-export const noteStore = {
-  async list(repositoryId: string): Promise<LocalNote[]> {
-    return database.notes.where('repositoryId').equals(repositoryId).sortBy('updatedAt').then(notes => notes.reverse());
-  },
-  async get(id: string): Promise<LocalNote | undefined> { return database.notes.get(id); },
-  async save(note: LocalNote): Promise<void> { await database.notes.put(note); },
-  async remove(id: string): Promise<void> {
-    await database.transaction('rw', database.notes, database.noteAttachments, async () => {
-      await database.notes.delete(id);
-      const attachmentIds = await database.noteAttachments.where('noteId').equals(id).primaryKeys();
-      await database.noteAttachments.bulkDelete(attachmentIds);
-    });
-  },
 };
 
 /** Persists open tabs and repository workspace state locally. */
