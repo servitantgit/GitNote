@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie';
-import type { WorkspaceSnapshot } from '../../core/domain/workspace';
+import { mergeWorkspaceSnapshots, type WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { RemoteFileBaseline } from '../../core/domain/working-tree';
 import type { RemoteRepositoryManifest } from '../../core/domain/remote-manifest';
 import type { RemotePathOperation } from '../../core/domain/remote-path-operations';
@@ -434,10 +434,40 @@ export const draftStore = {
   async remove(id: string): Promise<void> { await database.drafts.delete(id); },
 };
 
-/** Persists open tabs and repository workspace state locally. */
+/**
+ * Persists the shared workspace state (repositories and tabs) locally.
+ * Active repository/tab are per-browser-tab state kept in sessionStorage.
+ * Saving merges with the stored snapshot inside one transaction instead of
+ * last-write-wins, so concurrent browser tabs cannot erase each other.
+ */
+const ACTIVE_TAB_KEY = 'gitnotes.workspace.active-tab';
+const ACTIVE_REPOSITORY_KEY = 'gitnotes.workspace.active-repository';
 export const workspaceStore = {
-  async get(): Promise<WorkspaceSnapshot | undefined> { return (await database.workspaces.get('default'))?.snapshot; },
-  async save(snapshot: WorkspaceSnapshot): Promise<void> { await database.workspaces.put({ id: 'default', snapshot, updatedAt: Date.now() }); },
+  async get(): Promise<WorkspaceSnapshot | undefined> {
+    const stored = (await database.workspaces.get('default'))?.snapshot;
+    if (!stored) return undefined;
+    let activeTabId = stored.activeTabId;
+    let activeRepositoryId = stored.activeRepositoryId;
+    try {
+      activeTabId = sessionStorage.getItem(ACTIVE_TAB_KEY) ?? activeTabId;
+      activeRepositoryId = sessionStorage.getItem(ACTIVE_REPOSITORY_KEY) ?? activeRepositoryId;
+    } catch { /* sessionStorage unavailable: fall back to stored active state */ }
+    return mergeWorkspaceSnapshots(stored, { ...stored, activeTabId, activeRepositoryId });
+  },
+  async save(snapshot: WorkspaceSnapshot): Promise<WorkspaceSnapshot> {
+    try {
+      if (snapshot.activeTabId) sessionStorage.setItem(ACTIVE_TAB_KEY, snapshot.activeTabId);
+      if (snapshot.activeRepositoryId) {
+        sessionStorage.setItem(ACTIVE_REPOSITORY_KEY, snapshot.activeRepositoryId);
+      }
+    } catch { /* per-tab active state is best-effort */ }
+    return database.transaction('rw', database.workspaces, async () => {
+      const stored = (await database.workspaces.get('default'))?.snapshot;
+      const merged = mergeWorkspaceSnapshots(stored, snapshot);
+      await database.workspaces.put({ id: 'default', snapshot: merged, updatedAt: Date.now() });
+      return merged;
+    });
+  },
 };
 
 export const settingsStore = {

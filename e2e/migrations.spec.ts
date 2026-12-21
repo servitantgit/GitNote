@@ -403,7 +403,11 @@ test('upgrades version 3 while preserving the saved workspace and open tab', asy
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Workspace note');
   await expect(page.getByRole('button', { name: 'Активний репозиторій' })).toContainText('Legacy workspace');
   const stored = await readDatabase(page);
-  expect(stored.workspace?.snapshot).toEqual(snapshot);
+  // A-10 merge persistence adds empty tombstone collections; the saved
+  // repositories, tabs and active selection are preserved unchanged.
+  expect(stored.workspace?.snapshot).toEqual({
+    ...snapshot, closedTabs: [], removedRepositories: [],
+  });
   expect(stored.nodes).toContainEqual(expect.objectContaining({
     path: 'Notes/workspace-note-legacy-n.md',
     documentId: noteId,

@@ -1,6 +1,6 @@
 # Current task — GitNotes
 
-Last checked: 2026-12-20 CET
+Last checked: 2026-12-21 CET
 Repository: servitantgit/GitNote
 Branch: main
 Verified implementation SHA: dd86d322fb57ae8cb851fdf5568745595d8b5b89 (later commits are documentation-only)
@@ -38,9 +38,9 @@ CI run `50680056923` (#1195): Unit tests, Production build, Chromium E2E, Firefo
 
 ## Follow-up priorities
 
-1. Add semantic-anchor browser coverage for width reflow, wrapped text, image loading and Source/Live/Source transitions (A-09).
-2. Define whether persisted workspace snapshots are shared or browser-tab-specific, then add a deterministic two-tab reproduction before choosing a fix (A-10).
-3. Profile several large Office/PDF tabs before changing hidden-viewer lifecycle (A-11).
-4. Perform a separate OAuth security review before changing scopes, token delivery, PKCE or revocation behavior (A-12).
+1. ~~Semantic-anchor browser coverage (A-09)~~ — done in PR #29; the scenario exposed and fixed a real scroll-preservation runtime defect. Workspace link-index hardening followed in PR #30–#32 (atomic relocation index update, local stale detection).
+2. A-10 multi-browser-tab workspace semantics: hybrid model approved 2026-12-21 (shared repositories/tabs with tombstones and merge; per-window active repository/tab). See `docs/DECISIONS.md`.
+3. Perform a separate OAuth security review before changing scopes, token delivery, PKCE or revocation behavior (A-12).
+4. Profile several large Office/PDF tabs before changing hidden-viewer lifecycle (A-11).
 
 No runtime implementation task is started by this audit. Preserve the approved local/GitHub workspace model, explicit Save versus Commit behavior, global tab identity, remote-first lazy loading, branch-scoped operations and logout cleanup contract.

@@ -1,6 +1,6 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { create } from 'zustand';
-import { WorkspaceManager, type WorkspaceRepository, type WorkspaceSnapshot, type WorkspaceTab } from '../../core/domain/workspace';
+import { WorkspaceManager, mergeWorkspaceSnapshots, type WorkspaceRepository, type WorkspaceSnapshot, type WorkspaceTab } from '../../core/domain/workspace';
 import { workspaceStore } from '../../infrastructure/storage/database';
 
 const LOCAL_REPOSITORY_ID = 'local-workspace';
@@ -65,10 +65,39 @@ export function useWorkspaceSession() {
     if (options?.skip) return Promise.resolve();
     const snapshot = useWorkspaceSessionStore.getState().workspace;
     if (!snapshot) return Promise.resolve();
-    return workspaceStore.save(snapshot).catch(error => { options?.onError?.(error); });
+    return workspaceStore.save(snapshot)
+      .then(merged => {
+        // Adopt tabs/repositories opened in other browser tabs; keep this
+        // tab's active selection.
+        const current = useWorkspaceSessionStore.getState().workspace;
+        if (current) {
+          useWorkspaceSessionStore.getState().replaceWorkspace(
+            mergeWorkspaceSnapshots(merged, current),
+          );
+        }
+        try {
+          new BroadcastChannel('gitnotes-workspace').postMessage(merged);
+        } catch { /* BroadcastChannel unavailable: merge on next save still applies */ }
+      })
+      .catch(error => { options?.onError?.(error); });
   }, []);
 
   const workspace = useWorkspaceSessionStore(state => state.workspace);
+
+  useEffect(() => {
+    let channel: BroadcastChannel | null = null;
+    try {
+      channel = new BroadcastChannel('gitnotes-workspace');
+      channel.onmessage = (event: MessageEvent<WorkspaceSnapshot>) => {
+        const current = useWorkspaceSessionStore.getState().workspace;
+        if (!current || !event.data) return;
+        useWorkspaceSessionStore.getState().replaceWorkspace(
+          mergeWorkspaceSnapshots(event.data, current),
+        );
+      };
+    } catch { /* merge on save remains the correctness mechanism */ }
+    return () => channel?.close();
+  }, []);
   const commands = useMemo(() => {
     const store = useWorkspaceSessionStore.getState();
     return {

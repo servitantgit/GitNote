@@ -19,6 +19,7 @@ export interface WorkspaceRepository {
   /** Cached GitHub visibility used by the workspace header. */
   isPrivate?: boolean;
   lastKnownHead?: string;
+  updatedAt?: number;
 }
 
 export type WorkspaceDocumentType = 'note' | 'binary';
@@ -43,11 +44,78 @@ export function workspaceTabDocumentId(tab: WorkspaceTab): string {
   return tab.documentId ?? tab.noteId ?? '';
 }
 
+export interface WorkspaceTombstone { id: string; closedAt: number; }
+
 export interface WorkspaceSnapshot {
   repositories: WorkspaceRepository[];
   tabs: WorkspaceTab[];
   activeRepositoryId: string | null;
   activeTabId: string | null;
+  /** Shared across browser tabs: prevents stale snapshots resurrecting closed tabs. */
+  closedTabs?: WorkspaceTombstone[];
+  removedRepositories?: WorkspaceTombstone[];
+}
+
+/**
+ * Merges the shared part of two workspace snapshots (repositories and tabs).
+ * Active repository/tab are per-browser-tab state and always come from
+ * `incoming`. Tombstones win over stale copies; a tab reopened after its
+ * tombstone (newer openedAt) survives.
+ */
+export function mergeWorkspaceSnapshots(
+  stored: WorkspaceSnapshot | undefined,
+  incoming: WorkspaceSnapshot,
+): WorkspaceSnapshot {
+  if (!stored) return incoming;
+  const mergeTombstones = (
+    a: WorkspaceTombstone[] = [], b: WorkspaceTombstone[] = [],
+  ): WorkspaceTombstone[] => {
+    const byId = new Map<string, WorkspaceTombstone>();
+    for (const tombstone of [...a, ...b]) {
+      const existing = byId.get(tombstone.id);
+      if (!existing || tombstone.closedAt > existing.closedAt) byId.set(tombstone.id, tombstone);
+    }
+    return [...byId.values()];
+  };
+  const closedTabs = mergeTombstones(stored.closedTabs, incoming.closedTabs);
+  const removedRepositories = mergeTombstones(stored.removedRepositories, incoming.removedRepositories);
+  const closedAt = new Map(closedTabs.map(t => [t.id, t.closedAt]));
+  const removedAt = new Map(removedRepositories.map(t => [t.id, t.closedAt]));
+
+  const repositories = new Map<string, WorkspaceRepository>();
+  for (const repository of [...stored.repositories, ...incoming.repositories]) {
+    const existing = repositories.get(repository.id);
+    if (!existing || (repository.updatedAt ?? 0) >= (existing.updatedAt ?? 0)) {
+      repositories.set(repository.id, repository);
+    }
+  }
+  for (const [id, at] of removedAt) {
+    const repository = repositories.get(id);
+    if (repository && at >= (repository.updatedAt ?? 0)) repositories.delete(id);
+  }
+
+  const tabs = new Map<string, WorkspaceTab>();
+  for (const tab of [...stored.tabs, ...incoming.tabs]) {
+    const existing = tabs.get(tab.id);
+    if (!existing || tab.openedAt >= existing.openedAt) tabs.set(tab.id, tab);
+  }
+  const mergedTabs = [...tabs.values()]
+    .filter(tab => repositories.has(tab.repositoryId))
+    .filter(tab => (closedAt.get(tab.id) ?? -1) < tab.openedAt)
+    .sort((a, b) => a.openedAt - b.openedAt);
+
+  return {
+    repositories: [...repositories.values()],
+    tabs: mergedTabs,
+    activeRepositoryId: incoming.activeRepositoryId
+      && repositories.has(incoming.activeRepositoryId)
+      ? incoming.activeRepositoryId : mergedTabs[0]?.repositoryId ?? null,
+    activeTabId: incoming.activeTabId
+      && mergedTabs.some(tab => tab.id === incoming.activeTabId)
+      ? incoming.activeTabId : mergedTabs[0]?.id ?? null,
+    closedTabs: closedTabs.filter(t => !mergedTabs.some(tab => tab.id === t.id)),
+    removedRepositories: removedRepositories.filter(t => !repositories.has(t.id)),
+  };
 }
 
 /** Coordinates global tabs separately from the repository enabled for remote Git operations. */
@@ -56,6 +124,8 @@ export class WorkspaceManager {
   private tabs: WorkspaceTab[] = [];
   private activeRepositoryId: string | null = null;
   private activeTabId: string | null = null;
+  private closedTabs: WorkspaceTombstone[] = [];
+  private removedRepositories: WorkspaceTombstone[] = [];
 
   constructor(snapshot?: WorkspaceSnapshot) {
     if (!snapshot) return;
@@ -63,15 +133,26 @@ export class WorkspaceManager {
     this.tabs = [...snapshot.tabs];
     this.activeRepositoryId = snapshot.activeRepositoryId;
     this.activeTabId = snapshot.activeTabId;
+    this.closedTabs = [...(snapshot.closedTabs ?? [])];
+    this.removedRepositories = [...(snapshot.removedRepositories ?? [])];
     this.normalize();
   }
 
   registerRepository(repository: WorkspaceRepository): void {
-    this.repositories.set(repository.id, repository);
+    this.removedRepositories = this.removedRepositories.filter(t => t.id !== repository.id);
+    this.repositories.set(repository.id, { ...repository, updatedAt: repository.updatedAt ?? Date.now() });
     if (!this.activeRepositoryId) this.activeRepositoryId = repository.id;
   }
 
   removeRepository(repositoryId: string): void {
+    const now = Date.now();
+    for (const tab of this.tabs.filter(tab => tab.repositoryId === repositoryId)) {
+      this.closedTabs = [...this.closedTabs.filter(t => t.id !== tab.id), { id: tab.id, closedAt: now }];
+    }
+    this.removedRepositories = [
+      ...this.removedRepositories.filter(t => t.id !== repositoryId),
+      { id: repositoryId, closedAt: now },
+    ];
     this.repositories.delete(repositoryId);
     this.tabs = this.tabs.filter(tab => tab.repositoryId !== repositoryId);
     if (this.activeRepositoryId === repositoryId) this.activeRepositoryId = null;
@@ -90,6 +171,7 @@ export class WorkspaceManager {
       this.activeTabId = existing.id;
       return;
     }
+    this.closedTabs = this.closedTabs.filter(t => t.id !== tab.id);
     this.tabs.push({ ...tab, documentType: workspaceTabDocumentType(tab), documentId: workspaceTabDocumentId(tab) });
     this.activeTabId = tab.id;
   }
@@ -104,6 +186,10 @@ export class WorkspaceManager {
     const index = this.tabs.findIndex(tab => tab.id === tabId);
     if (index < 0) return;
     this.tabs.splice(index, 1);
+    this.closedTabs = [
+      ...this.closedTabs.filter(t => t.id !== tabId),
+      { id: tabId, closedAt: Date.now() },
+    ];
     if (this.activeTabId === tabId) {
       this.activeTabId = this.tabs[Math.min(index, this.tabs.length - 1)]?.id ?? null;
     }
@@ -129,6 +215,8 @@ export class WorkspaceManager {
       tabs: [...this.tabs],
       activeRepositoryId: this.activeRepositoryId,
       activeTabId: this.activeTabId,
+      closedTabs: [...this.closedTabs],
+      removedRepositories: [...this.removedRepositories],
     };
   }
 

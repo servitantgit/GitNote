@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { githubBranchWorkspaceId, WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType, type WorkspaceRepository, type WorkspaceTab } from './workspace';
+import { githubBranchWorkspaceId, mergeWorkspaceSnapshots, WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType, type WorkspaceRepository, type WorkspaceTab } from './workspace';
 
 const repoA: WorkspaceRepository = { id: 'repo-a', owner: 'owner', name: 'notes-a', defaultBranch: 'main' };
 const repoB: WorkspaceRepository = { id: 'repo-b', owner: 'owner', name: 'notes-b', defaultBranch: 'develop' };
@@ -69,7 +69,7 @@ describe('WorkspaceManager', () => {
     workspace.registerRepository(repoA);
     workspace.openTab(tabA);
     workspace.registerRepository({ ...repoA, selectedBranch: 'release/2026' });
-    expect(workspace.getSnapshot().repositories).toContainEqual({ ...repoA, selectedBranch: 'release/2026' });
+    expect(workspace.getSnapshot().repositories).toContainEqual(expect.objectContaining({ ...repoA, selectedBranch: 'release/2026' }));
     expect(workspace.getSnapshot().activeRepositoryId).toBe(repoA.id);
     expect(workspace.getSnapshot().tabs).toEqual([{ ...tabA, documentType: 'note', documentId: 'note-a' }]);
   });
@@ -132,5 +132,51 @@ describe('GitHub branch workspace identity', () => {
   });
   it('rejects incomplete GitHub branch identities', () => {
     expect(() => githubBranchWorkspaceId('owner', 'notes', '')).toThrow('owner, repository and branch');
+  });
+});
+
+
+describe('shared workspace snapshot merge (A-10)', () => {
+  const base = {
+    repositories: [repoA], tabs: [tabA],
+    activeRepositoryId: repoA.id, activeTabId: tabA.id,
+  };
+  it('unions tabs opened in different browser tabs and keeps incoming active state', () => {
+    const other = {
+      repositories: [repoA, repoB], tabs: [tabA, tabB],
+      activeRepositoryId: repoB.id, activeTabId: tabB.id,
+    };
+    const merged = mergeWorkspaceSnapshots(other, base);
+    expect(merged.tabs.map(tab => tab.id)).toEqual(['tab-a', 'tab-b']);
+    expect(merged.repositories.map(repo => repo.id)).toEqual(['repo-a', 'repo-b']);
+    // Active selection is per-browser-tab: incoming wins.
+    expect(merged.activeTabId).toBe('tab-a');
+    expect(merged.activeRepositoryId).toBe('repo-a');
+  });
+
+  it('does not resurrect a tab closed in another browser tab', () => {
+    const closed = {
+      ...base, tabs: [], activeTabId: null,
+      closedTabs: [{ id: 'tab-a', closedAt: 10 }],
+    };
+    const stale = { ...base };
+    expect(mergeWorkspaceSnapshots(closed, stale).tabs).toEqual([]);
+    // Reopening after the tombstone survives.
+    const reopened = { ...base, tabs: [{ ...tabA, openedAt: 11 }] };
+    expect(mergeWorkspaceSnapshots(closed, reopened).tabs.map(tab => tab.id)).toEqual(['tab-a']);
+  });
+
+  it('records tombstones when closing tabs and removing repositories', () => {
+    const workspace = new WorkspaceManager();
+    workspace.registerRepository(repoA);
+    workspace.openTab(tabA);
+    workspace.closeTab(tabA.id);
+    expect(workspace.getSnapshot().closedTabs).toEqual([
+      expect.objectContaining({ id: 'tab-a' }),
+    ]);
+    workspace.removeRepository(repoA.id);
+    expect(workspace.getSnapshot().removedRepositories).toEqual([
+      expect.objectContaining({ id: 'repo-a' }),
+    ]);
   });
 });
