@@ -741,6 +741,112 @@ test('restores each note editor state and undo history after switching tabs', as
   await expect(editor).toContainText('Note B');
 });
 
+test('preserves a semantic scroll anchor through wrapping, image load, reflow and Source/Live transitions', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  let releaseImage!: () => void;
+  const imageGate = new Promise<void>(resolve => { releaseImage = resolve; });
+  await page.route('https://scroll-regression.test/late-image.svg', async route => {
+    await imageGate;
+    await route.fulfill({
+      status: 200,
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="520" viewBox="0 0 900 520"><rect width="900" height="520" fill="#d8e2ef"/><text x="40" y="270" font-size="48" fill="#24364b">Loaded image</text></svg>',
+    });
+  });
+
+  const before = Array.from({ length: 18 }, (_, index) =>
+    `Paragraph before image ${index + 1}. ${'Long wrapped text for responsive layout. '.repeat(5)}`,
+  );
+  const between = Array.from({ length: 18 }, (_, index) =>
+    `Paragraph between image and anchor ${index + 1}. ${'This text must reflow when the editor gets narrower. '.repeat(4)}`,
+  );
+  const after = Array.from({ length: 18 }, (_, index) =>
+    `Paragraph after semantic anchor ${index + 1}. ${'More content keeps the document scrollable. '.repeat(4)}`,
+  );
+  const content = [
+    '# Scroll reflow regression',
+    '',
+    ...before,
+    '',
+    '![Delayed layout image](https://scroll-regression.test/late-image.svg)',
+    '',
+    ...between,
+    '',
+    '## Semantic anchor target',
+    '',
+    'This heading is the stable semantic point that must remain visible after layout changes.',
+    '',
+    ...after,
+  ].join('\n\n');
+
+  await page.locator('.cm-content').fill(content);
+  const source = page.locator('.cm-scroller');
+  const sourceAnchor = page.locator('.cm-line').filter({ hasText: 'Semantic anchor target' }).first();
+  await expect(sourceAnchor).toBeVisible();
+
+  const placeAnchorAt = async (container: typeof source, anchor: typeof sourceAnchor, offset: number) => {
+    const delta = await anchor.evaluate((node, targetOffset) => {
+      const scroller = node.closest('.cm-scroller') as HTMLElement | null;
+      if (!scroller) throw new Error('CodeMirror scroll container is missing.');
+      return node.getBoundingClientRect().top - scroller.getBoundingClientRect().top - targetOffset;
+    }, offset);
+    await container.evaluate((element, scrollDelta) => {
+      element.scrollTop += scrollDelta;
+      element.dispatchEvent(new Event('scroll'));
+    }, delta);
+  };
+  const isAnchorVisible = async (container: typeof source, anchor: typeof sourceAnchor) => {
+    return anchor.evaluate(node => {
+      const scroller = node.closest('.cm-scroller') as HTMLElement | null;
+      if (!scroller) return false;
+      const anchorRect = node.getBoundingClientRect();
+      const scrollerRect = scroller.getBoundingClientRect();
+      return anchorRect.bottom > scrollerRect.top
+        && anchorRect.top < scrollerRect.bottom;
+    });
+  };
+
+  await placeAnchorAt(source, sourceAnchor, 110);
+  await expect.poll(() => isAnchorVisible(source, sourceAnchor)).toBe(true);
+
+  await page.getByRole('tab', { name: 'Live', exact: true }).click();
+  const preview = page.locator('.markdown-preview');
+  const previewAnchor = preview.getByRole('heading', { name: 'Semantic anchor target' });
+  const image = preview.locator('img[alt="Delayed layout image"]');
+  await expect(previewAnchor).toBeVisible();
+  await expect(image).toBeVisible();
+  await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBe(0);
+
+  await page.setViewportSize({ width: 900, height: 900 });
+  await expect.poll(() => source.evaluate(element => element.clientWidth)).toBeLessThan(600);
+  await expect.poll(() => isAnchorVisible(source, sourceAnchor)).toBe(true);
+  await expect.poll(() => previewAnchor.evaluate(node => {
+    const viewport = node.closest('.markdown-preview') as HTMLElement | null;
+    if (!viewport) return false;
+    const rect = node.getBoundingClientRect();
+    const bounds = viewport.getBoundingClientRect();
+    return rect.bottom > bounds.top && rect.top < bounds.bottom;
+  })).toBe(true);
+
+  releaseImage();
+  await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).getBoundingClientRect().height)).toBeGreaterThan(400);
+
+  await expect.poll(() => isAnchorVisible(source, sourceAnchor)).toBe(true);
+  await expect.poll(() => previewAnchor.evaluate(node => {
+    const viewport = node.closest('.markdown-preview') as HTMLElement | null;
+    if (!viewport) return false;
+    const rect = node.getBoundingClientRect();
+    const bounds = viewport.getBoundingClientRect();
+    return rect.bottom > bounds.top && rect.top < bounds.bottom;
+  })).toBe(true);
+
+  await page.getByRole('tab', { name: 'Source' }).click();
+  await expect.poll(() => isAnchorVisible(source, sourceAnchor)).toBe(true);
+  await expect(sourceAnchor).toContainText('Semantic anchor target');
+});
+
 test('restores one logical scroll position per note across Source and Preview when layout is stable', async ({ page }) => {
   await createNoteFromMenu(page);
   await expect(page.getByRole('tab', { name: 'Без назви', exact: true })).toHaveCount(1);
