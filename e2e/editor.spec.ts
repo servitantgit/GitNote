@@ -796,7 +796,7 @@ test('preserves a semantic scroll anchor through wrapping, image load, reflow an
       element.dispatchEvent(new Event('scroll'));
     }, delta);
   };
-  const isAnchorVisible = async (container: typeof source, anchor: typeof sourceAnchor) => {
+  const isAnchorVisible = async (anchor: typeof sourceAnchor) => {
     return anchor.evaluate(node => {
       const scroller = node.closest('.cm-scroller') as HTMLElement | null;
       if (!scroller) return false;
@@ -808,7 +808,7 @@ test('preserves a semantic scroll anchor through wrapping, image load, reflow an
   };
 
   await placeAnchorAt(source, sourceAnchor, 110);
-  await expect.poll(() => isAnchorVisible(source, sourceAnchor)).toBe(true);
+  await expect.poll(() => isAnchorVisible(sourceAnchor)).toBe(true);
 
   await page.getByRole('tab', { name: 'Live', exact: true }).click();
   const preview = page.locator('.markdown-preview');
@@ -820,7 +820,7 @@ test('preserves a semantic scroll anchor through wrapping, image load, reflow an
 
   await page.setViewportSize({ width: 900, height: 900 });
   await expect.poll(() => source.evaluate(element => element.clientWidth)).toBeLessThan(600);
-  await expect.poll(() => isAnchorVisible(source, sourceAnchor)).toBe(true);
+  await expect.poll(() => isAnchorVisible(sourceAnchor)).toBe(true);
   await expect.poll(() => previewAnchor.evaluate(node => {
     const viewport = node.closest('.markdown-preview') as HTMLElement | null;
     if (!viewport) return false;
