@@ -783,6 +783,20 @@ test('preserves a semantic scroll anchor through wrapping, image load, reflow an
   await page.locator('.cm-content').fill(content);
   const source = page.locator('.cm-scroller');
   const sourceAnchor = page.locator('.cm-line').filter({ hasText: 'Semantic anchor target' }).first();
+  // CodeMirror only renders lines near the viewport, and the anchor sits deep
+  // in this long document, so scroll towards it in small steps until its line
+  // exists in the DOM instead of expecting it to be visible up front.
+  await source.evaluate(element => {
+    element.scrollTop = 0;
+    element.dispatchEvent(new Event('scroll'));
+  });
+  for (let attempt = 0; attempt < 80 && await sourceAnchor.count() === 0; attempt += 1) {
+    await source.evaluate(element => {
+      element.scrollTop += 250;
+      element.dispatchEvent(new Event('scroll'));
+    });
+    await page.waitForTimeout(50);
+  }
   await expect(sourceAnchor).toBeVisible();
 
   const placeAnchorAt = async (container: typeof source, anchor: typeof sourceAnchor, offset: number) => {
@@ -801,7 +815,7 @@ test('preserves a semantic scroll anchor through wrapping, image load, reflow an
       const container = node.closest(selector) as HTMLElement | null;
       if (!container) throw new Error(`Scroll container ${selector} is missing.`);
       return node.getBoundingClientRect().top - container.getBoundingClientRect().top;
-    }, containerSelector);
+    }, containerSelector, { timeout: 1000 });
   };
 
   await placeAnchorAt(source, sourceAnchor, 110);
@@ -813,7 +827,9 @@ test('preserves a semantic scroll anchor through wrapping, image load, reflow an
   const previewAnchor = preview.getByRole('heading', { name: 'Semantic anchor target' });
   const image = preview.locator('img[alt="Delayed layout image"]');
   await expect(previewAnchor).toBeVisible();
-  await expect(image).toBeVisible();
+  // The delayed image has no intrinsic size yet, so it occupies no box and
+  // cannot be "visible" until it loads; assert it is present and unloaded.
+  await expect(image).toBeAttached();
   await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBe(0);
 
   const sourceOffsetBeforeReflow = await readAnchorOffset(sourceAnchor, '.cm-scroller');
@@ -830,7 +846,9 @@ test('preserves a semantic scroll anchor through wrapping, image load, reflow an
 
   releaseImage();
   await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
-  await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).getBoundingClientRect().height)).toBeGreaterThan(400);
+  // The 900x520 image scales to the narrowed preview pane, so it gains a
+  // substantial height (well over 100px) rather than its intrinsic 520px.
+  await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).getBoundingClientRect().height)).toBeGreaterThan(100);
 
   await expect.poll(async () => Math.abs(
     await readAnchorOffset(sourceAnchor, '.cm-scroller') - sourceOffsetBeforeReflow,

@@ -113,6 +113,7 @@ describe('Preview scroll surface layout observation', () => {
       observers[0].callback([], observers[0] as unknown as ResizeObserver);
 
       expect(listener).toHaveBeenCalledTimes(2);
+      expect(listener).toHaveBeenCalledWith('layout');
       unsubscribe();
       expect(observers[0].disconnect).toHaveBeenCalledOnce();
     } finally {
