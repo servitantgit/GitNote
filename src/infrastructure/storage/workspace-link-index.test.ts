@@ -73,4 +73,77 @@ describe('workspace-link-index', () => {
   it('rejects duplicate document identities', () => {
     expect(() => buildWorkspaceLinkIndex([...docs, docs[0]])).toThrow('Duplicate indexed Markdown document');
   });
+
+  it('keeps dependents discoverable across repeated relocations', () => {
+    const guide: WorkspaceLinkIndexDocument = {
+      repositoryId: 'repo-a', branch: 'main', path: 'Notes/guide.md',
+      sourceVersion: 'sha-1', targets: ['Notes/assets/photo.png'],
+    };
+    const firstMove = new Map([
+      ['Notes/guide.md', 'Archive/guide.md'],
+      ['Notes/assets/photo.png', 'Archive/assets/photo.png'],
+    ]);
+    const afterFirst = relocateWorkspaceLinkIndexDocument(guide, 'Archive/guide.md', firstMove);
+    const secondMove = new Map([
+      ['Archive/guide.md', 'Guides/start.md'],
+      ['Archive/assets/photo.png', 'Guides/assets/photo.png'],
+    ]);
+    const afterSecond = relocateWorkspaceLinkIndexDocument(afterFirst, 'Guides/start.md', secondMove);
+
+    expect(afterSecond).toEqual({
+      ...guide,
+      path: 'Guides/start.md',
+      targets: ['Guides/assets/photo.png'],
+    });
+    const index = buildWorkspaceLinkIndex([afterSecond]);
+    expect(findWorkspaceLinkDependents(
+      index, 'repo-a', 'main',
+      new Map([['Guides/assets/photo.png', 'Media/photo.png']]),
+    )).toEqual(['Guides/start.md']);
+    // The pre-move target paths must no longer resolve to this document.
+    expect(findWorkspaceLinkDependents(
+      index, 'repo-a', 'main',
+      new Map([['Notes/assets/photo.png', 'Media/photo.png']]),
+    )).toEqual([]);
+  });
+
+  it('finds every dependent when a folder with attachments moves', () => {
+    const index = buildWorkspaceLinkIndex([
+      { repositoryId: 'local-workspace', branch: 'local', path: 'a.md', sourceVersion: '1', targets: ['Assets/logo.png', 'Assets/spec.pdf'] },
+      { repositoryId: 'local-workspace', branch: 'local', path: 'b.md', sourceVersion: '1', targets: ['Assets/spec.pdf'] },
+      { repositoryId: 'local-workspace', branch: 'local', path: 'c.md', sourceVersion: '1', targets: ['Other/logo.png'] },
+    ]);
+    expect(findWorkspaceLinkDependents(
+      index, 'local-workspace', 'local',
+      new Map([
+        ['Assets/logo.png', 'Media/logo.png'],
+        ['Assets/spec.pdf', 'Media/spec.pdf'],
+      ]),
+    )).toEqual(['a.md', 'b.md']);
+  });
+
+  it('deduplicates repeated targets into a single dependency edge', () => {
+    const index = buildWorkspaceLinkIndex([
+      { repositoryId: 'repo-a', branch: 'main', path: 'a.md', sourceVersion: 'sha-1', targets: ['x.png', 'x.png', 'y.png'] },
+    ]);
+    expect(index.dependencies.map(edge => edge.targetPath)).toEqual(['x.png', 'y.png']);
+  });
+
+  it('replaces stale edges when a document is re-indexed at a newer source version', () => {
+    const index = buildWorkspaceLinkIndex([
+      { repositoryId: 'repo-a', branch: 'main', path: 'a.md', sourceVersion: 'sha-old', targets: ['old.png'] },
+    ]);
+    const next = replaceWorkspaceLinkIndexDocument(index, {
+      repositoryId: 'repo-a', branch: 'main', path: 'a.md', sourceVersion: 'sha-new', targets: ['new.png'],
+    });
+    expect(next.documents).toEqual([
+      { repositoryId: 'repo-a', branch: 'main', path: 'a.md', sourceVersion: 'sha-new', targets: ['new.png'] },
+    ]);
+    expect(findWorkspaceLinkDependents(
+      next, 'repo-a', 'main', new Map([['old.png', 'moved.png']]),
+    )).toEqual([]);
+    expect(findWorkspaceLinkDependents(
+      next, 'repo-a', 'main', new Map([['new.png', 'moved.png']]),
+    )).toEqual(['a.md']);
+  });
 });
