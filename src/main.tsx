@@ -8,6 +8,7 @@ import { clearGitHubAccessToken, GITHUB_ACCOUNT_ID_STORAGE_KEY, GITHUB_REPOSITOR
 import { isInvalidGitHubTokenError, resolveGitHubAccountIdentity } from './infrastructure/github/github-account-identity';
 import { claimActiveGitHubAccount } from './infrastructure/github/github-active-account';
 import { database } from './infrastructure/storage/database';
+import { reloadOnceOnServiceWorkerUpdate } from './shared/service-worker-update';
 
 function readCurrentTabSessionGeneration(): number | null {
   const generation = database.getSessionGeneration();
@@ -217,12 +218,5 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     void navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => undefined);
   });
-  // A new service worker taking control means a new deploy: reload once so
-  // the page never runs a stale shell against fresh assets.
-  let reloadingForUpdate = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (reloadingForUpdate) return;
-    reloadingForUpdate = true;
-    window.location.reload();
-  });
+  reloadOnceOnServiceWorkerUpdate(navigator.serviceWorker, () => window.location.reload());
 }
