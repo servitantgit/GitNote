@@ -1355,6 +1355,19 @@ export function App() {
           notice: workingTreeNotice,
           committing: workingTreeCommitting,
           onCommit: () => void createWorkingTreeCommit(),
+          onLoadDiff: async change => {
+            if (change.documentKind === 'binary') return { binary: true as const };
+            const note = notes.find(n => n.id === change.documentId) ?? notes.find(n => n.path === change.path);
+            let before = '';
+            if (change.baseSha && activeRepository) {
+              const token = readGitHubAccessToken();
+              if (!token) throw new Error('no token');
+              const client = new GitHubClient(token, activeRepository.owner, activeRepository.name);
+              before = new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes((await client.getBlobBase64(change.baseSha)).contentBase64));
+            }
+            const after = change.kind === 'deleted' ? '' : (note?.content ?? before);
+            return { before, after };
+          },
           remoteChanges: remoteInspection?.changes,
           remoteHeadChanged: remoteInspection?.hasNewCommits,
           remoteChecked: Boolean(remoteInspection),
