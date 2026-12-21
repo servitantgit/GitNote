@@ -140,7 +140,7 @@ export function WorkingTreePanel({ changes, loading = false, error = null, notic
     <>
       <section className="working-tree-panel" aria-label="Git Working Tree" data-testid="working-tree-panel">
         <div className="working-tree-heading">
-          <strong>Зміни Git</strong>
+          <strong>Неопубліковані зміни</strong>
           <div className="working-tree-actions">
             {onShowHistory && <button type="button" className="working-tree-preview-button" disabled={committing} onClick={onShowHistory}>Історія</button>}
             {onCheckRemote && <button type="button" className="working-tree-preview-button" disabled={remoteChecking || committing} onClick={onCheckRemote}>{remoteChecking ? 'Перевірка…' : 'Перевірити GitHub'}</button>}
@@ -149,14 +149,15 @@ export function WorkingTreePanel({ changes, loading = false, error = null, notic
             {changes.length > 0 && <>
               <button type="button" className="working-tree-preview-button" onClick={() => setPreviewOpen(true)}>Попередній перегляд коміту</button>
               <button type="button" className="working-tree-commit-button" disabled={committing || loading || !onCommit}
-                onClick={onCommit}>{committing ? 'Створення…' : 'Коміт'}</button>
+                onClick={onCommit}>{committing ? 'Публікація…' : 'Опублікувати всі зміни'}</button>
             </>}
           </div>
         </div>
+        {changes.length > 0 && <p className="working-tree-message">Ці зміни ще НЕ на GitHub. Вони зберігаються лише в цьому браузері, доки ви не натиснете «Опублікувати всі зміни».</p>}
         {notice && <p className="working-tree-message" role="status">{notice}</p>}
         {error ? <p className="working-tree-message error" role="status">{error}</p>
           : loading ? <p className="working-tree-message" role="status">Оновлення списку…</p>
-            : changes.length === 0 ? <p className="working-tree-message">Немає локальних змін</p>
+            : changes.length === 0 ? <p className="working-tree-message">Усе опубліковано на GitHub</p>
               : <>
                 <div className="working-tree-summary" aria-label="Підсумок змін">
                   {added > 0 && <span className="added">+{added}</span>}

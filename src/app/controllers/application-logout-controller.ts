@@ -74,8 +74,13 @@ export function createApplicationLogoutController(
         ]);
         // Startup creates this untouched placeholder automatically. It is not user work and is recreated when needed.
         const workingTreeNotes = state.notes.filter(note => !isPristineWelcomeNote(note, dependencies.localRepositoryId));
+        const repositoryIdList = [...repositoryIds];
         const changesByRepository = await Promise.all(
-          [...repositoryIds].map(repositoryId => dependencies.readWorkingTree(repositoryId, workingTreeNotes)),
+          repositoryIdList.map(repositoryId => dependencies.readWorkingTree(repositoryId, workingTreeNotes)),
+        );
+        const unpublishedChangeCount = changesByRepository.reduce(
+          (total, changes, index) => total + (repositoryIdList[index] === dependencies.localRepositoryId ? 0 : changes.length),
+          0,
         );
         const unsavedDocumentIds = new Set(
           changesByRepository.flatMap(changes => changes.map(change => change.documentId).filter((id): id is string => Boolean(id))),
@@ -87,14 +92,15 @@ export function createApplicationLogoutController(
         const unsavedDocumentCount = unsavedDocumentIds.size;
         const hasUnsavedData = unsavedDocumentCount > 0 || attachmentCount > 0;
         const details = [
-          unsavedDocumentCount ? 'Документів і файлових змін, не збережених у GitHub: ' + unsavedDocumentCount + '.' : '',
+          unpublishedChangeCount ? 'Змін ще не опубліковано на GitHub: ' + unpublishedChangeCount + '. Після виходу вони зникнуть назавжди.' : '',
+          unsavedDocumentCount ? 'Документів із локальними змінами: ' + unsavedDocumentCount + '.' : '',
           attachmentCount ? 'Вкладень, які зараз зберігаються лише в браузері: ' + attachmentCount + '.' : '',
           'Після підтвердження буде очищено локальні документи, Blobs, індекси, manifests, Git-базові версії та стан робочого простору. Вміст репозиторіїв GitHub не змінюється.',
         ].filter(Boolean).join('\n\n');
         const confirmed = await dependencies.requestConfirmation({
           title: 'Вийти з акаунта?',
           message: hasUnsavedData
-            ? 'Є локальні дані, які ще не збережені в GitHub. Якщо продовжити, їх буде видалено з цього браузера.'
+            ? 'Є зміни, які ще не опубліковано на GitHub. Якщо продовжити, їх буде видалено з цього браузера назавжди.'
             : 'Завершити сеанс і очистити локальний кеш GitNotes?',
           details,
           confirmLabel: 'Вийти й очистити дані',

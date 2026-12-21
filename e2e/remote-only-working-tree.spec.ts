@@ -150,18 +150,19 @@ test('moves, renames and deletes remote-only files in one atomic commit while re
     '/repos/owner/notes/git/blobs/readme-blob',
   ]);
 
-  await page.getByRole('tab', { name: 'Git' }).click();
+  await expect(page.getByTestId('unpublished-badge')).toContainText('ще не опубліковано');
+  await page.getByTestId('unpublished-badge').click();
   const workingTree = page.getByTestId('working-tree-panel');
   await expect(workingTree).toContainText('Перейменовано');
   await expect(workingTree).toContainText('Видалено');
   await expect(workingTree).toContainText('Змінено');
   await expect(workingTree).toContainText('data.bin');
   await expect(workingTree).toContainText('README.md');
-  await page.getByRole('button', { name: 'Коміт', exact: true }).click();
+  await page.getByRole('button', { name: 'Опублікувати всі зміни', exact: true }).click();
   await page.getByLabel('Повідомлення коміту').fill('Move remote-only binary and update links');
   await page.getByRole('button', { name: 'Створити коміт', exact: true }).click();
   await expect(workingTree).toContainText('Коміт створено: committ');
-  await expect(workingTree).toContainText('Немає локальних змін');
+  await expect(workingTree).toContainText('Усе опубліковано на GitHub');
 
   const treeWrite = gitWrites.find(write => write.method === 'POST' && write.path.endsWith('/git/trees'));
   expect(treeWrite).toBeDefined();
@@ -191,7 +192,7 @@ test('moves, renames and deletes remote-only files in one atomic commit while re
   await page.getByRole('button', { name: 'Перевірити GitHub' }).click();
   await expect(workingTree).toContainText('Гілка має новий коміт');
   await page.getByRole('button', { name: 'Оновити без конфліктів' }).click();
-  await expect(workingTree).toContainText('Немає локальних змін');
+  await expect(workingTree).toContainText('Усе опубліковано на GitHub');
   await page.getByRole('tab', { name: 'Файли' }).click();
   await expect(page.getByRole('button', { name: 'data.bin', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Дії: data.bin' })).toBeVisible();
@@ -377,6 +378,7 @@ test('aborts a remote-only move when the inbound Markdown link scan fails', asyn
   expect(blobRequests).toEqual(['/repos/owner/notes/git/blobs/readme-blob']);
   expect(gitWrites).toEqual([]);
 
-  await page.getByRole('tab', { name: 'Git' }).click();
-  await expect(page.getByTestId('working-tree-panel')).toContainText('Немає локальних змін');
+  await expect(page.getByTestId('unpublished-badge')).toContainText('ще не опубліковано');
+  await page.getByTestId('unpublished-badge').click();
+  await expect(page.getByTestId('working-tree-panel')).toContainText('Усе опубліковано на GitHub');
 });
