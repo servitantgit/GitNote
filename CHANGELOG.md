@@ -5,7 +5,8 @@ All notable changes to GitNotes are documented here.
 
 ## [Unreleased]
 
-### Added
+### Fixed
+- A stored GitHub token that GitHub rejects with 401 (revoked/expired) no longer leaves a dead-end "Bad credentials" gate after an update: the dead session is cleared automatically and the user returns to the sign-in page. Transient/network identity errors still show the retry gate.
 - Make GitNotes an installable PWA: web app manifest with icons, standalone display starting at `/app`, and a service worker that serves the app shell offline (local workspace keeps working without network). Navigations are network-first so deploys are picked up immediately; `/auth/*` and cross-origin API traffic are never intercepted or cached.
 - Port three MD-Editor conveniences: pasting a URL over selected text creates a Markdown link (not inside code), the file-tree menu can copy a file as a root-absolute Markdown link, and dropping a folder from the OS onto the file tree imports supported files recursively, preserving structure and reporting skipped files.
 - Add a ChatGPT-style desktop sidebar: collapse/restore from the top bar, resize with a pointer or keyboard within 220–420px, and persist the chosen width; preserve the mobile drawer. Add Chromium regression coverage.

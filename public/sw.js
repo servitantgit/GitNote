@@ -4,7 +4,7 @@
  * Never intercepts /auth/* or cross-origin requests (GitHub API, OAuth):
  * authentication and API traffic always go straight to the network.
  */
-const CACHE = 'gitnotes-shell-v1';
+const CACHE = 'gitnotes-shell-v2';
 const PRECACHE = ['/', '/app', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', event => {
@@ -33,7 +33,7 @@ self.addEventListener('fetch', event => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-store' })
         .then(response => {
           const copy = response.clone();
           caches.open(CACHE).then(cache => cache.put('/app', copy)).catch(() => undefined);
