@@ -8,7 +8,7 @@ import {
 
 function makeSurface(id: string, initial: DocumentScrollPosition = { line: 0, offset: 0 }) {
   let position = initial;
-  const listeners = new Set<() => void>();
+  const listeners = new Set<(event: 'scroll' | 'layout') => void>();
   const writes: DocumentScrollPosition[] = [];
   const surface: ScrollSurface = {
     id,
@@ -16,7 +16,7 @@ function makeSurface(id: string, initial: DocumentScrollPosition = { line: 0, of
     scrollToPosition(next) {
       position = next;
       writes.push(next);
-      listeners.forEach(listener => listener());
+      listeners.forEach(listener => listener('scroll'));
     },
     subscribe(listener) {
       listeners.add(listener);
@@ -30,7 +30,13 @@ function makeSurface(id: string, initial: DocumentScrollPosition = { line: 0, of
     setWithoutEvent(next: DocumentScrollPosition) { position = next; },
     userScroll(next: DocumentScrollPosition) {
       position = next;
-      listeners.forEach(listener => listener());
+      listeners.forEach(listener => listener('scroll'));
+    },
+    layoutChange(drifted: DocumentScrollPosition) {
+      // Reflow keeps the pixel offset, so the surface now reads as an
+      // earlier logical line even though the user never scrolled.
+      position = drifted;
+      listeners.forEach(listener => listener('layout'));
     },
   };
 }
@@ -80,6 +86,27 @@ describe('createScrollCoordinator', () => {
     expect(source.writes).toHaveLength(1);
     expect(preview.writes).toHaveLength(2);
     expect(coordinator.getPosition()).toEqual({ line: 20, offset: 0.4 });
+    coordinator.destroy();
+  });
+
+  it('restores the logical position after a layout change instead of publishing the drift', () => {
+    const changed = vi.fn();
+    const coordinator = createScrollCoordinator({ line: 2, offset: 0.5 }, changed);
+    const source = makeSurface('source');
+    const preview = makeSurface('preview');
+    coordinator.register(source.surface);
+    coordinator.register(preview.surface);
+    source.userScroll({ line: 45, offset: 0.25 });
+    changed.mockClear();
+    const previewWrites = preview.writes.length;
+
+    preview.layoutChange({ line: 30, offset: 0 });
+
+    expect(coordinator.getPosition()).toEqual({ line: 45, offset: 0.25 });
+    expect(preview.position).toEqual({ line: 45, offset: 0.25 });
+    expect(preview.writes).toHaveLength(previewWrites + 1);
+    expect(source.position).toEqual({ line: 45, offset: 0.25 });
+    expect(changed).not.toHaveBeenCalled();
     coordinator.destroy();
   });
 

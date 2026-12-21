@@ -2,6 +2,7 @@ import {
   normalizeScrollPosition,
   type DocumentScrollPosition,
   type ScrollSurface,
+  type ScrollSurfaceEvent,
 } from './scroll-position';
 
 const INITIAL_POSITION: DocumentScrollPosition = { line: 0, offset: 0 };
@@ -38,9 +39,17 @@ export function createScrollCoordinator(
     }
   }
 
-  function handleSurfaceScroll(id: string) {
+  function handleSurfaceEvent(id: string, event: ScrollSurfaceEvent) {
     const entry = surfaces.get(id);
     if (!entry || destroyed) return;
+    if (event === 'layout') {
+      // Reflow moved the content under a fixed pixel offset. Restore the
+      // shared logical position on this surface; reading it back here would
+      // publish the drift as if the user had scrolled to an earlier line.
+      pendingWrites.set(id, position);
+      entry.surface.scrollToPosition(position);
+      return;
+    }
     let next: DocumentScrollPosition;
     try {
       next = entry.surface.readPosition();
@@ -63,7 +72,7 @@ export function createScrollCoordinator(
     previous?.unsubscribe();
     pendingWrites.delete(surface.id);
 
-    const unsubscribe = surface.subscribe(() => handleSurfaceScroll(surface.id));
+    const unsubscribe = surface.subscribe(event => handleSurfaceEvent(surface.id, event));
     surfaces.set(surface.id, { surface, unsubscribe });
     pendingWrites.set(surface.id, position);
     surface.scrollToPosition(position);

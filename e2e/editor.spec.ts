@@ -741,6 +741,133 @@ test('restores each note editor state and undo history after switching tabs', as
   await expect(editor).toContainText('Note B');
 });
 
+test('preserves a semantic scroll anchor through wrapping, image load, reflow and Source/Live transitions', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  let releaseImage!: () => void;
+  const imageGate = new Promise<void>(resolve => { releaseImage = resolve; });
+  await page.route('https://scroll-regression.test/late-image.svg', async route => {
+    await imageGate;
+    await route.fulfill({
+      status: 200,
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="520" viewBox="0 0 900 520"><rect width="900" height="520" fill="#d8e2ef"/><text x="40" y="270" font-size="48" fill="#24364b">Loaded image</text></svg>',
+    });
+  });
+
+  const before = Array.from({ length: 18 }, (_, index) =>
+    `Paragraph before image ${index + 1}. ${'Long wrapped text for responsive layout. '.repeat(5)}`,
+  );
+  const between = Array.from({ length: 18 }, (_, index) =>
+    `Paragraph between image and anchor ${index + 1}. ${'This text must reflow when the editor gets narrower. '.repeat(4)}`,
+  );
+  const after = Array.from({ length: 18 }, (_, index) =>
+    `Paragraph after semantic anchor ${index + 1}. ${'More content keeps the document scrollable. '.repeat(4)}`,
+  );
+  const content = [
+    '# Scroll reflow regression',
+    '',
+    ...before,
+    '',
+    '![Delayed layout image](https://scroll-regression.test/late-image.svg)',
+    '',
+    ...between,
+    '',
+    '## Semantic anchor target',
+    '',
+    'This heading is the stable semantic point that must remain visible after layout changes.',
+    '',
+    ...after,
+  ].join('\n\n');
+
+  await page.locator('.cm-content').fill(content);
+  const source = page.locator('.cm-scroller');
+  const sourceAnchor = page.locator('.cm-line').filter({ hasText: 'Semantic anchor target' }).first();
+  // CodeMirror only renders lines near the viewport, and the anchor sits deep
+  // in this long document, so scroll towards it in small steps until its line
+  // exists in the DOM instead of expecting it to be visible up front.
+  await source.evaluate(element => {
+    element.scrollTop = 0;
+    element.dispatchEvent(new Event('scroll'));
+  });
+  for (let attempt = 0; attempt < 140 && await sourceAnchor.count() === 0; attempt += 1) {
+    await source.evaluate(element => {
+      // A layout restore can reset the offset while stepping; if we reach
+      // the bottom without the anchor rendering, start the sweep again.
+      element.scrollTop = element.scrollTop + element.clientHeight >= element.scrollHeight - 1
+        ? 0
+        : element.scrollTop + 250;
+      element.dispatchEvent(new Event('scroll'));
+    });
+    await page.waitForTimeout(50);
+  }
+  await expect(sourceAnchor).toBeVisible();
+
+  const placeAnchorAt = async (container: typeof source, anchor: typeof sourceAnchor, offset: number) => {
+    const delta = await anchor.evaluate((node, targetOffset) => {
+      const scroller = node.closest('.cm-scroller') as HTMLElement | null;
+      if (!scroller) throw new Error('CodeMirror scroll container is missing.');
+      return node.getBoundingClientRect().top - scroller.getBoundingClientRect().top - targetOffset;
+    }, offset);
+    await container.evaluate((element, scrollDelta) => {
+      element.scrollTop += scrollDelta;
+      element.dispatchEvent(new Event('scroll'));
+    }, delta);
+  };
+  const readAnchorOffset = async (anchor: typeof sourceAnchor, containerSelector: string) => {
+    return anchor.evaluate((node, selector) => {
+      const container = node.closest(selector) as HTMLElement | null;
+      if (!container) throw new Error(`Scroll container ${selector} is missing.`);
+      return node.getBoundingClientRect().top - container.getBoundingClientRect().top;
+    }, containerSelector, { timeout: 1000 });
+  };
+
+  await placeAnchorAt(source, sourceAnchor, 110);
+  await expect.poll(() => readAnchorOffset(sourceAnchor, '.cm-scroller')).toBeGreaterThan(60);
+  await expect.poll(() => readAnchorOffset(sourceAnchor, '.cm-scroller')).toBeLessThan(170);
+
+  await page.getByRole('tab', { name: 'Live', exact: true }).click();
+  const preview = page.locator('.markdown-preview');
+  const previewAnchor = preview.getByRole('heading', { name: 'Semantic anchor target' });
+  const image = preview.locator('img[alt="Delayed layout image"]');
+  await expect(previewAnchor).toBeVisible();
+  // The delayed image has no intrinsic size yet, so it occupies no box and
+  // cannot be "visible" until it loads; assert it is present and unloaded.
+  await expect(image).toBeAttached();
+  await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBe(0);
+
+  const sourceOffsetBeforeReflow = await readAnchorOffset(sourceAnchor, '.cm-scroller');
+  const previewOffsetBeforeReflow = await readAnchorOffset(previewAnchor, '.markdown-preview');
+
+  await page.setViewportSize({ width: 900, height: 900 });
+  await expect.poll(() => source.evaluate(element => element.clientWidth)).toBeLessThan(600);
+  await expect.poll(async () => Math.abs(
+    await readAnchorOffset(sourceAnchor, '.cm-scroller') - sourceOffsetBeforeReflow,
+  )).toBeLessThan(120);
+  await expect.poll(async () => Math.abs(
+    await readAnchorOffset(previewAnchor, '.markdown-preview') - previewOffsetBeforeReflow,
+  )).toBeLessThan(120);
+
+  releaseImage();
+  await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  // The 900x520 image scales to the narrowed preview pane, so it gains a
+  // substantial height (well over 100px) rather than its intrinsic 520px.
+  await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).getBoundingClientRect().height)).toBeGreaterThan(100);
+
+  await expect.poll(async () => Math.abs(
+    await readAnchorOffset(sourceAnchor, '.cm-scroller') - sourceOffsetBeforeReflow,
+  )).toBeLessThan(120);
+  await expect.poll(async () => Math.abs(
+    await readAnchorOffset(previewAnchor, '.markdown-preview') - previewOffsetBeforeReflow,
+  )).toBeLessThan(120);
+
+  await page.getByRole('tab', { name: 'Source' }).click();
+  await expect.poll(async () => Math.abs(
+    await readAnchorOffset(sourceAnchor, '.cm-scroller') - sourceOffsetBeforeReflow,
+  )).toBeLessThan(120);
+  await expect(sourceAnchor).toContainText('Semantic anchor target');
+});
+
 test('restores one logical scroll position per note across Source and Preview when layout is stable', async ({ page }) => {
   await createNoteFromMenu(page);
   await expect(page.getByRole('tab', { name: 'Без назви', exact: true })).toHaveCount(1);
@@ -798,6 +925,10 @@ test('restores one logical scroll position per note across Source and Preview wh
   }).toBe(true);
   await expect(preview).toBeVisible();
   await expect.poll(() => preview.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  // Switching to Live narrows the source pane and triggers a layout restore
+  // of the logical position; let it settle before simulating a user scroll,
+  // otherwise the restore legitimately overwrites the simulated scroll.
+  await page.waitForTimeout(400);
 
   const previewTopBeforeSourceScroll = await preview.evaluate(element => element.scrollTop);
   await source.evaluate(element => {

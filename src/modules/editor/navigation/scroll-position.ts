@@ -8,11 +8,20 @@ export interface DocumentScrollPosition {
   offset: number;
 }
 
+/**
+ * Why a surface is notifying the coordinator. A `scroll` is user input and
+ * moves the shared logical position. A `layout` change (the surface resized,
+ * text reflowed, an image loaded) keeps the same pixel scroll offset while
+ * the content under it moves, so it must restore the shared logical position
+ * instead of being read back as a new one.
+ */
+export type ScrollSurfaceEvent = 'scroll' | 'layout';
+
 export interface ScrollSurface {
   readonly id: string;
   readPosition(): DocumentScrollPosition;
   scrollToPosition(position: DocumentScrollPosition): void;
-  subscribe(listener: () => void): () => void;
+  subscribe(listener: (event: ScrollSurfaceEvent) => void): () => void;
 }
 
 export function normalizeScrollPosition(
@@ -147,6 +156,15 @@ function previewPairs(
 }
 
 export function createCodeMirrorScrollSurface(view: EditorView): ScrollSurface {
+  // While a programmatic scroll is settling, its scroll events are not user
+  // input. CodeMirror estimates the heights of lines it has not rendered, so
+  // a jump to a distant line (or a restore after reflow invalidated the
+  // measured heights) first lands on the wrong line; reading that back would
+  // move the shared position to wherever the estimate happened to land.
+  let settlingGeneration = 0;
+  let settling = false;
+  let settlingTarget: DocumentScrollPosition | null = null;
+
   return {
     id: 'editor',
     readPosition() {
@@ -165,24 +183,85 @@ export function createCodeMirrorScrollSurface(view: EditorView): ScrollSurface {
     scrollToPosition(position) {
       const normalized = normalizeScrollPosition(position, view.state.doc.lines);
       const lineNumber = normalized.line + 1;
-      view.requestMeasure({
-        key: view,
-        read: () => {
-          const line = view.state.doc.line(Math.min(lineNumber, view.state.doc.lines));
-          const block = view.lineBlockAt(line.from);
-          const height = Math.max(1, block.bottom - block.top);
-          const target = block.top + height * normalized.offset;
-          return target;
-        },
-        write: documentOffset => {
-          view.scrollDOM.scrollTop = documentOffset;
-        },
-      });
+      const generation = ++settlingGeneration;
+      settling = true;
+      settlingTarget = normalized;
+      // Never stay muted if a measure cycle does not run (hidden editor).
+      setTimeout(() => {
+        if (generation === settlingGeneration) {
+          settling = false;
+          settlingTarget = null;
+        }
+      }, 500);
+      let passes = 0;
+      const apply = () => {
+        if (generation !== settlingGeneration) return;
+        view.requestMeasure({
+          read: () => {
+            const line = view.state.doc.line(Math.min(lineNumber, view.state.doc.lines));
+            const block = view.lineBlockAt(line.from);
+            const height = Math.max(1, block.bottom - block.top);
+            return block.top + height * normalized.offset;
+          },
+          write: documentOffset => {
+            if (generation !== settlingGeneration) return;
+            view.scrollDOM.scrollTop = documentOffset;
+            passes += 1;
+            if (passes < 3) {
+              // Each landing measures the lines around the target, so the
+              // next pass computes its offset from real wrapped heights
+              // instead of estimates and converges on the requested line.
+              requestAnimationFrame(apply);
+            } else {
+              requestAnimationFrame(() => requestAnimationFrame(() => {
+                if (generation === settlingGeneration) {
+                  settling = false;
+                  settlingTarget = null;
+                }
+              }));
+            }
+          },
+        });
+      };
+      apply();
     },
     subscribe(listener) {
-      const handleScroll = () => listener();
+      const handleScroll = () => {
+        if (settling && settlingTarget) {
+          // CodeMirror adjusts scrollTop itself while it measures wrapped
+          // lines around a programmatic landing, landing within a few lines
+          // of the target before converging. A scroll that ends up far from
+          // the target is the user taking over mid-settle: cancel the
+          // remaining correction passes and report it instead of fighting
+          // the user back to the programmatic target.
+          const block = view.lineBlockAtHeight(view.scrollDOM.scrollTop);
+          const line = view.state.doc.lineAt(block.from).number - 1;
+          if (Math.abs(line - settlingTarget.line) <= 24) return;
+          settlingGeneration += 1;
+          settling = false;
+          settlingTarget = null;
+        }
+        listener('scroll');
+      };
       view.scrollDOM.addEventListener('scroll', handleScroll, { passive: true });
-      return () => view.scrollDOM.removeEventListener('scroll', handleScroll);
+      // A narrower/wider editor rewraps every line above the viewport, which
+      // moves the visible content without any scroll event.
+      const observer = typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => {
+            // CodeMirror updates its line-height map in its own measure
+            // cycle after a resize; restoring before that would compute the
+            // target offset from the pre-reflow heights.
+            requestAnimationFrame(() => requestAnimationFrame(() => listener('layout')));
+          });
+      observer?.observe(view.scrollDOM);
+      return () => {
+        settlingGeneration += 1;
+        settling = false;
+        settlingTarget = null;
+        view.scrollDOM.removeEventListener('scroll', handleScroll);
+        observer?.disconnect();
+      };
     },
   };
 }
@@ -209,15 +288,17 @@ export function createPreviewScrollSurface(
       element.scrollTop = mapValue(normalized.line + normalized.offset, pairs, 'document', 'preview');
     },
     subscribe(listener) {
-      element.addEventListener('scroll', listener, { passive: true });
+      const handleScroll = () => listener('scroll');
+      const handleLayout = () => listener('layout');
+      element.addEventListener('scroll', handleScroll, { passive: true });
       const images = Array.from(element.querySelectorAll('img'));
-      images.forEach(image => image.addEventListener('load', listener));
-      const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(listener);
+      images.forEach(image => image.addEventListener('load', handleLayout));
+      const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(handleLayout);
       observer?.observe(element);
       images.forEach(image => observer?.observe(image));
       return () => {
-        element.removeEventListener('scroll', listener);
-        images.forEach(image => image.removeEventListener('load', listener));
+        element.removeEventListener('scroll', handleScroll);
+        images.forEach(image => image.removeEventListener('load', handleLayout));
         observer?.disconnect();
       };
     },
