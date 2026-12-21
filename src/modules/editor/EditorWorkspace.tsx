@@ -18,7 +18,8 @@ import {
 import { openSearchPanel, searchKeymap } from '@codemirror/search';
 import type { EditorMode } from './types';
 import { createLink, prefixLines, toggleHeading, wrapSelection } from './markdown-commands';
-import { isInsideCode, linkFromPaste } from './paste-link';
+import { isInsideCode } from './paste-link';
+import { resolvePasteInsertion } from './paste-html';
 import { createScrollCoordinator } from './navigation/scroll-coordinator';
 import {
   createCodeMirrorScrollSurface,
@@ -462,16 +463,18 @@ export function EditorWorkspace({
         .filter((file): file is File => Boolean(file));
       if (!pastedFiles.length) {
         const { from, to } = view.state.selection.main;
-        if (from === to) return;
-        const selection = view.state.sliceDoc(from, to);
-        const link = linkFromPaste(selection, event.clipboardData?.getData('text/plain') ?? '',
-          isInsideCode(view.state.doc.toString(), from));
-        if (!link) return;
+        const insert = resolvePasteInsertion({
+          selection: view.state.sliceDoc(from, to),
+          plainText: event.clipboardData?.getData('text/plain') ?? '',
+          html: event.clipboardData?.getData('text/html') ?? '',
+          inCode: isInsideCode(view.state.doc.toString(), from),
+        });
+        if (!insert) return;
         event.preventDefault();
         event.stopPropagation();
         view.dispatch({
-          changes: { from, to, insert: link },
-          selection: { anchor: from + link.length },
+          changes: { from, to, insert },
+          selection: { anchor: from + insert.length },
           scrollIntoView: true,
         });
         return;
