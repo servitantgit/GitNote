@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createPreviewScrollSurface, normalizeScrollPosition } from './scroll-position';
+import { createCodeMirrorScrollSurface, createPreviewScrollSurface, normalizeScrollPosition } from './scroll-position';
 
 describe('normalizeScrollPosition', () => {
   it('clamps the logical document position to its line range', () => {
@@ -123,5 +123,45 @@ describe('Preview scroll surface layout observation', () => {
         Reflect.deleteProperty(globalThis, 'ResizeObserver');
       }
     }
+  });
+});
+
+
+describe('CodeMirror scroll surface settling', () => {
+  it('ignores landing adjustments near the target but reports a far user scroll', () => {
+    const scrollDOM = document.createElement('div');
+    const lineHeight = 20;
+    const view = {
+      scrollDOM,
+      state: {
+        doc: {
+          lines: 200,
+          line: (number: number) => ({ from: number - 1 }),
+          lineAt: (from: number) => ({ number: from + 1 }),
+        },
+      },
+      lineBlockAt: (from: number) => ({ top: from * lineHeight, bottom: (from + 1) * lineHeight }),
+      lineBlockAtHeight: (offset: number) => {
+        const from = Math.floor(offset / lineHeight);
+        return { from, top: from * lineHeight, bottom: (from + 1) * lineHeight };
+      },
+      requestMeasure: ({ read, write }: { read: () => number; write: (value: number) => void }) => write(read()),
+    };
+    const surface = createCodeMirrorScrollSurface(view as never);
+    const listener = vi.fn();
+    const unsubscribe = surface.subscribe(listener);
+
+    surface.scrollToPosition({ line: 10, offset: 0 });
+    // CodeMirror's own landing adjustment, a few lines from the target.
+    scrollDOM.scrollTop = 12 * lineHeight;
+    scrollDOM.dispatchEvent(new Event('scroll'));
+    expect(listener).not.toHaveBeenCalled();
+
+    // The user jumps far away while the programmatic scroll is settling.
+    scrollDOM.scrollTop = 100 * lineHeight;
+    scrollDOM.dispatchEvent(new Event('scroll'));
+    expect(listener).toHaveBeenCalledWith('scroll');
+
+    unsubscribe();
   });
 });

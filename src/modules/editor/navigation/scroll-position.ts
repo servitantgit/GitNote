@@ -163,6 +163,7 @@ export function createCodeMirrorScrollSurface(view: EditorView): ScrollSurface {
   // move the shared position to wherever the estimate happened to land.
   let settlingGeneration = 0;
   let settling = false;
+  let settlingTarget: DocumentScrollPosition | null = null;
 
   return {
     id: 'editor',
@@ -184,9 +185,13 @@ export function createCodeMirrorScrollSurface(view: EditorView): ScrollSurface {
       const lineNumber = normalized.line + 1;
       const generation = ++settlingGeneration;
       settling = true;
+      settlingTarget = normalized;
       // Never stay muted if a measure cycle does not run (hidden editor).
       setTimeout(() => {
-        if (generation === settlingGeneration) settling = false;
+        if (generation === settlingGeneration) {
+          settling = false;
+          settlingTarget = null;
+        }
       }, 500);
       let passes = 0;
       const apply = () => {
@@ -209,7 +214,10 @@ export function createCodeMirrorScrollSurface(view: EditorView): ScrollSurface {
               requestAnimationFrame(apply);
             } else {
               requestAnimationFrame(() => requestAnimationFrame(() => {
-                if (generation === settlingGeneration) settling = false;
+                if (generation === settlingGeneration) {
+                  settling = false;
+                  settlingTarget = null;
+                }
               }));
             }
           },
@@ -219,10 +227,21 @@ export function createCodeMirrorScrollSurface(view: EditorView): ScrollSurface {
     },
     subscribe(listener) {
       const handleScroll = () => {
-        // CodeMirror adjusts scrollTop itself while it measures wrapped
-        // lines around a programmatic landing, so scroll events during the
-        // settle window cannot be told apart from user input by offset.
-        if (!settling) listener('scroll');
+        if (settling && settlingTarget) {
+          // CodeMirror adjusts scrollTop itself while it measures wrapped
+          // lines around a programmatic landing, landing within a few lines
+          // of the target before converging. A scroll that ends up far from
+          // the target is the user taking over mid-settle: cancel the
+          // remaining correction passes and report it instead of fighting
+          // the user back to the programmatic target.
+          const block = view.lineBlockAtHeight(view.scrollDOM.scrollTop);
+          const line = view.state.doc.lineAt(block.from).number - 1;
+          if (Math.abs(line - settlingTarget.line) <= 24) return;
+          settlingGeneration += 1;
+          settling = false;
+          settlingTarget = null;
+        }
+        listener('scroll');
       };
       view.scrollDOM.addEventListener('scroll', handleScroll, { passive: true });
       // A narrower/wider editor rewraps every line above the viewport, which
@@ -239,6 +258,7 @@ export function createCodeMirrorScrollSurface(view: EditorView): ScrollSurface {
       return () => {
         settlingGeneration += 1;
         settling = false;
+        settlingTarget = null;
         view.scrollDOM.removeEventListener('scroll', handleScroll);
         observer?.disconnect();
       };
