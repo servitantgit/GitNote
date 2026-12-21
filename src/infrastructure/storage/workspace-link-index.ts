@@ -21,12 +21,29 @@ export interface WorkspaceLinkIndexSnapshot {
   dependencies: WorkspaceLinkDependency[];
 }
 
+/** Canonical indexed representation: only fields that determine index targets. */
+export function workspaceLinkIndexSourceVersion(
+  repositoryId: string, branch: string, path: string, content: string,
+): string {
+  const canonical = JSON.stringify(['workspace-link-index/v1', repositoryId, branch, path, content]);
+  // cyrb53 pair: synchronous change detection, not a security hash.
+  let h1 = 0xdeadbeef; let h2 = 0x41c6ce57;
+  for (let i = 0; i < canonical.length; i += 1) {
+    const ch = canonical.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `v1:${(h2 >>> 0).toString(16).padStart(8, '0')}${(h1 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
 export function createWorkspaceLinkIndexDocument(
   repositoryId: string,
   branch: string,
   path: string,
   content: string,
-  sourceVersion: string,
+  _sourceVersion: string,
 ): WorkspaceLinkIndexDocument {
   if (!repositoryId.trim() || !branch.trim() || !path.trim()) {
     throw new Error('Repository, branch and document path are required to index Markdown links.');
@@ -35,7 +52,9 @@ export function createWorkspaceLinkIndexDocument(
     repositoryId,
     branch,
     path,
-    sourceVersion,
+    // Derived from the canonical representation; the caller-supplied
+    // sourceVersion (timestamps, SHAs) must not leak into index identity.
+    sourceVersion: workspaceLinkIndexSourceVersion(repositoryId, branch, path, content),
     targets: extractWorkspaceMarkdownLinkTargets(content, path),
   };
 }
