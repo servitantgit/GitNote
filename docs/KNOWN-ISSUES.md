@@ -1,6 +1,6 @@
 # GitNotes — known issues and regression register
 
-Statuses below reflect the audit of main SHA `2bd8bf8839deaa6c730222eaf5a34d1da36a80a5` on 2026-12-20. Re-check code/tests before acting; this is a triage index, not a substitute for reproduction.
+Audit of 2026-12-20 closed 2026-12-21 (main `98758eb`). Re-check code/tests before acting; this is a triage index, not a substitute for reproduction.
 
 ## Closed findings — do not re-investigate without new evidence
 
@@ -14,32 +14,28 @@ Statuses below reflect the audit of main SHA `2bd8bf8839deaa6c730222eaf5a34d1da3
 | A-06 reproducible browser test harness | Stage 2 completed; current CI runs unit tests, production build, Chromium E2E, Firefox and WebKit smoke. |
 | A-07 remote-only Working Tree | Stage 4 in active plan completed; remote-only rename/move/delete, sparse commit and manifest reconciliation have regression/E2E coverage. |
 | A-08 local workspace product ambiguity | Superseded by approved 2026-12-17 decision: local and GitHub workspaces remain equally first-class; Stage 5 parity/isolation completed. |
+| A-09 scroll/reflow coverage | Closed PR #29; scenario exposed and fixed a real scroll-preservation runtime defect (layout events vs user scroll, programmatic settling). |
+| A-10 multi-tab workspace snapshot | Closed PR #33; shared repositories/tabs with merge + tombstones, per-window active selection. See `docs/DECISIONS.md`. |
+| A-11 hidden viewers | Closed by measurement; baseline in `docs/HIDDEN-VIEWER-PROFILING.md`, lifecycle intentionally unchanged. |
+| A-12 OAuth hardening | Closed PR #34; PKCE S256, D1 AES-256-GCM single-use handoff, token never in URL, local logout without grant revocation. Production login verified incognito. |
 
-## Open risks / follow-up
+## Accepted residuals
 
-### A-09 — scroll/reflow browser coverage
+- Concurrent handoff redemption is proven locally on SQLite, not on deployed Cloudflare D1 runtime (preview has no GitHub OAuth secrets/callback domain). Atomicity rests on the single guarded `DELETE ... RETURNING` statement.
+- `ensureLocalWorkspaceMarkdownIndex` performs a full verification scan of local Markdown documents on each call (targeted repair, no full rebuild after ordinary saves). Cost on large workspaces is unmeasured; profile before optimizing.
+- Hidden viewers stay mounted: linear DOM/heap cost measured in `docs/HIDDEN-VIEWER-PROFILING.md`. LRU unmount only if weak-device or many-tab evidence appears.
+- No dedicated OAuth rate limiting; handle entropy, 2-minute expiry, generic errors and origin checks instead.
+- Access token remains in `sessionStorage` after handoff; same-origin XSS is a residual risk.
 
-- **Status:** partial coverage; no confirmed product defect in the audit.
-- **Gap:** broader browser scenario for width reflow, long wrapped paragraphs, image loading and semantic-anchor restoration.
-- **Rule:** do not assert brittle fractional scrollTop values after width changes; use logical line/offset or semantic anchors.
+## Flaky / race register (observed 2026-12-21, unresolved)
 
-### A-10 — multi-tab persisted workspace snapshot
+| Test | Symptom | Status |
+|---|---|---|
+| `e2e/search-workspace-isolation.spec.ts` | First attempt timed out waiting for `remote.md` after opening `owner/notes`; reproduced locally 1/6, repository dialog never appeared. | Real workspace-opening race, root cause unknown. |
+| `refreshes a Markdown search entry when content changes without a timestamp change` | First attempt did not see search result within 5 s, retry passed. | Uninvestigated. |
+| `e2e/github-remote-assets.spec.ts` remote-only image | Duplicate blob request for `pixel-blob` on first attempt, retry passed. | Uninvestigated. |
 
-- **Status:** implementation risk identified; real conflicting-write scenario not reproduced.
-- **Mechanism:** multiple tabs persist a whole workspace snapshot to one Dexie row without a cross-tab merge/version guard.
-- **Next step:** first define whether persisted workspace state is shared or tab-specific; add deterministic two-tab reproduction before selecting merge/versioning behavior. Do not implement speculative locking.
-
-### A-11 — App orchestration / hidden viewers
-
-- **Status:** maintainability/performance observation, not a confirmed defect.
-- **Current evidence:** `src/app/App.tsx` is 1,367 lines at main `2bd8bf8`; it still owns React/editor/runtime state, startup and dependency wiring, dialog lifecycle, note editing/creation, save/discard adapters and attachment/image callbacks. The targeted approved workflow extraction is complete, but this does not mean every use case has left App. `AppWorkspace.tsx` maps every binary tab and hides inactive panels with `display: none`, so inactive Office/PDF/HTML/Image viewers remain mounted. Per-document Error Boundaries isolate render failures but do not by themselves reduce viewer memory/CPU use.
-- **Next step:** profile memory/CPU with several large Office/PDF tabs before changing viewer lifecycle or undertaking another broad refactor. Preserve per-tab editor/viewer state. Do not impose a mechanical line-count target.
-
-### A-12 — OAuth security hardening
-
-- **Status:** security review follow-up, not a proven exploitable vulnerability.
-- **Current source check:** login requests the broad `repo` scope and uses a random CSRF state in a Secure/HttpOnly/SameSite=Lax cookie. The callback validates state and exchanges the code server-side, then redirects the access token in the URL fragment; the client moves it into tab-scoped sessionStorage. No PKCE challenge/verifier or OAuth grant revocation is implemented in the inspected handlers. These are confirmed implementation properties, not proof of an exploitable vulnerability.
-- **Next step:** separately review current GitHub OAuth capabilities, least-privilege permissions and logout-vs-revoke UX. Do not change auth flow without compatibility analysis and security tests.
+Do not mix fixes for these into unrelated PRs; investigate as a separate race-register task with reproduction first.
 
 ## Regression investigation record format
 
