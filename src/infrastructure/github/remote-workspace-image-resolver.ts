@@ -25,7 +25,12 @@ const IMAGE_MEDIA_TYPES: Record<string, string> = {
   ico: 'image/x-icon',
 };
 
-const pendingImages = new Map<string, Promise<RemoteImage | null>>();
+// In-flight and recently completed downloads, keyed by immutable blob SHA.
+// Keeping the settled promise matters: callers persist the image into the
+// workspace cache asynchronously, and a concurrent resolver arriving after
+// the fetch but before that cache write would otherwise download it again.
+const imageRequests = new Map<string, Promise<RemoteImage | null>>();
+const MAX_CACHED_IMAGES = 32;
 
 /**
  * Fetch one image referenced by a remote Markdown note using its saved branch
@@ -49,7 +54,7 @@ export async function downloadRemoteWorkspaceImage(
   if (!mediaType) return null;
 
   const key = [manifest.repositoryId, manifest.branch, path, entry.sha].join('\u0000');
-  let request = pendingImages.get(key);
+  let request = imageRequests.get(key);
   if (!request) {
     request = (async () => {
       const remoteBlob = await client.getBlobBase64(entry.sha);
@@ -70,12 +75,17 @@ export async function downloadRemoteWorkspaceImage(
         mediaType,
       };
     })();
-    pendingImages.set(key, request);
+    imageRequests.set(key, request);
+    while (imageRequests.size > MAX_CACHED_IMAGES) {
+      const oldest = imageRequests.keys().next().value;
+      if (oldest === undefined || oldest === key) break;
+      imageRequests.delete(oldest);
+    }
+    // Failures are not cached: a later resolve may retry.
+    request.catch(() => {
+      if (imageRequests.get(key) === request) imageRequests.delete(key);
+    });
   }
 
-  try {
-    return await request;
-  } finally {
-    if (pendingImages.get(key) === request) pendingImages.delete(key);
-  }
+  return request;
 }
