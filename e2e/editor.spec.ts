@@ -796,19 +796,17 @@ test('preserves a semantic scroll anchor through wrapping, image load, reflow an
       element.dispatchEvent(new Event('scroll'));
     }, delta);
   };
-  const isAnchorVisible = async (anchor: typeof sourceAnchor) => {
-    return anchor.evaluate(node => {
-      const scroller = node.closest('.cm-scroller') as HTMLElement | null;
-      if (!scroller) return false;
-      const anchorRect = node.getBoundingClientRect();
-      const scrollerRect = scroller.getBoundingClientRect();
-      return anchorRect.bottom > scrollerRect.top
-        && anchorRect.top < scrollerRect.bottom;
-    });
+  const readAnchorOffset = async (anchor: typeof sourceAnchor, containerSelector: string) => {
+    return anchor.evaluate((node, selector) => {
+      const container = node.closest(selector) as HTMLElement | null;
+      if (!container) throw new Error(`Scroll container ${selector} is missing.`);
+      return node.getBoundingClientRect().top - container.getBoundingClientRect().top;
+    }, containerSelector);
   };
 
   await placeAnchorAt(source, sourceAnchor, 110);
-  await expect.poll(() => isAnchorVisible(sourceAnchor)).toBe(true);
+  await expect.poll(() => readAnchorOffset(sourceAnchor, '.cm-scroller')).toBeGreaterThan(60);
+  await expect.poll(() => readAnchorOffset(sourceAnchor, '.cm-scroller')).toBeLessThan(170);
 
   await page.getByRole('tab', { name: 'Live', exact: true }).click();
   const preview = page.locator('.markdown-preview');
@@ -818,32 +816,33 @@ test('preserves a semantic scroll anchor through wrapping, image load, reflow an
   await expect(image).toBeVisible();
   await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBe(0);
 
+  const sourceOffsetBeforeReflow = await readAnchorOffset(sourceAnchor, '.cm-scroller');
+  const previewOffsetBeforeReflow = await readAnchorOffset(previewAnchor, '.markdown-preview');
+
   await page.setViewportSize({ width: 900, height: 900 });
   await expect.poll(() => source.evaluate(element => element.clientWidth)).toBeLessThan(600);
-  await expect.poll(() => isAnchorVisible(sourceAnchor)).toBe(true);
-  await expect.poll(() => previewAnchor.evaluate(node => {
-    const viewport = node.closest('.markdown-preview') as HTMLElement | null;
-    if (!viewport) return false;
-    const rect = node.getBoundingClientRect();
-    const bounds = viewport.getBoundingClientRect();
-    return rect.bottom > bounds.top && rect.top < bounds.bottom;
-  })).toBe(true);
+  await expect.poll(async () => Math.abs(
+    await readAnchorOffset(sourceAnchor, '.cm-scroller') - sourceOffsetBeforeReflow,
+  )).toBeLessThan(120);
+  await expect.poll(async () => Math.abs(
+    await readAnchorOffset(previewAnchor, '.markdown-preview') - previewOffsetBeforeReflow,
+  )).toBeLessThan(120);
 
   releaseImage();
   await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).getBoundingClientRect().height)).toBeGreaterThan(400);
 
-  await expect.poll(() => isAnchorVisible(sourceAnchor)).toBe(true);
-  await expect.poll(() => previewAnchor.evaluate(node => {
-    const viewport = node.closest('.markdown-preview') as HTMLElement | null;
-    if (!viewport) return false;
-    const rect = node.getBoundingClientRect();
-    const bounds = viewport.getBoundingClientRect();
-    return rect.bottom > bounds.top && rect.top < bounds.bottom;
-  })).toBe(true);
+  await expect.poll(async () => Math.abs(
+    await readAnchorOffset(sourceAnchor, '.cm-scroller') - sourceOffsetBeforeReflow,
+  )).toBeLessThan(120);
+  await expect.poll(async () => Math.abs(
+    await readAnchorOffset(previewAnchor, '.markdown-preview') - previewOffsetBeforeReflow,
+  )).toBeLessThan(120);
 
   await page.getByRole('tab', { name: 'Source' }).click();
-  await expect.poll(() => isAnchorVisible(sourceAnchor)).toBe(true);
+  await expect.poll(async () => Math.abs(
+    await readAnchorOffset(sourceAnchor, '.cm-scroller') - sourceOffsetBeforeReflow,
+  )).toBeLessThan(120);
   await expect(sourceAnchor).toContainText('Semantic anchor target');
 });
 
