@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Search, X, FileText } from 'lucide-react';
 import type { DocumentRecord } from '../../core/domain/document-source';
 import type { WorkspaceFileNode } from '../../core/domain/workspace-file-system';
 import { searchWorkspaceDocuments, type RemoteSearchSource, type WorkspaceSearchReport, type WorkspaceSearchResult } from './search-service';
+import { humanizeUserErrorMessage } from '../../shared/user-error';
 import './search.css';
 
 interface Props {
@@ -21,23 +22,47 @@ export function SearchDialog({ repositoryId, notes, fileNodes = [], loadRemoteSo
   const [progress, setProgress] = useState({ completed: 0, total: 0, currentTitle: '' });
   const [error, setError] = useState<string | null>(null);
 
-  const runSearch = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const term = query.trim();
-    if (!term || searching) return;
+  const searchSequenceRef = useRef(0);
+
+  const runSearchTerm = async (term: string) => {
+    const sequence = ++searchSequenceRef.current;
     setSearching(true);
     setError(null);
-    setReport(null);
     setProgress({ completed: 0, total: 0, currentTitle: '' });
     try {
       const remote = loadRemoteSource ? await loadRemoteSource().catch(() => null) : null;
-      const next = await searchWorkspaceDocuments(repositoryId, notes, term, setProgress, fileNodes, remote);
-      setReport(next);
+      const next = await searchWorkspaceDocuments(repositoryId, notes, term, progressUpdate => {
+        if (searchSequenceRef.current === sequence) setProgress(progressUpdate);
+      }, fileNodes, remote);
+      if (searchSequenceRef.current === sequence) setReport(next);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      if (searchSequenceRef.current === sequence) {
+        setError(humanizeUserErrorMessage(cause instanceof Error ? cause.message : String(cause)));
+      }
     } finally {
-      setSearching(false);
+      if (searchSequenceRef.current === sequence) setSearching(false);
     }
+  };
+
+  // Live search: people expect results while typing, not after Enter.
+  useEffect(() => {
+    const term = query.trim();
+    if (term.length < 2) {
+      searchSequenceRef.current += 1;
+      setSearching(false);
+      if (!term) setReport(null);
+      return;
+    }
+    const timer = window.setTimeout(() => { void runSearchTerm(term); }, 350);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query]);
+
+  const runSearch = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const term = query.trim();
+    if (!term) return;
+    await runSearchTerm(term);
   };
 
   return (
@@ -52,7 +77,7 @@ export function SearchDialog({ repositoryId, notes, fileNodes = [], loadRemoteSo
             autoFocus
             type="search"
             aria-label="Пошуковий запит"
-            placeholder="Текст у нотатках і документах…"
+            placeholder="Почніть вводити — пошук працює одразу…"
             value={query}
             onChange={event => setQuery(event.target.value)}
           />
@@ -97,7 +122,7 @@ export function SearchDialog({ repositoryId, notes, fileNodes = [], loadRemoteSo
               <p className="workspace-search-note">Пошук охоплює документи лише поточного робочого простору. Незбережені зміни Office-файлів не включаються.</p>
             </>
           )}
-          {!searching && !report && !error && <p className="workspace-search-empty">Введіть фразу для пошуку в поточному робочому просторі.</p>}
+          {!searching && !report && !error && <p className="workspace-search-empty">Почніть вводити назву або текст — результати з’являться самі.</p>}
         </div>
       </section>
     </div>
