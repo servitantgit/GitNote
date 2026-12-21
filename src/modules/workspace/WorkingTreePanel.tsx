@@ -1,8 +1,9 @@
-import { useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { ArrowRightLeft, FilePlus2, Pencil, Trash2, X } from 'lucide-react';
 import type { WorkingTreeChange } from '../../core/domain/working-tree';
 import type { RemoteConflictResolution, RemoteRepositoryChange } from '../../core/domain/remote-repository';
 import { useModalDialog } from '../../shared/ui/use-modal-dialog';
+import { unifiedDiff } from './text-diff';
 import './working-tree.css';
 
 interface Props {
@@ -22,6 +23,7 @@ interface Props {
   onRefreshRemote?: () => void;
   onResolveRemoteChange?: (change: RemoteRepositoryChange, resolution: RemoteConflictResolution) => void;
   resolvingRemoteChangeId?: string | null;
+  onLoadDiff?: (change: WorkingTreeChange) => Promise<{ before: string; after: string } | { binary: true }>;
 }
 
 function changeLabel(change: WorkingTreeChange): string {
@@ -96,8 +98,39 @@ function CommitPreviewDialog({ changes, onClose }: CommitPreviewProps) {
   );
 }
 
-export function WorkingTreePanel({ changes, loading = false, error = null, notice = null, committing = false, onCommit, onShowHistory, remoteChanges = [], remoteHeadChanged = false, remoteChecked = false, remoteChecking = false, remoteError = null, onCheckRemote, onRefreshRemote, onResolveRemoteChange, resolvingRemoteChangeId = null }: Props) {
+function ChangeDiffDialog({ change, onLoadDiff, onClose }: { change: WorkingTreeChange; onLoadDiff: NonNullable<Props['onLoadDiff']>; onClose: () => void }) {
+  const dialogRef = useModalDialog<HTMLElement>();
+  const [state, setState] = useState<'loading' | 'binary' | 'error' | { before: string; after: string }>('loading');
+  useEffect(() => { let live = true; onLoadDiff(change).then(r => { if (live) setState('binary' in r ? 'binary' : r); }).catch(() => { if (live) setState('error'); }); return () => { live = false; }; }, [change, onLoadDiff]);
+  return (
+    <div className="commit-preview-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}
+      onKeyDown={e => { if (e.key === 'Escape') onClose(); }}>
+      <section ref={dialogRef} className="commit-preview-dialog" role="dialog" aria-modal="true" aria-label={`Diff файлу ${change.path}`} tabIndex={-1}>
+        <header className="commit-preview-header">
+          <div><strong>{change.path}</strong><span>{changeLabel(change)} · diff до коміту</span></div>
+          <button type="button" className="icon-button" aria-label="Закрити вікно" onClick={onClose}><X size={18} /></button>
+        </header>
+        <div className="commit-preview-content">
+          {state === 'loading' ? <p className="commit-preview-notice">Завантаження diff…</p>
+            : state === 'binary' ? <p className="commit-preview-notice">Бінарний файл: текстовий diff недоступний.</p>
+            : state === 'error' ? <p className="commit-preview-notice">Не вдалося завантажити базову версію з GitHub.</p>
+            : state.before === state.after ? <p className="commit-preview-notice">Вміст не змінився (тільки шлях).</p>
+            : <div className="commit-history-patch" role="region" aria-label={`Diff файлу ${change.path}`}>
+                {unifiedDiff(state.before, state.after).map((line, index) => (
+                  <div key={index} className={`commit-history-diff-line ${line.kind}`}>
+                    <span>{line.oldLine ?? ''}</span><span>{line.newLine ?? ''}</span><code>{line.text}</code>
+                  </div>))}
+              </div>}
+        </div>
+        <footer className="commit-preview-footer"><button type="button" className="secondary" onClick={onClose}>Закрити</button></footer>
+      </section>
+    </div>
+  );
+}
+
+export function WorkingTreePanel({ changes, loading = false, error = null, notice = null, committing = false, onCommit, onShowHistory, remoteChanges = [], remoteHeadChanged = false, remoteChecked = false, remoteChecking = false, remoteError = null, onCheckRemote, onRefreshRemote, onResolveRemoteChange, resolvingRemoteChangeId = null, onLoadDiff }: Props) {
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [diffChange, setDiffChange] = useState<WorkingTreeChange | null>(null);
   const added = changes.filter(change => change.kind === 'added').length;
   const modified = changes.filter(change => change.kind === 'modified' || (change.kind === 'renamed' && change.modifiedAfterRename)).length;
   const deleted = changes.filter(change => change.kind === 'deleted').length;
@@ -133,7 +166,10 @@ export function WorkingTreePanel({ changes, loading = false, error = null, notic
                 </div>
                 <ul className="working-tree-list">
                   {changes.map(change => (
-                    <li key={change.id} className={`working-tree-item ${change.kind}`}>
+                    <li key={change.id} className={`working-tree-item ${change.kind}`}
+                      {...(onLoadDiff ? { role: 'button', tabIndex: 0, title: 'Показати diff до коміту',
+                        onClick: () => setDiffChange(change),
+                        onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDiffChange(change); } } } : {})}>
                       <span className="working-tree-icon" aria-hidden="true">
                         {change.kind === 'added' ? <FilePlus2 size={13} />
                           : change.kind === 'modified' ? <Pencil size={13} />
@@ -193,6 +229,7 @@ export function WorkingTreePanel({ changes, loading = false, error = null, notic
         )}
       </section>
       {previewOpen && <CommitPreviewDialog changes={changes} onClose={() => setPreviewOpen(false)} />}
+      {diffChange && onLoadDiff && <ChangeDiffDialog change={diffChange} onLoadDiff={onLoadDiff} onClose={() => setDiffChange(null)} />}
     </>
   );
 }
