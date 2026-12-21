@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, ReactNode } from 'react';
-import { Check, ChevronDown, ChevronRight, Folder, FolderInput, FolderOpen, LoaderCircle, MoreHorizontal, Pencil, Trash2, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Folder, FolderInput, FolderOpen, Link2, LoaderCircle, MoreHorizontal, Pencil, Trash2, X } from 'lucide-react';
 import { WorkspaceFileIcon } from './WorkspaceFileIcon';
 import { isWorkspaceSystemFile, type WorkspaceFileNode } from '../../core/domain/workspace-file-system';
+import { collectExternalDropFiles, type ExternalDropFile } from './external-drop';
 import './remote-file-loading.css';
 
 interface Props {
@@ -14,6 +15,7 @@ interface Props {
   onRename: (node: WorkspaceFileNode) => void;
   onMove: (node: WorkspaceFileNode, targetParentPath: string) => void;
   onDelete: (node: WorkspaceFileNode) => void;
+  onDropExternalFiles?: (files: ExternalDropFile[], targetFolderPath: string) => void;
   disabled?: boolean;
   loadingPaths?: ReadonlySet<string>;
   changeStatusByPath?: Readonly<Record<string, 'M' | 'A' | 'R'>>;
@@ -28,6 +30,7 @@ export function WorkspaceFileTree({
   onRename,
   onMove,
   onDelete,
+  onDropExternalFiles,
   disabled = false,
   loadingPaths,
   changeStatusByPath,
@@ -107,6 +110,12 @@ export function WorkspaceFileTree({
     event.preventDefault();
     event.stopPropagation();
     setDropTargetPath(null);
+    if (onDropExternalFiles && Array.from(event.dataTransfer.types ?? []).includes('Files')) {
+      void collectExternalDropFiles(event.dataTransfer).then(files => {
+        if (files.length) onDropExternalFiles(files, targetParentPath);
+      });
+      return;
+    }
     const sourcePath = event.dataTransfer.getData('text/plain');
     const source = visibleNodes.find(node => node.path === sourcePath);
     if (!source || source.path === targetParentPath || (source.kind === 'folder' && targetParentPath.startsWith(source.path + '/'))) return;
@@ -142,6 +151,16 @@ export function WorkspaceFileTree({
             <button type="button" role="menuitem" onClick={() => { setOpenMenuPath(null); onRename(node); }}>
               <Pencil size={14} />Перейменувати
             </button>
+            {node.kind === 'file' && (
+              <button type="button" role="menuitem" onClick={() => {
+                setOpenMenuPath(null);
+                const label = node.name.replace(/\.[^.]+$/, '').replace(/[\[\]]/g, '');
+                const target = '/' + node.path.split('/').map(encodeURIComponent).join('/');
+                void navigator.clipboard?.writeText(`[${label}](${target})`).catch(() => undefined);
+              }}>
+                <Link2 size={14} />Копіювати як посилання
+              </button>
+            )}
             <div className="file-tree-move">
               <label htmlFor={`move-target-${node.id}`}>Перемістити до</label>
               <select
@@ -190,7 +209,7 @@ export function WorkspaceFileTree({
                 draggable={!disabled}
                 onDragStart={event => { event.dataTransfer.setData('text/plain', node.path); event.dataTransfer.effectAllowed = 'move'; }}
                 onDragEnd={() => setDropTargetPath(null)}
-                onDragOver={event => { if (!disabled) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setDropTargetPath(node.path); } }}
+                onDragOver={event => { if (!disabled) { event.preventDefault(); event.dataTransfer.dropEffect = Array.from(event.dataTransfer.types ?? []).includes('Files') ? 'copy' : 'move'; setDropTargetPath(node.path); } }}
                 onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTargetPath(null); }}
                 onDrop={event => !disabled && handleDrop(event, node.path)}
                 onClick={() => toggleFolder(node.path)}
@@ -240,7 +259,7 @@ export function WorkspaceFileTree({
         type="button"
         className={`file-tree-row root-row${selectedPath === '' ? ' selected' : ''}`}
         onClick={() => { setOpenMenuPath(null); onSelectFolder(''); }}
-        onDragOver={event => { if (!disabled) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setDropTargetPath(''); } }}
+        onDragOver={event => { if (!disabled) { event.preventDefault(); event.dataTransfer.dropEffect = Array.from(event.dataTransfer.types ?? []).includes('Files') ? 'copy' : 'move'; setDropTargetPath(''); } }}
         onDragLeave={() => setDropTargetPath(null)}
         onDrop={event => !disabled && handleDrop(event, '')}
         title="Коренева папка"

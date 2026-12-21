@@ -927,6 +927,8 @@ export function App() {
     canImport: canImportDocument,
     listFolder: (repositoryId: string, path: string) => workspaceFileSystem.list(repositoryId, path),
     createBinaryDocument: (document: BinaryDocumentRecord, path: string) => workspaceFileSystem.createBinaryDocument(document, path),
+    createFolder: (repositoryId: string, parentPath: string, name: string) => workspaceFileSystem.createFolder(repositoryId, parentPath, name),
+    setStorageNotice,
     readBinaryDocument: (id: string) => binaryDocumentSource.read(id),
     writeBinaryDocument: (id: string, content: Blob) => binaryDocumentSource.write(id, content),
     removeWorkspaceFile: (repositoryId: string, path: string) => workspaceFileSystem.remove(repositoryId, path),
@@ -1133,7 +1135,7 @@ export function App() {
   }, [binaryDocumentRecords, binaryUiState, saveActiveDocumentToGitHub, workingTreeCommitting]);
 
   const { createFolder, renameTreeNode, moveTreeNode, deleteTreeNode } = applicationController.tree;
-  const { createOfficeDocument, importBinaryDocument, saveBinaryDocument, deleteActiveBinaryDocument } = applicationController.binaryDocuments;
+  const { createOfficeDocument, importBinaryDocument, importExternalFiles, saveBinaryDocument, deleteActiveBinaryDocument } = applicationController.binaryDocuments;
   const { openBinaryDocument, openFileNode, openWorkspaceLink } = applicationController.documentOpen;
 
   const closeTab = useCallback(async (tabId: string) => {
@@ -1309,6 +1311,7 @@ export function App() {
           onRename: node => void renameTreeNode(node),
           onMove: (node, target) => void moveTreeNode(node, target),
           onDelete: node => void deleteTreeNode(node),
+          onDropExternalFiles: (files, target) => void importExternalFiles(files, target),
           disabled: saveState === 'loading' || saveState === 'saving' || workingTreeCommitting,
           loadingPaths: remoteOpen.loadingPaths,
           changeStatusByPath: fileChangeStatusByPath,

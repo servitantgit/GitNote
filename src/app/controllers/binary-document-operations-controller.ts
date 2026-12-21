@@ -33,6 +33,8 @@ export interface BinaryDocumentOperationsDependencies {
   listFolder(repositoryId: string, path: string): Promise<Array<{ name: string }>>;
   requestPrompt(options: { title: string; label: string; initialValue: string; placeholder?: string; details?: string; confirmLabel: string }): Promise<string | null>;
   createBinaryDocument(document: BinaryDocumentRecord, path: string): Promise<unknown>;
+  createFolder(repositoryId: string, parentPath: string, name: string): Promise<unknown>;
+  setStorageNotice(value: string | null): void;
   readBinaryDocument(id: string): Promise<BinaryDocumentRecord>;
   writeBinaryDocument(id: string, content: Blob): Promise<unknown>;
   removeWorkspaceFile(repositoryId: string, path: string): Promise<void>;
@@ -216,5 +218,66 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
     }
   };
 
-  return { createOfficeDocument, importBinaryDocument, saveBinaryDocument, deleteActiveBinaryDocument };
+  const importExternalFiles = async (
+    files: Array<{ file: File; relativePath: string }>,
+    targetFolderPath: string,
+  ): Promise<void> => {
+    const context = dependencies.getContext();
+    let imported = 0;
+    let skipped = 0;
+    const ensuredFolders = new Set<string>();
+    const ensureFolder = async (folderPath: string): Promise<void> => {
+      if (!folderPath || ensuredFolders.has(folderPath)) return;
+      const segments = folderPath.split('/');
+      let current = '';
+      for (const segment of segments) {
+        const parent = current;
+        current = current ? `${current}/${segment}` : segment;
+        if (ensuredFolders.has(current)) continue;
+        try {
+          await dependencies.createFolder(context.activeRepositoryId, parent, segment);
+        } catch {
+          // Folder may already exist; file creation below is the real check.
+        }
+        ensuredFolders.add(current);
+      }
+    };
+    for (const { file, relativePath } of files) {
+      try {
+        const segments = relativePath.split('/').filter(Boolean).map(segment => dependencies.validateName(segment));
+        const name = segments[segments.length - 1];
+        if (!name || !dependencies.canImport(name, file.type)) { skipped += 1; continue; }
+        const folderPath = [targetFolderPath, ...segments.slice(0, -1)].filter(Boolean).join('/');
+        await ensureFolder(folderPath);
+        const path = folderPath ? `${folderPath}/${name}` : name;
+        const now = Date.now();
+        const document: BinaryDocumentRecord = {
+          id: crypto.randomUUID(),
+          repositoryId: context.activeRepositoryId,
+          title: name,
+          path,
+          content: file,
+          mediaType: file.type || 'application/octet-stream',
+          size: file.size,
+          syncState: 'local',
+          createdAt: now,
+          updatedAt: now,
+        };
+        await dependencies.createBinaryDocument(document, path);
+        const stored = await dependencies.readBinaryDocument(document.id);
+        dependencies.setBinaryDocuments(current => ({ ...current, [document.id]: stored }));
+        dependencies.setBinaryUiState(current => ({ ...current, [document.id]: initialBinaryUiState() }));
+        imported += 1;
+      } catch {
+        skipped += 1;
+      }
+    }
+    await dependencies.refreshFileNodes();
+    dependencies.setStorageError(null);
+    dependencies.setStorageNotice(skipped
+      ? `Імпортовано файлів: ${imported}. Пропущено: ${skipped} (непідтримуваний формат або шлях уже існує).`
+      : `Імпортовано файлів: ${imported}.`);
+  };
+
+  return { createOfficeDocument, importBinaryDocument, importExternalFiles, saveBinaryDocument, deleteActiveBinaryDocument };
 }

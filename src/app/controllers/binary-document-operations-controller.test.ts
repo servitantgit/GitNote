@@ -47,6 +47,8 @@ function createHarness(overrides: Partial<BinaryDocumentOperationsDependencies> 
     canImport: vi.fn(() => true),
     listFolder: vi.fn().mockResolvedValue([]),
     createBinaryDocument: vi.fn().mockResolvedValue(undefined),
+    createFolder: vi.fn().mockResolvedValue(undefined),
+    setStorageNotice: vi.fn(),
     readBinaryDocument: vi.fn().mockResolvedValue(binaryDocument),
     writeBinaryDocument: vi.fn().mockResolvedValue(undefined),
     removeWorkspaceFile: vi.fn().mockResolvedValue(undefined),
@@ -168,5 +170,19 @@ describe('binary document operations controller', () => {
 
     expect(harness.dependencies.removeWorkspaceFile).not.toHaveBeenCalled();
     expect(harness.dependencies.closeTab).not.toHaveBeenCalled();
+  });
+
+  it('imports a dropped folder preserving structure and skipping unsupported files', async () => {
+    const harness = createHarness({ canImport: vi.fn(name => name.endsWith('.md')) });
+    await harness.controller.importExternalFiles([
+      { file: new File(['a'], 'a.md'), relativePath: 'Notes/a.md' },
+      { file: new File(['b'], 'b.md'), relativePath: 'Notes/Sub/b.md' },
+      { file: new File(['x'], 'x.exe'), relativePath: 'Notes/x.exe' },
+    ], 'Documents');
+    expect(harness.dependencies.createFolder).toHaveBeenCalledWith('local-workspace', 'Documents', 'Notes');
+    expect(harness.dependencies.createFolder).toHaveBeenCalledWith('local-workspace', 'Documents/Notes', 'Sub');
+    expect(harness.dependencies.createBinaryDocument).toHaveBeenCalledTimes(2);
+    expect(harness.dependencies.setStorageNotice).toHaveBeenCalledWith(expect.stringContaining('Імпортовано файлів: 2'));
+    expect(harness.dependencies.setStorageNotice).toHaveBeenCalledWith(expect.stringContaining('Пропущено: 1'));
   });
 });
