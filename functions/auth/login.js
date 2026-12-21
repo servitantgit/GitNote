@@ -1,6 +1,9 @@
+import {
+  BINDING_COOKIE, STATE_COOKIE, VERIFIER_COOKIE,
+  cookieHeader, randomToken, sha256Base64Url, textResponse,
+} from './_oauth.js';
+
 const OAUTH_SCOPE = 'repo';
-const STATE_COOKIE = '__Host-gitnotes_oauth_state';
-const STATE_COOKIE_MAX_AGE = 600;
 
 export async function onRequestGet({ request, env }) {
   if (!env.GITHUB_CLIENT_ID) {
@@ -8,28 +11,24 @@ export async function onRequestGet({ request, env }) {
   }
 
   const url = new URL(request.url);
-  const state = crypto.randomUUID();
-  const redirectUri = `${url.origin}/auth/callback`;
+  const state = randomToken();
+  const verifier = randomToken(32);
+  const binding = randomToken();
   const authorizeUrl = new URL('https://github.com/login/oauth/authorize');
   authorizeUrl.searchParams.set('client_id', env.GITHUB_CLIENT_ID);
-  authorizeUrl.searchParams.set('redirect_uri', redirectUri);
+  authorizeUrl.searchParams.set('redirect_uri', `${url.origin}/auth/callback`);
   authorizeUrl.searchParams.set('scope', OAUTH_SCOPE);
   authorizeUrl.searchParams.set('state', state);
+  authorizeUrl.searchParams.set('code_challenge', await sha256Base64Url(verifier));
+  authorizeUrl.searchParams.set('code_challenge_method', 'S256');
 
-  return new Response(null, {
-    status: 302,
-    headers: {
-      Location: authorizeUrl.toString(),
-      'Set-Cookie': `${STATE_COOKIE}=${state}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${STATE_COOKIE_MAX_AGE}`,
-      'Cache-Control': 'no-store',
-      'Referrer-Policy': 'no-referrer',
-    },
+  const headers = new Headers({
+    Location: authorizeUrl.toString(),
+    'Cache-Control': 'no-store',
+    'Referrer-Policy': 'no-referrer',
   });
-}
-
-function textResponse(message, status) {
-  return new Response(message, {
-    status,
-    headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
-  });
+  headers.append('Set-Cookie', cookieHeader(STATE_COOKIE, state));
+  headers.append('Set-Cookie', cookieHeader(VERIFIER_COOKIE, verifier));
+  headers.append('Set-Cookie', cookieHeader(BINDING_COOKIE, binding));
+  return new Response(null, { status: 302, headers });
 }

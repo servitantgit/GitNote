@@ -1,4 +1,15 @@
 import { expect, test } from '@playwright/test';
+import { mockOAuthHandoff } from './authenticated-workspace';
+
+test.beforeEach(async ({ context }) => {
+  await context.route('**/auth/handoff', async route => {
+    const body = route.request().postDataJSON() as { handle?: string };
+    await route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ access_token: body.handle ?? '' }),
+    });
+  });
+});
 
 async function seedGitNotesStorage(page: import('@playwright/test').Page) {
   return page.evaluate(async () => {
@@ -149,7 +160,7 @@ test('logout warns about local-only data, clears account data and preserves devi
   expect(githubWrites).toEqual([]);
 
   // A subsequent login with the same account starts from the cleared cache.
-  await page.goto('/?oauth=1#gh_token=same-account-token');
+  await page.goto('/?oauth=1#gh_handoff=same-account-token');
   await expect(page).toHaveURL('/app');
   await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
   await page.getByRole('button', { name: 'Закрити репозиторії GitHub' }).click();
@@ -181,7 +192,7 @@ test('logout warns about local-only data, clears account data and preserves devi
   await expect(page).toHaveURL('/');
 
   // A different account must not inherit the previous account's local workspace.
-  await page.goto('/?oauth=2#gh_token=different-account-token');
+  await page.goto('/?oauth=2#gh_handoff=different-account-token');
   await expect(page).toHaveURL('/app');
   await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
   await page.getByRole('button', { name: 'Закрити репозиторії GitHub' }).click();
@@ -366,7 +377,7 @@ test('prevents a different GitHub account from mounting the shared workspace in 
   await expect.poll(() => second.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'))).toBeNull();
 
   // A fresh OAuth session can claim the workspace after the previous logout cleared its owner.
-  await second.goto('/?oauth=1#gh_token=second-account-after-logout');
+  await second.goto('/?oauth=1#gh_handoff=second-account-after-logout');
   await expect(second).toHaveURL('/app');
   await expect(second.getByLabel('Назва нотатки')).toBeVisible();
   await second.close();
@@ -491,7 +502,7 @@ test('clears a GitHub note edited through the UI before a different account open
   await expect(page).toHaveURL('/');
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'))).toBeNull();
 
-  await page.goto('/?oauth=2#gh_token=account-b-token');
+  await page.goto('/?oauth=2#gh_handoff=account-b-token');
   await expect(page).toHaveURL('/app');
   await expect(page.getByRole('button', { name: 'Обліковий запис' })).toBeVisible();
   const accountBRepositories = page.getByRole('dialog', { name: 'Репозиторії GitHub' });

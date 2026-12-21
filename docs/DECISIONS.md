@@ -46,3 +46,12 @@
 - Per-browser-tab state: `activeRepositoryId` and `activeTabId`. Switching document or repository in one window must not switch it in another.
 - Closing a tab or removing a repository records a tombstone so a stale snapshot from another window cannot resurrect it. Reopening after the tombstone survives.
 - Synchronization is a merge of the shared state inside one IndexedDB transaction, never last-write-wins replacement of the full snapshot. BroadcastChannel propagates merged state to other windows; merge-on-save is the correctness mechanism when it is unavailable.
+
+
+## OAuth handoff (A-12, 2026-12-21)
+
+- GitHub OAuth App with `repo` scope and PKCE S256; verifier/state/browser-binding secrets live only in short-lived `__Host-` HttpOnly cookies.
+- The access token never appears in a redirect URL. Callback encrypts it (AES-256-GCM, key from `OAUTH_HANDOFF_ENCRYPTION_KEY` secret, AAD binds handle hash/version/expiry) into the environment's D1 database (`OAUTH_HANDOFF_DB`, separate production/preview databases) under a hashed opaque handle with a 2-minute expiry, then redirects with the handle in the fragment.
+- Redemption is `POST /auth/handoff` with strict Origin check and the browser-binding cookie; one guarded `DELETE ... RETURNING` atomically consumes the record before decryption. Post-consume failures fail closed; the record is never restored or reissued. D1/key failures fail closed with no token-in-URL fallback.
+- No dedicated rate limiting is implemented; brute-force resistance is handle entropy, short expiry, generic errors and origin checks.
+- Logout remains local and does not revoke the GitHub OAuth grant. Token remains in `sessionStorage` after handoff; same-origin XSS is a residual risk.
