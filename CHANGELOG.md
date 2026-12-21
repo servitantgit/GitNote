@@ -59,6 +59,9 @@ All notable changes to GitNotes are documented here.
 - Chromium regression coverage for Live layout, live rendering and bidirectional scroll synchronization.
 
 ### Fixed
+- Workspace search is live: results appear while typing (debounced), Enter still searches immediately.
+- Demonstration note no longer appears in the file tree/search under its internal UUID file name: new workspaces create `Демонстраційна вкладка.md`, and an untouched legacy demo note is renamed on startup (edited notes are never touched). Replacement untitled notes also get a human file name.
+- User-facing errors are Ukrainian with an action hint: invalid names, already-existing paths and network failures no longer leak raw English messages into toasts/dialogs.
 - OAuth hardening (A-12): PKCE S256, and the GitHub access token no longer travels in the redirect URL. Callback stores an AES-256-GCM encrypted, browser-bound handoff record in D1 and redirects with an opaque handle; redemption is one atomic guarded DELETE ... RETURNING, so concurrent requests yield exactly one token and any post-consume failure fails closed without reissue.
 - Merge shared workspace tabs/repositories across browser windows instead of last-write-wins snapshot replacement (A-10): open documents are visible in every window, closed tabs stay closed via tombstones, and active repository/tab selection remains per-window.
 - Detect stale local workspace link-index entries by canonical content hash and repair only divergent records, including direct writes that changed content without changing the record count. Version the local indexed set with a generation that moves atomically with document and index mutations; guard against direct note mutations outside centralized store paths.

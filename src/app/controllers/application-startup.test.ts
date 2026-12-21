@@ -3,7 +3,7 @@ import { DEFAULT_PREFERENCES } from '../../modules/settings/preferences';
 import type { DocumentRecord } from '../../core/domain/document-source';
 import type { WorkspaceRepository, WorkspaceSnapshot, WorkspaceTab } from '../../core/domain/workspace';
 import { initializeApplicationWorkspace, type ApplicationStartupDependencies } from './application-startup';
-import { DEMONSTRATION_NOTE_CONTENT, DEMONSTRATION_NOTE_TITLE } from '../welcome-note';
+import { DEMONSTRATION_NOTE_CONTENT, DEMONSTRATION_NOTE_PATH, DEMONSTRATION_NOTE_TITLE } from '../welcome-note';
 
 const localRepository: WorkspaceRepository = {
   id: 'local-workspace',
@@ -136,6 +136,39 @@ describe('initializeApplicationWorkspace', () => {
     });
     expect(commands.getSnapshot().activeTabId).toBe(`note:${legacyNote.id}`);
     expect(commands.getSnapshot().tabs[0].title).toBe(DEMONSTRATION_NOTE_TITLE);
+  });
+
+  it('renames the untouched demo note from its legacy UUID file name', async () => {
+    const demoNote: DocumentRecord = {
+      ...note, id: '34fe2eb4-20a5-442c-950b-b26eb72ad094',
+      title: DEMONSTRATION_NOTE_TITLE, content: DEMONSTRATION_NOTE_CONTENT,
+      path: '34fe2eb4-20a5-442c-950b-b26eb72ad094.md',
+    };
+    const commands = createCommands({ repositories: [], tabs: [], activeRepositoryId: null, activeTabId: null });
+    const renameDemonstrationNoteFile = vi.fn(async (existing: DocumentRecord) => ({ ...existing, path: DEMONSTRATION_NOTE_PATH }));
+    const dependencies = createDependencies({
+      loadNotes: vi.fn().mockResolvedValue([demoNote]),
+      renameDemonstrationNoteFile,
+    });
+    const result = await initializeApplicationWorkspace(commands, dependencies);
+    expect(renameDemonstrationNoteFile).toHaveBeenCalledWith(demoNote);
+    expect(result?.notes[0].path).toBe(DEMONSTRATION_NOTE_PATH);
+  });
+
+  it('does not rename a demo note the user has edited', async () => {
+    const edited: DocumentRecord = {
+      ...note, id: '34fe2eb4-20a5-442c-950b-b26eb72ad094',
+      title: DEMONSTRATION_NOTE_TITLE, content: 'Мої власні записи',
+      path: '34fe2eb4-20a5-442c-950b-b26eb72ad094.md',
+    };
+    const commands = createCommands({ repositories: [], tabs: [], activeRepositoryId: null, activeTabId: null });
+    const renameDemonstrationNoteFile = vi.fn();
+    const dependencies = createDependencies({
+      loadNotes: vi.fn().mockResolvedValue([edited]),
+      renameDemonstrationNoteFile,
+    });
+    await initializeApplicationWorkspace(commands, dependencies);
+    expect(renameDemonstrationNoteFile).not.toHaveBeenCalled();
   });
 
   it('removes restored local tabs whose documents no longer exist', async () => {

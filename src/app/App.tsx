@@ -41,7 +41,8 @@ import { compressImage } from '../modules/attachments/image-compress';
 import { downloadDocument } from '../modules/documents/document-download';
 import { printMarkdownDocument } from '../modules/documents/markdown-print';
 import { workspaceTabDocumentId, workspaceTabDocumentType } from '../core/domain/workspace';
-import { DEMONSTRATION_NOTE_CONTENT, DEMONSTRATION_NOTE_TITLE } from './welcome-note';
+import { DEMONSTRATION_NOTE_CONTENT, DEMONSTRATION_NOTE_PATH, DEMONSTRATION_NOTE_TITLE } from './welcome-note';
+import { humanizeUserErrorMessage } from '../shared/user-error';
 
 import { base64ToBytes, GitHubClient, type GitHubUser } from '../infrastructure/github/github-client';
 import { commitWorkspaceDocument } from '../infrastructure/github/commit-working-tree';
@@ -126,7 +127,8 @@ export function App() {
   const [remoteInspection, setRemoteInspection] = useState<RemoteRepositoryInspection | null>(null);
   const [remoteChecking, setRemoteChecking] = useState(false);
   const [resolvingRemoteChangeId, setResolvingRemoteChangeId] = useState<string | null>(null);
-  const [remoteCheckError, setRemoteCheckError] = useState<string | null>(null);
+  const [remoteCheckError, setRemoteCheckErrorState] = useState<string | null>(null);
+  const setRemoteCheckError = useCallback((message: string | null) => setRemoteCheckErrorState(humanizeUserErrorMessage(message)), []);
   const [selectedFolderPath, setSelectedFolderPath] = useState('');
   const [binaryDocumentRecords, setBinaryDocumentRecords] = useState<Record<string, BinaryDocumentRecord>>({});
   const [binaryUiState, setBinaryUiState] = useState<Record<string, { dirty: boolean; saveState: SaveState; printRequest: number; downloadRequest: number }>>({});
@@ -160,7 +162,8 @@ export function App() {
     scheduleAutosave,
     flushSave,
   } = documentSave;
-  const [storageError, setStorageError] = useState<string | null>(null);
+  const [storageError, setStorageErrorState] = useState<string | null>(null);
+  const setStorageError = useCallback((message: string | null) => setStorageErrorState(humanizeUserErrorMessage(message)), []);
   const [storageNotice, setStorageNotice] = useState<string | null>(null);
   const logoutInProgressRef = useRef(false);
   const activeNoteIdRef = useRef<string | null>(null);
@@ -413,7 +416,11 @@ export function App() {
     loadWorkspace: () => workspaceStore.get(),
     loadBinaryMetadata: () => binaryDocumentSource.list(),
     loadPreferences: () => settingsStore.get(),
-    createWelcomeNote: () => makeNote(DEMONSTRATION_NOTE_TITLE, DEMONSTRATION_NOTE_CONTENT),
+    createWelcomeNote: () => ({ ...makeNote(DEMONSTRATION_NOTE_TITLE, DEMONSTRATION_NOTE_CONTENT), path: DEMONSTRATION_NOTE_PATH }),
+    renameDemonstrationNoteFile: async (note: DocumentRecord) => {
+      await workspaceFileSystem.rename(LOCAL_REPOSITORY_ID, note.path!, DEMONSTRATION_NOTE_PATH);
+      return { ...note, path: DEMONSTRATION_NOTE_PATH };
+    },
     updateWelcomeNote: async (note: DocumentRecord, title: string, content: string) => {
       const updatedAt = Math.max(Date.now(), note.updatedAt + 1);
       const next = { ...note, title, content, updatedAt };
@@ -1045,7 +1052,12 @@ export function App() {
     dirtyNoteIds: dirtyNoteIds.current,
     dirtyTitleNoteIds: dirtyTitleNoteIds.current,
     closeTab: workspaceSession.commands.closeTab,
-    makeReplacementNote: () => makeNote('Без назви', '', 'Notes', LOCAL_REPOSITORY_ID),
+    makeReplacementNote: () => {
+      const taken = new Set(notes.map(note => note.path));
+      let name = 'Без назви';
+      for (let suffix = 2; taken.has(`Notes/${name}.md`); suffix += 1) name = `Без назви ${suffix}`;
+      return { ...makeNote(name, '', 'Notes', LOCAL_REPOSITORY_ID), path: `Notes/${name}.md` };
+    },
     createWorkspaceDocument: (note: DocumentRecord, path: string) => workspaceFileSystem.createDocument(note, path),
     setNotes,
     openTab: workspaceSession.commands.openTab,

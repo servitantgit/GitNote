@@ -40,7 +40,7 @@ export function normalizeWorkspacePath(path: string): string {
 export function validateWorkspaceName(name: string): string {
   const normalized = name.trim();
   if (!normalized || normalized === '.' || normalized === '..' || /[\/\\\0]/.test(normalized)) {
-    throw new Error('A file or folder name must be a non-empty path segment.');
+    throw new Error('Назва не може бути порожньою і не може містити символи / або \\. Приберіть їх і спробуйте ще раз.');
   }
   return normalized;
 }

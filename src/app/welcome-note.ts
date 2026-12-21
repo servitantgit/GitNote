@@ -1,6 +1,8 @@
 import type { DocumentRecord } from '../core/domain/document-source';
 
 export const DEMONSTRATION_NOTE_TITLE = 'Демонстраційна вкладка';
+/** Human file name shown in the tree/search; never the internal document id. */
+export const DEMONSTRATION_NOTE_PATH = 'Демонстраційна вкладка.md';
 
 export const DEMONSTRATION_NOTE_CONTENT = `# Демонстраційна вкладка
 
@@ -20,6 +22,16 @@ export const DEMONSTRATION_NOTE_CONTENT = `# Демонстраційна вкл
 export function isPristineWelcomeNote(note: DocumentRecord, localRepositoryId: string): boolean {
   return note.repositoryId === localRepositoryId
     && note.title === 'Моя перша нотатка'
+    && note.path === `${note.id}.md`
+    && note.syncState === 'local'
+    && note.baseSha === undefined;
+}
+
+/** Untouched generated demonstration note still carrying the legacy UUID file name. */
+export function isPristineDemonstrationNoteWithLegacyPath(note: DocumentRecord, localRepositoryId: string): boolean {
+  return note.repositoryId === localRepositoryId
+    && note.title === DEMONSTRATION_NOTE_TITLE
+    && note.content === DEMONSTRATION_NOTE_CONTENT
     && note.path === `${note.id}.md`
     && note.syncState === 'local'
     && note.baseSha === undefined;

@@ -1,5 +1,5 @@
 import type { AppPreferences } from '../../modules/settings/preferences';
-import { DEMONSTRATION_NOTE_CONTENT, DEMONSTRATION_NOTE_TITLE, isPristineWelcomeNote } from '../welcome-note';
+import { DEMONSTRATION_NOTE_CONTENT, DEMONSTRATION_NOTE_PATH, DEMONSTRATION_NOTE_TITLE, isPristineDemonstrationNoteWithLegacyPath, isPristineWelcomeNote } from '../welcome-note';
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import type { WorkspaceFileNode } from '../../core/domain/workspace-file-system';
 import {
@@ -27,6 +27,8 @@ export interface ApplicationStartupDependencies {
   createWelcomeNote(): DocumentRecord;
   updateWelcomeNote(note: DocumentRecord, title: string, content: string): Promise<DocumentRecord>;
   createDocument(note: DocumentRecord): Promise<void>;
+  /** Rename the untouched generated demo note from its legacy UUID file name. Optional for tests/legacy wiring. */
+  renameDemonstrationNoteFile?(note: DocumentRecord): Promise<DocumentRecord>;
   listWorkspaceTree(repositoryId: string): Promise<WorkspaceFileNode[]>;
   readBinaryDocument(documentId: string): Promise<BinaryDocumentRecord>;
   persistWorkspace(): Promise<void>;
@@ -73,6 +75,16 @@ export async function initializeApplicationWorkspace(
     );
     notes = notes.map(note => note.id === updatedWelcomeNote.id ? updatedWelcomeNote : note);
     migratedWelcomeNoteId = updatedWelcomeNote.id;
+  }
+  const legacyDemoNote = notes.find(note => isPristineDemonstrationNoteWithLegacyPath(note, 'local-workspace'));
+  if (legacyDemoNote && dependencies.renameDemonstrationNoteFile
+    && !notes.some(note => note.path === DEMONSTRATION_NOTE_PATH)) {
+    try {
+      const renamed = await dependencies.renameDemonstrationNoteFile(legacyDemoNote);
+      notes = notes.map(note => note.id === renamed.id ? renamed : note);
+    } catch {
+      // A failed cosmetic rename must never block startup; the note stays usable.
+    }
   }
   if (notes.length === 0) {
     const welcomeNote = dependencies.createWelcomeNote();

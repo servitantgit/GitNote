@@ -23,11 +23,11 @@ describe('workspace path rules', () => {
   it('validates names as single path segments', () => {
     expect(validateWorkspaceName('  Draft.md  ')).toBe('Draft.md');
     expect(validateWorkspaceName('2026-report-v0.docx')).toBe('2026-report-v0.docx');
-    expect(() => validateWorkspaceName('')).toThrow('non-empty');
-    expect(() => validateWorkspaceName('../Draft.md')).toThrow('non-empty');
-    expect(() => validateWorkspaceName('folder/name')).toThrow('non-empty');
-    expect(() => validateWorkspaceName('folder\\name')).toThrow('non-empty');
-    expect(() => validateWorkspaceName('file\0name.md')).toThrow('non-empty');
+    expect(() => validateWorkspaceName('')).toThrow('Назва не може бути порожньою');
+    expect(() => validateWorkspaceName('../Draft.md')).toThrow('Назва не може бути порожньою');
+    expect(() => validateWorkspaceName('folder/name')).toThrow('Назва не може бути порожньою');
+    expect(() => validateWorkspaceName('folder\\name')).toThrow('Назва не може бути порожньою');
+    expect(() => validateWorkspaceName('file\0name.md')).toThrow('Назва не може бути порожньою');
   });
 
   it('extracts parent and leaf names', () => {

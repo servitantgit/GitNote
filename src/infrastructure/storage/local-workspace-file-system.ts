@@ -413,7 +413,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
       const nodes = await database.fileNodes.where('repositoryId').equals(repositoryId).toArray();
       assertParentFolder(nodes, parent);
       const path = nextPath(parent, safeName);
-      if (nodes.some(node => node.path === path)) throw new Error(`Path already exists: ${path}`);
+      if (nodes.some(node => node.path === path)) throw new Error(`Файл або папка «${path}» уже існує. Оберіть іншу назву.`);
       await assertNoPendingRemoteDeletion(repositoryId, [path]);
       const now = Date.now();
       const node: WorkspaceFileNode = {
@@ -440,7 +440,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
       const parent = parentWorkspacePath(normalized);
       assertParentFolder(nodes, parent);
       if (nodes.some(node => node.path === normalized)) {
-        throw new Error(`Path already exists: ${normalized}`);
+        throw new Error(`Файл або папка «${normalized}» уже існує. Оберіть іншу назву.`);
       }
       await assertNoPendingRemoteDeletion(document.repositoryId, [normalized]);
       if (await database.notes.get(document.id)) {
@@ -471,7 +471,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
       const nodes = await database.fileNodes.where('repositoryId').equals(document.repositoryId).toArray();
       const parent = parentWorkspacePath(normalized);
       assertParentFolder(nodes, parent);
-      if (nodes.some(node => node.path === normalized)) throw new Error(`Path already exists: ${normalized}`);
+      if (nodes.some(node => node.path === normalized)) throw new Error(`Файл або папка «${normalized}» уже існує. Оберіть іншу назву.`);
       await assertNoPendingRemoteDeletion(document.repositoryId, [normalized]);
       if (await database.notes.get(document.id) || await database.binaryDocuments.get(document.id)) {
         throw new Error(`Document already exists: ${document.id}`);
@@ -499,7 +499,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
       const parent = parentWorkspacePath(normalized);
       assertParentFolder(nodes, parent);
       if (nodes.some(node => node.path === normalized && node.documentId !== documentId)) {
-        throw new Error(`Path already exists: ${normalized}`);
+        throw new Error(`Файл або папка «${normalized}» уже існує. Оберіть іншу назву.`);
       }
       await assertNoPendingRemoteDeletion(repositoryId, [normalized]);
       const existing = nodes.find(node => node.documentId === documentId);
@@ -938,7 +938,7 @@ export async function applyRemoteWorkspaceRefresh(
             await markConflict(existingNode.documentId);
             continue;
           }
-          throw new Error(`Remote file path already exists locally: ${remote.path}`);
+          throw new Error(`Файл «${remote.path}» уже існує локально. Оберіть іншу назву.`);
         }
         const parentPath = await ensureParentFolders(remote.path);
         const id = makeId();
