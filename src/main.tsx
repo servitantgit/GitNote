@@ -28,24 +28,34 @@ function readCurrentTabSessionGeneration(): number | null {
   }
 }
 
-function consumeGitHubOAuthCallback(): boolean {
+async function consumeGitHubOAuthCallback(): Promise<boolean> {
   const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-  const token = params.get('gh_token');
-  if (token) {
+  const handle = params.get('gh_handoff');
+  if (handle) {
+    // Remove the handle from browser history before exchanging it.
+    window.history.replaceState(null, '', '/');
     try {
+      const response = await fetch('/auth/handoff', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ handle }),
+      });
+      if (!response.ok) throw new Error('Handoff redemption failed.');
+      const data = await response.json() as { access_token?: unknown };
+      if (typeof data.access_token !== 'string' || !data.access_token) {
+        throw new Error('Handoff returned no token.');
+      }
       const generation = database.getSessionGeneration();
       if (generation === null || !database.isSessionCurrent(generation)) {
         throw new Error('The previous GitNotes session is no longer valid.');
       }
-      window.sessionStorage.setItem(GITHUB_TOKEN_STORAGE_KEY, token);
+      window.sessionStorage.setItem(GITHUB_TOKEN_STORAGE_KEY, data.access_token);
       window.sessionStorage.setItem(GITHUB_REPOSITORY_PICKER_PENDING_KEY, 'true');
       window.sessionStorage.setItem(GITHUB_SESSION_GENERATION_STORAGE_KEY, String(generation));
     } catch {
       clearGitHubAccessToken();
-      window.history.replaceState(null, '', '/');
       return false;
     }
-    window.history.replaceState(null, '', '/');
     return true;
   }
 
@@ -57,10 +67,7 @@ function consumeGitHubOAuthCallback(): boolean {
   return true;
 }
 
-const githubAuthorized = consumeGitHubOAuthCallback();
-if (githubAuthorized && window.location.pathname === '/') {
-  window.history.replaceState(null, '', '/app');
-}
+let githubAuthorized = false;
 
 type AccountIdentityState =
   | { token: string; status: 'loading' }
@@ -188,8 +195,14 @@ function AppEntry() {
     : <LandingPage githubAuthorized={githubAuthorized && Boolean(token)} />;
 }
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <AppEntry />
-  </React.StrictMode>,
-);
+void consumeGitHubOAuthCallback().then(authorized => {
+  githubAuthorized = authorized;
+  if (githubAuthorized && window.location.pathname === '/') {
+    window.history.replaceState(null, '', '/app');
+  }
+  ReactDOM.createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <AppEntry />
+    </React.StrictMode>,
+  );
+});

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { mockOAuthHandoff } from './authenticated-workspace';
 
 test('shows the GitNotes landing page and clear entry points', async ({ page }) => {
   await page.goto('/');
@@ -25,6 +26,7 @@ test('does not mount the workspace on /app without a GitHub session', async ({ p
 });
 
 test('routes GitHub OAuth directly to repository and branch selection, then opens the imported workspace', async ({ page }) => {
+  await mockOAuthHandoff(page);
   await page.route('https://api.github.com/**', async route => {
     if (route.request().method() === 'OPTIONS') {
       await route.fulfill({ status: 204, headers: {
@@ -58,7 +60,7 @@ test('routes GitHub OAuth directly to repository and branch selection, then open
     }
   });
 
-  await page.goto('/#gh_token=example-access-token');
+  await page.goto('/#gh_handoff=example-access-token');
 
   await expect(page).toHaveURL(/\/app$/);
   await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();

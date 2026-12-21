@@ -30,3 +30,15 @@ export async function authenticateTestUser(page: Page): Promise<void> {
     });
   });
 }
+
+/** Mock the A-12 handoff redemption: the fragment handle maps to the same test token. */
+export async function mockOAuthHandoff(page: Page): Promise<void> {
+  await page.route('**/auth/handoff', async route => {
+    const body = route.request().postDataJSON() as { handle?: string };
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ access_token: body.handle ?? '' }),
+    });
+  });
+}
