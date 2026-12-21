@@ -41,6 +41,7 @@ A moved binary/file with no inbound links therefore produces no unrelated Markdo
 - Source version is stored with each document/edge and refreshed with document writes.
 - A missing index version triggers a full one-time rebuild rather than treating an empty index as authoritative.
 - A changed GitHub manifest HEAD triggers a new branch index build so remote-only content changes are reflected.
+- Rename/move index maintenance (re-keying remote-only documents, removing old paths, re-indexing rewritten notes) runs inside the same IndexedDB transaction as the VFS relocation. An interruption rolls the whole move back instead of leaving moved files with a stale index.
 - The index is an optimization, not a replacement for the existing parser or path validation.
 
 ## Tests

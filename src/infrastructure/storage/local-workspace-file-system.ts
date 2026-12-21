@@ -708,17 +708,19 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
           }
         }
       }
+
+      // Index maintenance is part of the same transaction as the VFS move:
+      // an interruption must not leave moved files with a stale index.
+      for (const moved of movedRemoteMarkdownPaths) {
+        await relocateWorkspaceMarkdownIndexDocument(
+          repositoryId, branch, moved.previousPath, moved.nextPath, relocationPathChanges,
+        );
+      }
+      for (const { note, previousPath } of changedNotes) {
+        if (previousPath !== note.path) await removeWorkspaceMarkdownIndexNote(repositoryId, previousPath);
+        await indexWorkspaceMarkdownNote(note);
+      }
     });
-    const branch = await resolveWorkspaceLinkIndexBranch(repositoryId);
-    for (const moved of movedRemoteMarkdownPaths) {
-      await relocateWorkspaceMarkdownIndexDocument(
-        repositoryId, branch, moved.previousPath, moved.nextPath, relocationPathChanges,
-      );
-    }
-    for (const { note, previousPath } of changedNotes) {
-      if (previousPath !== note.path) await removeWorkspaceMarkdownIndexNote(repositoryId, previousPath);
-      await indexWorkspaceMarkdownNote(note);
-    }
     return { updatedNotePaths: [...new Set(changedNotes.map(({ note }) => note.path).filter((path): path is string => Boolean(path)))] };
   }
 }
