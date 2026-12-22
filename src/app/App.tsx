@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppShell } from './AppShell';
 import { AppHeader } from './AppHeader';
+import { warmRemoteSearchIndex } from '../modules/search/search-service';
 import { AppSidebar } from './AppSidebar';
 import { AppOverlays } from './AppOverlays';
 import { AppWorkspace } from './AppWorkspace';
@@ -114,6 +115,7 @@ export function App() {
   const [attachmentsNoteId, setAttachmentsNoteId] = useState<string | null>(null);
   const [notes, setNotes] = useState<DocumentRecord[]>([]);
   const [fileNodes, setFileNodes] = useState<WorkspaceFileNode[]>([]);
+  const [searchWarmup, setSearchWarmup] = useState<{ completed: number; total: number } | null>(null);
   const workingTree = useWorkingTree();
   const {
     changes: workingTreeChanges,
@@ -355,6 +357,47 @@ export function App() {
     setRemoteInspection(null);
     setRemoteCheckError(null);
   }, [activeRepositoryId]);
+
+  // Background search-cache warmup: index unopened remote files right after
+  // a GitHub workspace opens, so the first search is instant instead of
+  // waiting for indexing. SHA cache makes repeat opens nearly free; a
+  // repository switch cancels the stale run via isCurrent.
+  useEffect(() => {
+    if (activeRepositoryId === LOCAL_REPOSITORY_ID || fileNodes.length === 0) return;
+    let current = true;
+    const repositoryId = activeRepositoryId;
+    const branch = activeRepository.selectedBranch ?? activeRepository.defaultBranch;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        const token = readGitHubAccessToken();
+        if (!token || !current) return;
+        const manifest = await remoteManifestStore.get(repositoryId, branch).catch(() => null);
+        if (!manifest || !current) return;
+        const client = new GitHubClient(token, activeRepository.owner, activeRepository.name);
+        const materializedPaths = new Set([
+          ...notes.filter(note => note.repositoryId === repositoryId).map(note => note.path).filter(Boolean) as string[],
+          ...fileNodes.filter(node => node.documentId).map(node => node.path),
+        ]);
+        await warmRemoteSearchIndex(repositoryId, materializedPaths, {
+          files: manifest.files,
+          readTextBlob: async (sha: string) =>
+            new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes((await client.getBlobBase64(sha)).contentBase64)),
+        }, {
+          isCurrent: () => current,
+          onProgress: progress => {
+            if (current && progress.total > 0 && progress.completed < progress.total) {
+              setSearchWarmup({ completed: progress.completed, total: progress.total });
+            }
+          },
+        }).catch(() => undefined);
+        if (current) setSearchWarmup(null);
+      })();
+    }, 600);
+    return () => { current = false; window.clearTimeout(timer); setSearchWarmup(null); };
+    // notes/fileNodes intentionally not deps: warmup runs once per workspace
+    // open; dedupe in warmRemoteSearchIndex guards repeats.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeRepositoryId, activeRepository.selectedBranch, fileNodes.length > 0]);
 
   const requestWorkspacePrompt = useCallback((options: Omit<Extract<WorkspaceActionDialogRequest, { type: 'prompt' }>, 'id' | 'type'>) => new Promise<string | null>(resolve => {
     workspaceDialogResolverRef.current = result => resolve(typeof result === 'string' ? result : null);
@@ -1326,6 +1369,7 @@ export function App() {
             : saveState === 'saved' && Object.values(binaryUiState).some(state => state.dirty) ? 'pending'
             : saveState,
           unpublishedCount: isRemoteRepository ? workingTreeChanges.length : 0,
+          searchWarmup,
           onOpenWorkingTree: () => { setSidebarOpen(true); setSidebarView('git'); },
         }}
         search={{ disabled: saveState === 'loading', onOpen: () => setSearchOpen(true) }}
@@ -1616,8 +1660,8 @@ export function App() {
             const client = new GitHubClient(token, activeRepository.owner, activeRepository.name);
             return {
               files: manifest.files,
-              readTextBlob: async (sha: string) =>
-                new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes((await client.getBlobBase64(sha)).contentBase64)),
+              readTextBlob: async (sha: string, options?: { force?: boolean }) =>
+                new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes((await client.getBlobBase64(sha, options)).contentBase64)),
             };
           },
           onClose: () => setSearchOpen(false),

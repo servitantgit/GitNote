@@ -168,6 +168,38 @@ describe('GitHubClient', () => {
     expect(base64ToBytes(blob.contentBase64)).toEqual(new Uint8Array([0, 1, 2, 255]));
   });
 
+  it('dedupes blob fetches across client instances by repository and SHA', async () => {
+    const fetcher = vi.fn().mockImplementation(async () => response({
+      encoding: 'base64',
+      content: 'aGVsbG8=',
+      size: 5,
+    }));
+    // Warmup and file materialization construct separate clients.
+    const warmupClient = new GitHubClient('token', 'owner', 'notes', fetcher);
+    const openClient = new GitHubClient('token', 'owner', 'notes', fetcher);
+    const [a, b] = await Promise.all([
+      warmupClient.getBlobBase64('shared-blob-sha'),
+      openClient.getBlobBase64('shared-blob-sha'),
+    ]);
+    expect(a).toEqual(b);
+    // Completed small blobs stay cached for a later open.
+    await openClient.getBlobBase64('shared-blob-sha');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    // Manual force refresh bypasses the cache.
+    await openClient.getBlobBase64('shared-blob-sha', { force: true });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not cache failed blob fetches', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(response({ message: 'boom' }, 500))
+      .mockResolvedValueOnce(response({ encoding: 'base64', content: 'aGVsbG8=', size: 5 }));
+    const client = new GitHubClient('token', 'owner', 'notes', fetcher);
+    await expect(client.getBlobBase64('flaky-blob-sha')).rejects.toThrow('boom');
+    await expect(client.getBlobBase64('flaky-blob-sha')).resolves.toEqual({ contentBase64: 'aGVsbG8=', size: 5 });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
   it('loads read-only commit history for the selected branch with bounded pagination', async () => {
     const fetcher = vi.fn().mockResolvedValue(response([{
       sha: 'commit-sha',

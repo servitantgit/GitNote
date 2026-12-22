@@ -151,6 +151,18 @@ export class GitHubConflictError extends Error {
 const API_BASE = 'https://api.github.com';
 const API_VERSION = '2022-11-28';
 
+// Blob content is immutable for a given SHA. Search warmup and file
+// materialization create separate GitHubClient instances, so the in-flight /
+// recently-completed cache must be shared across instances or both download
+// the same blob. Keyed by token+repository+SHA so a different account never
+// receives another account's cached private content. Bounded and size-capped:
+// only blobs up to the remote-search limit stay cached after completion;
+// larger blobs are deduped only while in flight. Failures are evicted.
+type BlobResult = { contentBase64: string; size: number };
+const blobRequests = new Map<string, Promise<BlobResult>>();
+const MAX_CACHED_BLOBS = 32;
+const MAX_CACHED_BLOB_BYTES = 2 * 1024 * 1024;
+
 export class GitHubClient {
   private readonly fetcher: typeof fetch;
 
@@ -326,14 +338,41 @@ export class GitHubClient {
     return (await this.getRepositorySnapshot(branch)).files;
   }
 
-  async getBlobBase64(sha: string): Promise<{ contentBase64: string; size: number }> {
-    const blob = await (await this.request(
-      `${this.repositoryPath()}/git/blobs/${encodeURIComponent(sha)}`,
-    )).json() as { content?: string; encoding?: string; size?: number };
-    if (blob.encoding !== 'base64' || typeof blob.content !== 'string') {
-      throw new Error('GitHub returned a blob that is not base64 encoded.');
+  async getBlobBase64(sha: string, options: { force?: boolean } = {}): Promise<BlobResult> {
+    const repositoryPath = this.repositoryPath();
+    const key = [this.token, repositoryPath, sha].join('\u0000');
+    if (!options.force) {
+      const existing = blobRequests.get(key);
+      if (existing) {
+        // Refresh LRU position.
+        blobRequests.delete(key);
+        blobRequests.set(key, existing);
+        return existing;
+      }
     }
-    return { contentBase64: blob.content.replace(/\s/g, ''), size: blob.size ?? 0 };
+    const request = (async (): Promise<BlobResult> => {
+      const blob = await (await this.request(
+        `${repositoryPath}/git/blobs/${encodeURIComponent(sha)}`,
+      )).json() as { content?: string; encoding?: string; size?: number };
+      if (blob.encoding !== 'base64' || typeof blob.content !== 'string') {
+        throw new Error('GitHub returned a blob that is not base64 encoded.');
+      }
+      return { contentBase64: blob.content.replace(/\s/g, ''), size: blob.size ?? 0 };
+    })();
+    blobRequests.set(key, request);
+    while (blobRequests.size > MAX_CACHED_BLOBS) {
+      const oldest = blobRequests.keys().next().value;
+      if (oldest === undefined || oldest === key) break;
+      blobRequests.delete(oldest);
+    }
+    request.then(result => {
+      if (result.size > MAX_CACHED_BLOB_BYTES && blobRequests.get(key) === request) {
+        blobRequests.delete(key);
+      }
+    }, () => {
+      if (blobRequests.get(key) === request) blobRequests.delete(key);
+    });
+    return request;
   }
 
   async listRepositoryCommits(branch: string, page = 1): Promise<GitHubCommitSummary[]> {

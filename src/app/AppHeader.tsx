@@ -20,6 +20,7 @@ interface AppHeaderProps {
     saveState?: 'loading' | 'saved' | 'pending' | 'saving' | 'error';
     unpublishedCount?: number;
     onOpenWorkingTree?: () => void;
+    searchWarmup?: { completed: number; total: number } | null;
   };
   search: {
     disabled: boolean;
@@ -43,7 +44,7 @@ interface AppHeaderProps {
 export function AppHeader({ navigation, repository, activity, search, account }: AppHeaderProps) {
   const { sidebarOpen, onToggleSidebar } = navigation;
   const { name, isRemote, isPrivate, pickerOpen, onOpenPicker } = repository;
-  const { busy, saveState, unpublishedCount = 0, onOpenWorkingTree } = activity;
+  const { busy, saveState, unpublishedCount = 0, onOpenWorkingTree, searchWarmup } = activity;
   const { menuRef, open, onToggle, onHelp, onSettings, onLogout, hasGitHubToken, login, avatarUrl, logoutDisabled, logoutLabel } = account;
 
   return (
@@ -75,6 +76,12 @@ export function AppHeader({ navigation, repository, activity, search, account }:
                       onClick={onOpenWorkingTree}>
                       {unpublishedChangesLabel(unpublishedCount)}
                     </button>
+                  )}
+                  {searchWarmup && (
+                    <span className="save-status" role="status" data-testid="search-warmup-status"
+                      title="Пошуковий індекс готується у фоні. Можна працювати далі.">
+                      Індекс пошуку: {searchWarmup.completed}/{searchWarmup.total}
+                    </span>
                   )}
                   <div className="top-actions">
                     <button className="icon-button" aria-label="Пошук у робочому просторі" title="Пошук у поточному робочому просторі" onClick={() => search.onOpen()} disabled={search.disabled}><Search size={18} /></button>
