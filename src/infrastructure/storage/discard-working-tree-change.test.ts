@@ -138,3 +138,19 @@ describe('discardWorkingTreeChange', () => {
     expect(fetchBase).not.toHaveBeenCalled();
   });
 });
+
+describe('discardWorkingTreeChange phantom link rewrites', () => {
+  it('clears a dependent note rewritten back to its published content', async () => {
+    records.notes.set('dep-1', {
+      id: 'dep-1', repositoryId, title: 'dep', path: 'dep.md',
+      content: '# Published\n', baseSha: 'dep-blob', syncState: 'dirty', createdAt: 1, updatedAt: 2,
+    });
+    fileSystemMock.rename.mockResolvedValue({ updatedNotePaths: ['dep.md'] });
+    await discardWorkingTreeChange(repositoryId, change({
+      kind: 'renamed', documentKind: 'binary', path: 'assets/renamed.bin',
+      previousPath: 'assets/rename.bin', baseSha: 'rename-blob', remoteOnly: true,
+    }), fetchBase);
+    expect(fetchBase).toHaveBeenCalledWith('dep-blob');
+    expect(records.notes.get('dep-1')).toMatchObject({ syncState: 'clean' });
+  });
+});

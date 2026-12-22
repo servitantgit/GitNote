@@ -44,7 +44,8 @@ export async function discardWorkingTreeChange(
 
   if (change.remoteOnly) {
     if (change.kind === 'renamed' && change.previousPath) {
-      await relocateBack(repositoryId, change.path, change.previousPath);
+      const updatedNotePaths = await relocateBack(repositoryId, change.path, change.previousPath);
+      await clearPhantomLinkRewrites(repositoryId, updatedNotePaths, fetchBaseBlob);
       return {};
     }
     if (change.kind === 'deleted') {
@@ -60,7 +61,8 @@ export async function discardWorkingTreeChange(
   }
 
   if (change.kind === 'renamed' && change.previousPath) {
-    await relocateBack(repositoryId, change.path, change.previousPath);
+    const updatedNotePaths = await relocateBack(repositoryId, change.path, change.previousPath);
+    await clearPhantomLinkRewrites(repositoryId, updatedNotePaths, fetchBaseBlob);
     if (!change.modifiedAfterRename) return { updatedDocumentId: change.documentId };
     // Fall through to content revert at the restored path.
     await revertContent(repositoryId, { ...change, path: change.previousPath }, fetchBaseBlob);
@@ -81,17 +83,45 @@ export async function discardWorkingTreeChange(
 }
 
 /** Moves a file back to its published path via VFS rename/move primitives. */
-async function relocateBack(repositoryId: string, currentPath: string, previousPath: string): Promise<void> {
-  if (currentPath === previousPath) return;
+async function relocateBack(repositoryId: string, currentPath: string, previousPath: string): Promise<string[]> {
+  if (currentPath === previousPath) return [];
   const currentParent = parentWorkspacePath(currentPath);
   const previousParent = parentWorkspacePath(previousPath);
+  const updatedNotePaths: string[] = [];
   let path = currentPath;
   if (currentParent !== previousParent) {
-    await workspaceFileSystem.move(repositoryId, path, previousParent);
+    const result = await workspaceFileSystem.move(repositoryId, path, previousParent);
+    updatedNotePaths.push(...(result?.updatedNotePaths ?? []));
     path = previousParent ? `${previousParent}/${workspacePathName(currentPath)}` : workspacePathName(currentPath);
   }
   if (path !== previousPath) {
-    await workspaceFileSystem.rename(repositoryId, path, workspacePathName(previousPath));
+    const result = await workspaceFileSystem.rename(repositoryId, path, workspacePathName(previousPath));
+    updatedNotePaths.push(...(result?.updatedNotePaths ?? []));
+  }
+  return [...new Set(updatedNotePaths)];
+}
+
+/**
+ * Relocating back rewrites Markdown links in dependent notes and marks them
+ * dirty, even when the rewrite returns them byte-identical to the published
+ * version. Clear that phantom change: a dependent whose content again equals
+ * its base blob is clean, not an unpublished change.
+ */
+async function clearPhantomLinkRewrites(
+  repositoryId: string,
+  updatedNotePaths: string[],
+  fetchBaseBlob: (sha: string) => Promise<Uint8Array>,
+): Promise<void> {
+  for (const path of updatedNotePaths) {
+    const note = (await database.notes.where('repositoryId').equals(repositoryId).toArray())
+      .find(item => item.path === path);
+    if (!note || note.syncState !== 'dirty' || !note.baseSha) continue;
+    const base = new TextDecoder('utf-8', { fatal: true }).decode(await fetchBaseBlob(note.baseSha));
+    if (base !== note.content) continue;
+    note.syncState = 'clean';
+    note.updatedAt = Date.now();
+    await database.notes.put(note);
+    await indexWorkspaceMarkdownNote(note);
   }
 }
 
