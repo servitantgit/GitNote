@@ -1370,6 +1370,19 @@ export function App() {
             const after = change.kind === 'deleted' ? '' : (note?.content ?? before);
             return { before, after };
           },
+          onLoadConflictDiff: async change => {
+            const textPath = /\.(md|markdown|mdown|mkd|txt|html?|json|ya?ml|csv)$/i.test(change.path);
+            if (!textPath) return { binary: true as const };
+            const note = notes.find(n => n.path === change.path);
+            let remote = '';
+            if (change.remoteSha && activeRepository) {
+              const token = readGitHubAccessToken();
+              if (!token) throw new Error('no token');
+              const client = new GitHubClient(token, activeRepository.owner, activeRepository.name);
+              remote = new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes((await client.getBlobBase64(change.remoteSha)).contentBase64));
+            }
+            return { local: note?.content ?? '', remote };
+          },
           remoteChanges: remoteInspection?.changes,
           remoteHeadChanged: remoteInspection?.hasNewCommits,
           remoteChecked: Boolean(remoteInspection),

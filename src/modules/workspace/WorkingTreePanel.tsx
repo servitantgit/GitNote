@@ -24,6 +24,7 @@ interface Props {
   onResolveRemoteChange?: (change: RemoteRepositoryChange, resolution: RemoteConflictResolution) => void;
   resolvingRemoteChangeId?: string | null;
   onLoadDiff?: (change: WorkingTreeChange) => Promise<{ before: string; after: string } | { binary: true }>;
+  onLoadConflictDiff?: (change: RemoteRepositoryChange) => Promise<{ local: string; remote: string } | { binary: true }>;
 }
 
 function changeLabel(change: WorkingTreeChange): string {
@@ -128,9 +129,57 @@ function ChangeDiffDialog({ change, onLoadDiff, onClose }: { change: WorkingTree
   );
 }
 
-export function WorkingTreePanel({ changes, loading = false, error = null, notice = null, committing = false, onCommit, onShowHistory, remoteChanges = [], remoteHeadChanged = false, remoteChecked = false, remoteChecking = false, remoteError = null, onCheckRemote, onRefreshRemote, onResolveRemoteChange, resolvingRemoteChangeId = null, onLoadDiff }: Props) {
+
+function ConflictDiffDialog({ change, onLoadConflictDiff, onResolve, onClose }: {
+  change: RemoteRepositoryChange;
+  onLoadConflictDiff: NonNullable<Props['onLoadConflictDiff']>;
+  onResolve?: Props['onResolveRemoteChange'];
+  onClose: () => void;
+}) {
+  const dialogRef = useModalDialog<HTMLElement>();
+  const [state, setState] = useState<'loading' | 'binary' | 'error' | { local: string; remote: string }>('loading');
+  useEffect(() => { let live = true; onLoadConflictDiff(change).then(r => { if (live) setState('binary' in r ? 'binary' : r); }).catch(() => { if (live) setState('error'); }); return () => { live = false; }; }, [change, onLoadConflictDiff]);
+  const resolve = (resolution: RemoteConflictResolution) => { onClose(); onResolve?.(change, resolution); };
+  return (
+    <div className="commit-preview-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}
+      onKeyDown={e => { if (e.key === 'Escape') onClose(); }}>
+      <section ref={dialogRef} className="commit-preview-dialog" role="dialog" aria-modal="true" aria-label={`Конфлікт файлу ${change.path}`} tabIndex={-1}>
+        <header className="commit-preview-header">
+          <div><strong>{change.path}</strong><span>Конфлікт: ваша версія проти версії на GitHub</span></div>
+          <button type="button" className="icon-button" aria-label="Закрити вікно" onClick={onClose}><X size={18} /></button>
+        </header>
+        <div className="commit-preview-content">
+          <p className="commit-preview-notice">Файл змінено і у вас, і на GitHub. Червоні рядки є тільки у <strong>версії на GitHub</strong>, зелені — тільки у <strong>вашій версії</strong>.</p>
+          {state === 'loading' ? <p className="commit-preview-notice">Завантаження обох версій…</p>
+            : state === 'binary' ? <p className="commit-preview-notice">Бінарний файл: текстовий diff недоступний. Оберіть версію за назвою й часом змін.</p>
+            : state === 'error' ? <p className="commit-preview-notice">Не вдалося завантажити версію з GitHub. Перевірте з’єднання і спробуйте ще раз.</p>
+            : state.local === state.remote ? <p className="commit-preview-notice">Вміст обох версій однаковий.</p>
+            : <div className="commit-history-patch" role="region" aria-label={`Diff конфлікту ${change.path}`}>
+                <div className="commit-history-diff-line hunk"><span /><span /><code>--- Версія на GitHub</code></div>
+                <div className="commit-history-diff-line hunk"><span /><span /><code>+++ Ваша версія</code></div>
+                {unifiedDiff(state.remote, state.local).map((line, index) => (
+                  <div key={index} className={`commit-history-diff-line ${line.kind}`}>
+                    <span>{line.oldLine ?? ''}</span><span>{line.newLine ?? ''}</span><code>{line.text}</code>
+                  </div>))}
+              </div>}
+          <p className="commit-preview-notice"><strong>Залишити вашу версію</strong> — зміни з GitHub для цього файлу буде відкинуто, ваш текст лишиться і його можна буде опублікувати. <strong>Прийняти версію GitHub</strong> — ваш текст цього файлу буде замінено і втрачено назавжди.</p>
+        </div>
+        <footer className="commit-preview-footer">
+          <button type="button" className="secondary" onClick={onClose}>Скасувати</button>
+          {onResolve && <>
+            <button type="button" className="secondary" onClick={() => resolve('keep-local')}>Залишити вашу версію</button>
+            <button type="button" className="secondary" onClick={() => resolve('take-remote')}>{change.kind === 'deleted' ? 'Видалити вашу версію' : 'Прийняти версію GitHub'}</button>
+          </>}
+        </footer>
+      </section>
+    </div>
+  );
+}
+
+export function WorkingTreePanel({ changes, loading = false, error = null, notice = null, committing = false, onCommit, onShowHistory, remoteChanges = [], remoteHeadChanged = false, remoteChecked = false, remoteChecking = false, remoteError = null, onCheckRemote, onRefreshRemote, onResolveRemoteChange, resolvingRemoteChangeId = null, onLoadDiff, onLoadConflictDiff }: Props) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [diffChange, setDiffChange] = useState<WorkingTreeChange | null>(null);
+  const [conflictChange, setConflictChange] = useState<RemoteRepositoryChange | null>(null);
   const added = changes.filter(change => change.kind === 'added').length;
   const modified = changes.filter(change => change.kind === 'modified' || (change.kind === 'renamed' && change.modifiedAfterRename)).length;
   const deleted = changes.filter(change => change.kind === 'deleted').length;
@@ -209,6 +258,9 @@ export function WorkingTreePanel({ changes, loading = false, error = null, notic
                       {change.conflictsWithLocal && <>
                         <span className="remote-conflict-label">Конфлікт із локальними змінами</span>
                         {onResolveRemoteChange && <span className="remote-conflict-actions">
+                          {onLoadConflictDiff && <button type="button" className="remote-conflict-keep" aria-label={`Порівняти версії ${change.path}`}
+                            disabled={remoteChecking || committing || Boolean(resolvingRemoteChangeId)}
+                            onClick={() => setConflictChange(change)}>Порівняти версії</button>}
                           <button type="button" className="remote-conflict-keep" aria-label={`Залишити локальну версію ${change.path}`}
                             disabled={remoteChecking || committing || Boolean(resolvingRemoteChangeId)}
                             onClick={() => onResolveRemoteChange(change, 'keep-local')}>
@@ -231,6 +283,7 @@ export function WorkingTreePanel({ changes, loading = false, error = null, notic
       </section>
       {previewOpen && <CommitPreviewDialog changes={changes} onClose={() => setPreviewOpen(false)} />}
       {diffChange && onLoadDiff && <ChangeDiffDialog change={diffChange} onLoadDiff={onLoadDiff} onClose={() => setDiffChange(null)} />}
+      {conflictChange && onLoadConflictDiff && <ConflictDiffDialog change={conflictChange} onLoadConflictDiff={onLoadConflictDiff} onResolve={onResolveRemoteChange} onClose={() => setConflictChange(null)} />}
     </>
   );
 }
