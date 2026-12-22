@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Search, X, FileText } from 'lucide-react';
+import { Search, X, FileText, RefreshCw } from 'lucide-react';
 import type { DocumentRecord } from '../../core/domain/document-source';
 import type { WorkspaceFileNode } from '../../core/domain/workspace-file-system';
 import { searchWorkspaceDocuments, type RemoteSearchSource, type WorkspaceSearchReport, type WorkspaceSearchResult } from './search-service';
@@ -24,7 +24,7 @@ export function SearchDialog({ repositoryId, notes, fileNodes = [], loadRemoteSo
 
   const searchSequenceRef = useRef(0);
 
-  const runSearchTerm = async (term: string) => {
+  const runSearchTerm = async (term: string, forceRemoteRefresh = false) => {
     const sequence = ++searchSequenceRef.current;
     setSearching(true);
     setError(null);
@@ -33,7 +33,7 @@ export function SearchDialog({ repositoryId, notes, fileNodes = [], loadRemoteSo
       const remote = loadRemoteSource ? await loadRemoteSource().catch(() => null) : null;
       const next = await searchWorkspaceDocuments(repositoryId, notes, term, progressUpdate => {
         if (searchSequenceRef.current === sequence) setProgress(progressUpdate);
-      }, fileNodes, remote);
+      }, fileNodes, remote, { forceRemoteRefresh });
       if (searchSequenceRef.current === sequence) setReport(next);
     } catch (cause) {
       if (searchSequenceRef.current === sequence) {
@@ -84,6 +84,13 @@ export function SearchDialog({ repositoryId, notes, fileNodes = [], loadRemoteSo
           <button type="submit" disabled={!query.trim() || searching}>
             <Search size={15} />Знайти
           </button>
+          {loadRemoteSource && (
+            <button type="button" disabled={searching}
+              title="Перечитати файли з GitHub і перебудувати пошуковий індекс"
+              onClick={() => { const term = query.trim(); if (term) void runSearchTerm(term, true); }}>
+              <RefreshCw size={15} />Оновити індекс
+            </button>
+          )}
         </form>
         <div className="workspace-search-body" aria-live="polite">
           {searching && (

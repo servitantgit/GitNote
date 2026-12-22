@@ -37,7 +37,7 @@ vi.mock('../../infrastructure/storage/local-document-source', () => ({
   binaryDocumentSource: { list: binaryDocumentList, read: vi.fn() },
 }));
 
-import { findTextMatches, searchWorkspaceDocuments } from './search-service';
+import { findTextMatches, searchWorkspaceDocuments, warmRemoteSearchIndex } from './search-service';
 
 function note(id: string, repositoryId: string, content: string) {
   return {
@@ -99,6 +99,38 @@ describe('workspace-scoped document search', () => {
     const second = await searchWorkspaceDocuments('github:owner/repo#main', [], 'needle', undefined, [], remote);
     expect(second.results.map(result => result.path)).toEqual(['docs/agent.md']);
     expect(readTextBlob).toHaveBeenCalledTimes(1);
+  });
+
+  it('warmup indexes unopened remote files once and dedupes concurrent runs', async () => {
+    const readTextBlob = vi.fn(async () => 'warm needle');
+    const remote = {
+      files: [{ path: 'docs/agent.md', sha: 'sha-1', size: 11, kind: 'note' as const }],
+      readTextBlob,
+    };
+    const [a, b] = await Promise.all([
+      warmRemoteSearchIndex('github:owner/repo#main', new Set(), remote),
+      warmRemoteSearchIndex('github:owner/repo#main', new Set(), remote),
+    ]);
+    expect(a).toBe(b);
+    expect(readTextBlob).toHaveBeenCalledTimes(1);
+    // Search after warmup needs no fetch.
+    const report = await searchWorkspaceDocuments('github:owner/repo#main', [], 'needle', undefined, [], remote);
+    expect(report.results.map(result => result.path)).toEqual(['docs/agent.md']);
+    expect(readTextBlob).toHaveBeenCalledTimes(1);
+    // Manual force refresh refetches despite matching SHA.
+    await warmRemoteSearchIndex('github:owner/repo#main', new Set(), remote, { force: true });
+    expect(readTextBlob).toHaveBeenCalledTimes(2);
+  });
+
+  it('stale warmup stops fetching after a repository switch', async () => {
+    const readTextBlob = vi.fn(async () => 'warm needle');
+    const remote = {
+      files: [{ path: 'docs/agent.md', sha: 'sha-1', size: 11, kind: 'note' as const }],
+      readTextBlob,
+    };
+    const report = await warmRemoteSearchIndex('github:owner/repo#main', new Set(), remote, { isCurrent: () => false });
+    expect(report.cancelled).toBe(true);
+    expect(readTextBlob).not.toHaveBeenCalled();
   });
 
   it('scopes the one-character fallback query to the requested workspace', async () => {

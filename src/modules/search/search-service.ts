@@ -254,20 +254,41 @@ export interface RemoteSearchSource {
 const MAX_REMOTE_SEARCH_FILE_BYTES = 2 * 1024 * 1024;
 const REMOTE_SEARCH_CONCURRENCY = 4;
 
+export interface RemoteSearchWarmupOptions {
+  onProgress?: (progress: WorkspaceSearchProgress) => void;
+  /** Return false after a repository switch: stop fetching, keep what is cached. */
+  isCurrent?: () => boolean;
+  /** Manual refresh: refetch even when the cached blob SHA matches. */
+  force?: boolean;
+}
+
+export interface RemoteSearchWarmupReport {
+  ids: Set<string>;
+  errors: string[];
+  completed: number;
+  total: number;
+  cancelled: boolean;
+}
+
+const remoteWarmupsInFlight = new Map<string, Promise<RemoteSearchWarmupReport>>();
+
 async function syncRemoteSearchIndex(
   repositoryId: string,
   materializedPaths: ReadonlySet<string>,
   remote: RemoteSearchSource,
-  onProgress?: (progress: WorkspaceSearchProgress) => void,
-): Promise<{ ids: Set<string>; errors: string[] }> {
+  options: RemoteSearchWarmupOptions = {},
+): Promise<RemoteSearchWarmupReport> {
+  const { onProgress, isCurrent, force } = options;
   const candidates = remote.files.filter(file =>
     file.kind === 'note' && !materializedPaths.has(file.path) && file.size <= MAX_REMOTE_SEARCH_FILE_BYTES);
   const ids = new Set<string>();
   const errors: string[] = [];
   let nextIndex = 0;
   let completed = 0;
+  let cancelled = false;
   const worker = async (): Promise<void> => {
     for (;;) {
+      if (isCurrent && !isCurrent()) { cancelled = true; return; }
       const index = nextIndex++;
       if (index >= candidates.length) return;
       const file = candidates[index];
@@ -275,7 +296,7 @@ async function syncRemoteSearchIndex(
       ids.add(id);
       try {
         const cached = await database.searchDocuments.get(id);
-        if (!cached || cached.sourceSha !== file.sha) {
+        if (force || !cached || cached.sourceSha !== file.sha) {
           const text = await remote.readTextBlob(file.sha);
           const name = file.path.split('/').pop() ?? file.path;
           await database.searchDocuments.put({
@@ -303,7 +324,39 @@ async function syncRemoteSearchIndex(
     { length: Math.min(REMOTE_SEARCH_CONCURRENCY, candidates.length) },
     () => worker(),
   ));
-  return { ids, errors };
+  return { ids, errors, completed, total: candidates.length, cancelled };
+}
+
+/**
+ * Background warmup of the remote full-text cache after a GitHub workspace
+ * opens, so the first search does not wait for indexing. Concurrent calls
+ * for the same repository join one run instead of duplicating blob fetches;
+ * a stale run (repository switched) stops fetching and never deletes entries.
+ */
+export function warmRemoteSearchIndex(
+  repositoryId: string,
+  materializedPaths: ReadonlySet<string>,
+  remote: RemoteSearchSource,
+  options: RemoteSearchWarmupOptions = {},
+): Promise<RemoteSearchWarmupReport> {
+  const existing = remoteWarmupsInFlight.get(repositoryId);
+  if (existing && !options.force) return existing;
+  const run = (async (): Promise<RemoteSearchWarmupReport> => {
+    if (existing) await existing.catch(() => undefined);
+    const report = await syncRemoteSearchIndex(repositoryId, materializedPaths, remote, options);
+    if (!report.cancelled) {
+      const indexedIds = await database.searchDocuments.where('repositoryId').equals(repositoryId).primaryKeys();
+      const staleRemoteIds = indexedIds.map(String).filter(id =>
+        id.startsWith(`remote-search:${repositoryId}:`) && !report.ids.has(id));
+      if (staleRemoteIds.length) await database.searchDocuments.bulkDelete(staleRemoteIds);
+    }
+    return report;
+  })();
+  remoteWarmupsInFlight.set(repositoryId, run);
+  void run.catch(() => undefined).finally(() => {
+    if (remoteWarmupsInFlight.get(repositoryId) === run) remoteWarmupsInFlight.delete(repositoryId);
+  });
+  return run;
 }
 
 export async function searchWorkspaceDocuments(
@@ -313,6 +366,7 @@ export async function searchWorkspaceDocuments(
   onProgress?: (progress: WorkspaceSearchProgress) => void,
   fileNodes: Array<{ id: string; repositoryId: string; path: string; name: string; kind: string; documentId?: string }> = [],
   remote?: RemoteSearchSource | null,
+  options: { forceRemoteRefresh?: boolean } = {},
 ): Promise<WorkspaceSearchReport> {
   const term = query.trim();
   if (!term) return { results: [], scannedCount: 0, skippedPdfCount: 0, errors: [] };
@@ -323,13 +377,11 @@ export async function searchWorkspaceDocuments(
       ...notes.filter(note => note.repositoryId === repositoryId).map(note => note.path).filter(Boolean) as string[],
       ...fileNodes.filter(node => node.documentId).map(node => node.path),
     ]);
-    const remoteSync = await syncRemoteSearchIndex(repositoryId, materializedPaths, remote, onProgress);
+    const remoteSync = await warmRemoteSearchIndex(repositoryId, materializedPaths, remote, {
+      onProgress,
+      force: options.forceRemoteRefresh,
+    });
     synced.errors.push(...remoteSync.errors);
-    // Drop remote entries for files that became materialized or disappeared.
-    const indexedIds = await database.searchDocuments.where('repositoryId').equals(repositoryId).primaryKeys();
-    const staleRemoteIds = indexedIds.map(String).filter(id =>
-      id.startsWith(`remote-search:${repositoryId}:`) && !remoteSync.ids.has(id));
-    if (staleRemoteIds.length) await database.searchDocuments.bulkDelete(staleRemoteIds);
   }
   const grams = createSearchGrams(term);
   let exactCandidates: LocalSearchDocument[];
