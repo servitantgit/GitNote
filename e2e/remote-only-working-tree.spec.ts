@@ -382,3 +382,83 @@ test('aborts a remote-only move when the inbound Markdown link scan fails', asyn
   await page.getByRole('tab', { name: 'Git' }).click();
   await expect(page.getByTestId('working-tree-panel')).toContainText('Усе опубліковано на GitHub');
 });
+
+test('discards an unpublished remote-only deletion and restores the file', async ({ page }) => {
+  const markdownBytes = Buffer.from('# Repository notes\n', 'utf8');
+  const blobRequests: string[] = [];
+  const remoteFiles = [
+    { path: 'README.md', type: 'blob', sha: 'readme-blob', size: markdownBytes.length, mode: '100644' },
+    { path: 'assets/delete.bin', type: 'blob', sha: 'delete-blob', size: 4, mode: '100644' },
+  ];
+
+  await page.addInitScript(() => {
+    sessionStorage.setItem('gitnotes.github.access-token', 'test-token');
+    sessionStorage.setItem('gitnotes.github.repository-picker-pending', 'true');
+  });
+
+  await page.route('https://api.github.com/**', async route => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS',
+        'access-control-allow-headers': 'authorization, x-github-api-version, accept, content-type',
+      }});
+      return;
+    }
+    const url = new URL(route.request().url());
+    const fulfillJson = (json: unknown, status = 200) => route.fulfill({
+      status, json, headers: { 'access-control-allow-origin': '*' },
+    });
+    if (url.pathname === '/user') {
+      await fulfillJson({ id: 12345, login: 'owner', name: 'Test Owner', avatar_url: 'https://avatars.githubusercontent.com/u/12345' });
+    } else if (url.pathname === '/user/repos') {
+      await fulfillJson([{
+        id: 42, name: 'notes', full_name: 'owner/notes', private: true,
+        description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' },
+      }]);
+    } else if (url.pathname === '/repos/owner/notes/branches') {
+      await fulfillJson([{ name: 'main', commit: { sha: 'remote-head' } }]);
+    } else if (url.pathname === '/repos/owner/notes/git/ref/heads/main') {
+      await fulfillJson({ object: { sha: 'remote-head' } });
+    } else if (url.pathname === '/repos/owner/notes/git/commits/remote-head') {
+      await fulfillJson({ tree: { sha: 'remote-tree' } });
+    } else if (url.pathname === '/repos/owner/notes/git/trees/remote-tree') {
+      await fulfillJson({ tree: remoteFiles });
+    } else if (url.pathname.startsWith('/repos/owner/notes/git/blobs/')) {
+      blobRequests.push(url.pathname);
+      await fulfillJson({ encoding: 'base64', content: markdownBytes.toString('base64'), size: markdownBytes.length });
+    } else {
+      await fulfillJson({ message: `Unexpected endpoint: ${route.request().method()} ${url.pathname}` }, 404);
+    }
+  });
+
+  await page.goto('/app');
+  const repositoryDialog = page.getByRole('dialog', { name: 'Репозиторії GitHub' });
+  await expect(repositoryDialog).toBeVisible();
+  await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
+  await expect(repositoryDialog).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'assets', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'delete.bin', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Дії: delete.bin' }).click();
+  await page.getByRole('menu', { name: 'Дії для delete.bin' })
+    .getByRole('menuitem', { name: 'Видалити' }).click();
+  await page.getByRole('dialog', { name: 'Видалити файл?' })
+    .getByRole('button', { name: 'Видалити' }).click();
+  await expect(page.getByRole('button', { name: 'delete.bin', exact: true })).toHaveCount(0);
+
+  await expect(page.getByTestId('unpublished-badge')).toContainText('ще не опубліковано');
+  await page.getByTestId('unpublished-badge').click();
+  const workingTree = page.getByTestId('working-tree-panel');
+  await expect(workingTree).toContainText('Видалено');
+  await workingTree.getByRole('button', { name: 'Скасувати зміну assets/delete.bin' }).click();
+  const confirmation = page.getByRole('dialog', { name: 'Скасувати видалення файлу?' });
+  await expect(confirmation).toContainText('повернеться таким, яким він є на GitHub');
+  await confirmation.getByRole('button', { name: 'Відновити файл' }).click();
+
+  await expect(workingTree).toContainText('Усе опубліковано на GitHub');
+  await page.getByRole('tab', { name: 'Файли' }).click();
+  await page.getByRole('button', { name: 'assets', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'delete.bin', exact: true })).toBeVisible();
+  expect(blobRequests).not.toContain('/repos/owner/notes/git/blobs/delete-blob');
+});

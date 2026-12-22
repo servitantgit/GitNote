@@ -6,6 +6,7 @@ All notable changes to GitNotes are documented here.
 ## [Unreleased]
 
 ### Added
+- Discard one unpublished change per file in Working Tree («Скасувати зміну» with plain-Ukrainian confirmation): deleted files are restored from the published version, modified files revert to it, added files are removed, renames move back (links rewritten back); remote-only deletions/renames are dropped without downloading the file body. GitHub is never touched.
 - Pre-commit diff in Working Tree: clicking a changed file shows the unified diff against the base version (added/modified/deleted/renamed text files; binary files show a notice), so it is clear what will be committed before committing.
 - Pasting rich HTML (Word, web pages) into the Markdown editor converts headings, emphasis, links, lists and tables to Markdown, stripping Word mso markup; plain-text, image and paste-link behavior unchanged.
 

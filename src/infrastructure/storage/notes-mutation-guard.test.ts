@@ -23,6 +23,8 @@ const AUDITED_OCCURRENCES: Record<string, number> = {
   '/src/infrastructure/storage/local-workspace-file-system.ts': 12,
   // Conflict resolution re-indexes after applying the chosen version.
   '/src/infrastructure/storage/remote-workspace-conflicts.ts': 6,
+  // Discard unpublished change: reverts/restores a note to its base blob and re-indexes it.
+  '/src/infrastructure/storage/discard-working-tree-change.ts': 3,
 };
 
 const MUTATION = /(?:\.notes|\bnotesTable)\.(?:put|add|update|delete|bulkPut|bulkAdd|bulkDelete)\s*\(/g;
