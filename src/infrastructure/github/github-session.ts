@@ -32,6 +32,32 @@ export function readGitHubAccessToken(): string | null {
   }
 }
 
+const TOKEN_INVALID_EVENT = 'gitnotes:github-token-invalid';
+
+/**
+ * A 401 from any GitHub call means the stored token died mid-session
+ * (expired, revoked, or pushed out by newer logins on other devices).
+ * Notify the entry point so it can drop the session and offer sign-in
+ * instead of leaving a dead-end "Bad credentials" error in the workspace.
+ * Local IndexedDB data is untouched: unpublished changes survive re-login.
+ */
+export function notifyGitHubTokenInvalid(token: string): void {
+  try {
+    window.dispatchEvent(new CustomEvent(TOKEN_INVALID_EVENT, { detail: { token } }));
+  } catch {
+    // Non-browser context; the API error still propagates to the caller.
+  }
+}
+
+export function subscribeToGitHubTokenInvalid(onInvalid: (token: string) => void): () => void {
+  const listener = (event: Event) => {
+    const token = (event as CustomEvent<{ token?: unknown }>).detail?.token;
+    if (typeof token === 'string') onInvalid(token);
+  };
+  window.addEventListener(TOKEN_INVALID_EVENT, listener);
+  return () => window.removeEventListener(TOKEN_INVALID_EVENT, listener);
+}
+
 export function clearGitHubAccessToken(): void {
   try {
     window.sessionStorage.removeItem(GITHUB_TOKEN_STORAGE_KEY);
