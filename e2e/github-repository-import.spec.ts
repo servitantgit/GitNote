@@ -19,8 +19,8 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
   });
   const gitWrites: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
   const blobRequests: string[] = [];
-  let holdReadmeBlob = false;
-  let releaseReadmeBlob: (() => void) | null = null;
+  let holdBinaryBlob = false;
+  let releaseBinaryBlob: (() => void) | null = null;
   await page.route('https://api.github.com/**', async route => {
     if (route.request().method() === 'OPTIONS') {
       await route.fulfill({ status: 204, headers: {
@@ -53,11 +53,11 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
     } else if (url.pathname === `/repos/owner/notes/git/trees/${remoteTree}`) {
       await fulfillJson({ tree: remoteFiles });
     } else if (url.pathname === '/repos/owner/notes/git/blobs/readme-blob') {
-      if (holdReadmeBlob) await new Promise<void>(resolve => { releaseReadmeBlob = resolve; });
       await fulfillJson({ encoding: 'base64', content: markdownBytes.toString('base64'), size: markdownBytes.length });
     } else if (url.pathname === '/repos/owner/notes/git/blobs/linked-note-blob') {
       await fulfillJson({ encoding: 'base64', content: linkedMarkdownBytes.toString('base64'), size: linkedMarkdownBytes.length });
     } else if (url.pathname === '/repos/owner/notes/git/blobs/binary-blob') {
+      if (holdBinaryBlob) await new Promise<void>(resolve => { releaseBinaryBlob = resolve; });
       await fulfillJson({ encoding: 'base64', content: binaryBytes.toString('base64'), size: binaryBytes.length });
     } else if (url.pathname === '/repos/owner/notes/git/trees' && route.request().method() === 'POST') {
       await fulfillJson({ sha: 'commit-tree' });
@@ -96,7 +96,8 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
   await page.getByRole('button', { name: 'Дії: assets' }).click();
   await expect(page.getByRole('menu', { name: 'Дії для assets' })).toContainText('Перемістити до');
   await page.keyboard.press('Escape');
-  expect(blobRequests).toEqual([]);
+  // Search warmup may fetch the README body, but must not materialize notes/binaries.
+  await expect.poll(() => blobRequests).toEqual(['/repos/owner/notes/git/blobs/readme-blob']);
   const initialRemoteState = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('gitnote-local');
@@ -132,24 +133,27 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
   await largeFile.click();
   const largeFileWarning = page.getByRole('dialog', { name: 'Великий файл' });
   await expect(largeFileWarning).toContainText('60.0 MiB');
-  expect(blobRequests).toEqual([]);
+  expect(blobRequests).toEqual(['/repos/owner/notes/git/blobs/readme-blob']);
   await largeFileWarning.getByRole('button', { name: 'Скасувати' }).click();
   await expect(largeFileWarning).toHaveCount(0);
 
-  holdReadmeBlob = true;
-  await readme.click();
-  await expect(readme).toHaveAttribute('aria-busy', 'true');
-  await expect(readme).toBeDisabled();
+  holdBinaryBlob = true;
   await page.getByRole('button', { name: 'assets', exact: true }).click();
-  await page.getByRole('button', { name: 'data.bin', exact: true }).click();
+  const dataBin = page.getByRole('button', { name: 'data.bin', exact: true });
+  await dataBin.click();
+  await expect(dataBin).toHaveAttribute('aria-busy', 'true');
+  await expect(dataBin).toBeDisabled();
+  // README body is already cached by warmup: opening it must not refetch.
+  await readme.click();
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('README');
   await expect.poll(() => blobRequests).toEqual([
     '/repos/owner/notes/git/blobs/readme-blob',
     '/repos/owner/notes/git/blobs/binary-blob',
   ]);
-  await expect(page.getByRole('tab', { name: 'data.bin', exact: true })).toHaveAttribute('aria-selected', 'true');
-  releaseReadmeBlob?.();
-  holdReadmeBlob = false;
-  await expect(readme).toBeEnabled();
+  releaseBinaryBlob?.();
+  holdBinaryBlob = false;
+  await expect(dataBin).toBeEnabled();
+  await dataBin.click();
   await expect(page.getByRole('tab', { name: 'data.bin', exact: true })).toHaveAttribute('aria-selected', 'true');
   await readme.click();
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('README');

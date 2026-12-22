@@ -1660,8 +1660,8 @@ export function App() {
             const client = new GitHubClient(token, activeRepository.owner, activeRepository.name);
             return {
               files: manifest.files,
-              readTextBlob: async (sha: string) =>
-                new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes((await client.getBlobBase64(sha)).contentBase64)),
+              readTextBlob: async (sha: string, options?: { force?: boolean }) =>
+                new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes((await client.getBlobBase64(sha, options)).contentBase64)),
             };
           },
           onClose: () => setSearchOpen(false),

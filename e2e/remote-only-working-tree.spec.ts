@@ -145,10 +145,8 @@ test('moves, renames and deletes remote-only files in one atomic commit while re
   await versionDialog.getByRole('button', { name: 'Відкрити локальну' }).click();
   await expect(page.locator('.cm-content')).toContainText('[Download data](data.bin)');
   await expect(page.locator('.cm-content')).toContainText('[Other](assets/renamed.bin)');
-  expect(blobRequests).toEqual([
-    '/repos/owner/notes/git/blobs/readme-blob',
-    '/repos/owner/notes/git/blobs/readme-blob',
-  ]);
+  // Warmup/link-scan/open share one blob fetch by SHA.
+  expect(blobRequests).toEqual(['/repos/owner/notes/git/blobs/readme-blob']);
 
   await expect(page.getByTestId('unpublished-badge')).toContainText('ще не опубліковано');
   await page.getByTestId('unpublished-badge').click();
@@ -176,10 +174,8 @@ test('moves, renames and deletes remote-only files in one atomic commit while re
     expect.objectContaining({ path: 'README.md', sha: 'rewritten-readme-blob' }),
   ]));
   expect(gitWrites.filter(write => write.method === 'POST' && write.path.endsWith('/git/commits'))).toHaveLength(1);
-  expect(blobRequests).toEqual([
-    '/repos/owner/notes/git/blobs/readme-blob',
-    '/repos/owner/notes/git/blobs/readme-blob',
-  ]);
+  // Warmup/link-scan/open share one blob fetch by SHA.
+  expect(blobRequests).toEqual(['/repos/owner/notes/git/blobs/readme-blob']);
 
   // Simulate a later remote commit with the same moved path, then refresh the manifest.
   remoteHead = 'external-head';

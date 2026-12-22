@@ -58,7 +58,9 @@ test('renders a remote-only repository image from Markdown and caches the origin
   await expect(docsFolder).toBeVisible();
   await docsFolder.click();
   await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
-  expect(blobRequests).toEqual([]);
+  // Background search warmup fetches the unopened README once; opening it
+  // must reuse that blob instead of downloading it again.
+  await expect.poll(() => blobRequests).toEqual(['/repos/owner/notes/git/blobs/readme-blob']);
 
   await page.getByRole('button', { name: 'README.md', exact: true }).click();
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('README');

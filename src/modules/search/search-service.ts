@@ -248,7 +248,7 @@ async function syncSearchIndex(
 
 export interface RemoteSearchSource {
   files: Array<{ path: string; sha: string; size: number; kind: 'note' | 'binary' }>;
-  readTextBlob(sha: string): Promise<string>;
+  readTextBlob(sha: string, options?: { force?: boolean }): Promise<string>;
 }
 
 const MAX_REMOTE_SEARCH_FILE_BYTES = 2 * 1024 * 1024;
@@ -297,7 +297,7 @@ async function syncRemoteSearchIndex(
       try {
         const cached = await database.searchDocuments.get(id);
         if (force || !cached || cached.sourceSha !== file.sha) {
-          const text = await remote.readTextBlob(file.sha);
+          const text = await remote.readTextBlob(file.sha, { force });
           const name = file.path.split('/').pop() ?? file.path;
           await database.searchDocuments.put({
             id,
