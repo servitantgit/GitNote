@@ -31,8 +31,8 @@ const { records, databaseMock, fileSystemMock, indexMock } = vi.hoisted(() => {
   };
   const fileSystemMock = {
     remove: vi.fn(async () => undefined),
-    move: vi.fn(async () => ({ updatedNotePaths: [] })),
-    rename: vi.fn(async () => ({ updatedNotePaths: [] })),
+    move: vi.fn(async () => ({ updatedNotePaths: [] as string[] })),
+    rename: vi.fn(async () => ({ updatedNotePaths: [] as string[] })),
   };
   const indexMock = vi.fn(async () => true);
   return { records, databaseMock, fileSystemMock, indexMock };
