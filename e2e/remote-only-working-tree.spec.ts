@@ -378,7 +378,7 @@ test('aborts a remote-only move when the inbound Markdown link scan fails', asyn
   expect(blobRequests).toEqual(['/repos/owner/notes/git/blobs/readme-blob']);
   expect(gitWrites).toEqual([]);
 
-  await expect(page.getByTestId('unpublished-badge')).toContainText('ще не опубліковано');
-  await page.getByTestId('unpublished-badge').click();
+  await expect(page.getByTestId('unpublished-badge')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Git' }).click();
   await expect(page.getByTestId('working-tree-panel')).toContainText('Усе опубліковано на GitHub');
 });
