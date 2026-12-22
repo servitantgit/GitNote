@@ -181,6 +181,14 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
   ]));
   expect(state.baseline.some(file => file.path === 'deleted.md')).toBe(false);
 
+  await page.getByRole('button', { name: 'Порівняти версії README.md' }).click();
+  const conflictDialog = page.getByRole('dialog', { name: 'Конфлікт файлу README.md' });
+  await expect(conflictDialog).toContainText('Ваша версія');
+  await expect(conflictDialog).toContainText('Версія на GitHub');
+  await expect(conflictDialog).toContainText('# Local edit retained');
+  await expect(conflictDialog).toContainText('# Remote README v2');
+  await expect(conflictDialog).toContainText('буде замінено і втрачено назавжди');
+  await conflictDialog.getByRole('button', { name: 'Скасувати' }).click();
   await page.getByRole('button', { name: 'Залишити локальну версію README.md' }).click();
   await expect(page.getByTestId('remote-changes')).toContainText('second.md');
   await page.getByRole('button', { name: 'Прийняти версію GitHub second.md' }).click();

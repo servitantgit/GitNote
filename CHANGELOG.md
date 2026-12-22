@@ -65,6 +65,7 @@ All notable changes to GitNotes are documented here.
 - Chromium regression coverage for Live layout, live rendering and bidirectional scroll synchronization.
 
 ### Fixed
+- Conflict resolution is no longer blind: "Порівняти версії" opens a diff between Ваша версія and Версія на GitHub with plain-Ukrainian consequences before choosing.
 - Remote-only Markdown images no longer download twice when a second preview resolve lands after the blob fetch but before the workspace cache write finishes; completed downloads are reused by immutable SHA (bounded cache), failures still retry.
 - Workspace search is live: results appear while typing (debounced), Enter still searches immediately.
 - Demonstration note no longer appears in the file tree/search under its internal UUID file name: new workspaces create `Демонстраційна вкладка.md`, and an untouched legacy demo note is renamed on startup (edited notes are never touched). Replacement untitled notes also get a human file name.
