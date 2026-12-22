@@ -1258,6 +1258,8 @@ export function App() {
           saveState: Object.values(binaryUiState).some(state => state.saveState === 'saving') ? 'saving'
             : saveState === 'saved' && Object.values(binaryUiState).some(state => state.dirty) ? 'pending'
             : saveState,
+          unpublishedCount: isRemoteRepository ? workingTreeChanges.length : 0,
+          onOpenWorkingTree: () => { setSidebarOpen(true); setSidebarView('git'); },
         }}
         search={{ disabled: saveState === 'loading', onOpen: () => setSearchOpen(true) }}
         account={{

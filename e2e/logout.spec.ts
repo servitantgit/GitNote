@@ -132,7 +132,7 @@ test('logout warns about local-only data, clears account data and preserves devi
   const storeNames = await seedGitNotesStorage(page);
   await logoutButton.click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('не збережені в GitHub');
+  await expect(dialog).toContainText('ще не опубліковано на GitHub');
   await expect(dialog).toContainText('Вкладень, які зараз зберігаються лише в браузері: 1.');
   await dialog.getByRole('button', { name: 'Скасувати' }).click();
   await expect(page).toHaveURL(/\/app\/?$/);
@@ -497,7 +497,7 @@ test('clears a GitHub note edited through the UI before a different account open
   const logoutButton = await openAccountMenu(page);
   await logoutButton.click();
   const logoutDialog = page.getByRole('dialog');
-  await expect(logoutDialog).toContainText('не збережені в GitHub');
+  await expect(logoutDialog).toContainText('ще не опубліковано на GitHub');
   await logoutDialog.getByRole('button', { name: 'Вийти й очистити дані' }).click();
   await expect(page).toHaveURL('/');
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'))).toBeNull();

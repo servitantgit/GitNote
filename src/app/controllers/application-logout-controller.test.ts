@@ -149,8 +149,8 @@ describe('application logout controller', () => {
     await harness.controller.logout();
 
     expect(harness.dependencies.requestConfirmation).toHaveBeenCalledWith(expect.objectContaining({
-      message: 'Є локальні дані, які ще не збережені в GitHub. Якщо продовжити, їх буде видалено з цього браузера.',
-      details: expect.stringContaining('Документів і файлових змін, не збережених у GitHub: 1.'),
+      message: 'Є зміни, які ще не опубліковано на GitHub. Якщо продовжити, їх буде видалено з цього браузера назавжди.',
+      details: expect.stringContaining('Документів із локальними змінами: 1.'),
     }));
   });
 
@@ -176,8 +176,8 @@ describe('application logout controller', () => {
     expect(harness.dependencies.readWorkingTree).toHaveBeenCalledWith('local-workspace', [note]);
     expect(harness.dependencies.requestConfirmation).toHaveBeenCalledWith(expect.objectContaining({
       title: 'Вийти з акаунта?',
-      message: 'Є локальні дані, які ще не збережені в GitHub. Якщо продовжити, їх буде видалено з цього браузера.',
-      details: expect.stringContaining('Документів і файлових змін, не збережених у GitHub: 2.'),
+      message: 'Є зміни, які ще не опубліковано на GitHub. Якщо продовжити, їх буде видалено з цього браузера назавжди.',
+      details: expect.stringContaining('Змін ще не опубліковано на GitHub: 1.'),
     }));
     expect(harness.dependencies.requestConfirmation).toHaveBeenCalledWith(expect.objectContaining({
       details: expect.stringContaining('Вкладень, які зараз зберігаються лише в браузері: 2.'),

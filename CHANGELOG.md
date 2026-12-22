@@ -90,6 +90,7 @@ All notable changes to GitNotes are documented here.
 - CodeMirror scroll restoration now applies each synchronized position in one measured write, avoiding an intermediate scroll event that could cancel small Preview wheel movements.
 
 ### Changed
+- Human publish language: per-file Save in GitHub workspaces is now «Опублікувати файл», Working Tree commit is «Опублікувати всі зміни» with an explicit «ще НЕ на GitHub» explanation, a persistent header badge shows «N змін ще не опубліковано» and opens the Working Tree, and the logout warning states the unpublished count.
 - Record the approved product decision that the persistent local workspace and GitHub-backed workspaces remain equally first-class and independent; redefine Stage 5 as a parity/isolation audit rather than local-workspace removal.
 - Document the workspace file-storage direction: reuse VFS/binary documents and the existing Git Working Tree for shared assets, while preserving compatibility and planning migration from browser-only note attachments. No product behavior changed.
 - Keep GitHub commit history compact and open a separate line-numbered diff dialog for a selected commit, showing changed files, statuses and per-file additions/deletions.
