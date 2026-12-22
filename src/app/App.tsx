@@ -34,6 +34,9 @@ import { resolveLocalWorkspaceImage } from '../infrastructure/storage/local-work
 import { downloadRemoteWorkspaceImage } from '../infrastructure/github/remote-workspace-image-resolver';
 import { isWorkspaceSystemFile, resolveWorkspaceLinkPath, validateWorkspaceName, type WorkspaceFileNode } from '../core/domain/workspace-file-system';
 import { readWorkingTree } from '../infrastructure/storage/local-working-tree';
+import { discardWorkingTreeChange } from '../infrastructure/storage/discard-working-tree-change';
+import { discardChangeConfirmation } from '../modules/workspace/publish-language';
+import type { WorkingTreeChange } from '../core/domain/working-tree';
 import type { RemoteRepositoryInspection } from '../core/domain/remote-repository';
 import { getImportableDocumentExtensions, canImportDocument, resolveDocumentOpenTarget } from '../core/domain/document-opening';
 import { noteAttachmentStore } from '../infrastructure/storage/local-note-attachment-store';
@@ -127,6 +130,7 @@ export function App() {
   const [remoteInspection, setRemoteInspection] = useState<RemoteRepositoryInspection | null>(null);
   const [remoteChecking, setRemoteChecking] = useState(false);
   const [resolvingRemoteChangeId, setResolvingRemoteChangeId] = useState<string | null>(null);
+  const [discardingChangeId, setDiscardingChangeId] = useState<string | null>(null);
   const [remoteCheckError, setRemoteCheckErrorState] = useState<string | null>(null);
   const setRemoteCheckError = useCallback((message: string | null) => setRemoteCheckErrorState(humanizeUserErrorMessage(message)), []);
   const [selectedFolderPath, setSelectedFolderPath] = useState('');
@@ -1245,6 +1249,69 @@ export function App() {
 
   const createWorkingTreeCommit = applicationController.githubCommits.createWorkingTreeCommit;
 
+  const discardUnpublishedChange = async (change: WorkingTreeChange): Promise<void> => {
+    if (workingTreeCommitting || discardingChangeId) return;
+    const confirmation = discardChangeConfirmation(change);
+    const confirmed = await requestWorkspaceConfirmation({
+      title: confirmation.title,
+      message: confirmation.message,
+      details: confirmation.details,
+      confirmLabel: confirmation.confirmLabel,
+      danger: change.kind !== 'deleted',
+    });
+    if (!confirmed) return;
+    setDiscardingChangeId(change.id);
+    setWorkingTreeError(null);
+    try {
+      if (change.documentId && binaryUiState[change.documentId]?.dirty) {
+        throw new Error('Спочатку збережіть відкритий документ, потім скасовуйте зміну.');
+      }
+      await flushPendingNoteSaves();
+      const result = await discardWorkingTreeChange(activeRepositoryId, change, async sha => {
+        const token = readGitHubAccessToken();
+        if (!token || !activeRepository) throw new Error('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
+        const client = new GitHubClient(token, activeRepository.owner, activeRepository.name);
+        return base64ToBytes((await client.getBlobBase64(sha)).contentBase64);
+      });
+      const affectedId = result.removedDocumentId ?? result.updatedDocumentId ?? result.restoredDocumentId;
+      if (affectedId) {
+        editorStatesRef.current.delete(affectedId);
+        scrollPositionsRef.current.delete(affectedId);
+        dirtyNoteIds.current.delete(affectedId);
+        dirtyTitleNoteIds.current.delete(affectedId);
+      }
+      if (result.removedDocumentId) {
+        workspaceSession.commands.closeTab(`note:${result.removedDocumentId}`);
+        workspaceSession.commands.closeTab(`binary:${result.removedDocumentId}`);
+        setBinaryDocumentRecords(current => Object.fromEntries(
+          Object.entries(current).filter(([id]) => id !== result.removedDocumentId),
+        ));
+        setBinaryUiState(current => Object.fromEntries(
+          Object.entries(current).filter(([id]) => id !== result.removedDocumentId),
+        ));
+        persistWorkspace();
+      }
+      if (result.updatedDocumentId && binaryDocumentRecords[result.updatedDocumentId]) {
+        const refreshed = await binaryDocumentSource.read(result.updatedDocumentId).catch(() => null);
+        if (refreshed) {
+          setBinaryDocumentRecords(current => ({ ...current, [refreshed.id]: refreshed }));
+        }
+      }
+      const metadata = await documentSource.list();
+      const refreshedNotes = await Promise.all(metadata.map(async meta => ({ ...meta, ...await documentSource.read(meta.id) })));
+      setNotes(refreshedNotes.filter(note => note.repositoryId === activeRepositoryId));
+      await refreshFileNodes();
+      await refreshWorkingTree(() => readWorkingTree(activeRepositoryId)).catch(() => undefined);
+      setWorkingTreeNotice(change.kind === 'deleted'
+        ? `Файл «${change.path}» відновлено з GitHub.`
+        : `Зміну «${change.path}» скасовано.`);
+    } catch (error) {
+      setWorkingTreeError(humanizeUserErrorMessage(error instanceof Error ? error.message : 'Не вдалося скасувати зміну.'));
+    } finally {
+      setDiscardingChangeId(null);
+    }
+  };
+
   const isRemoteRepository = activeRepositoryId !== LOCAL_REPOSITORY_ID;
 
 
@@ -1357,6 +1424,8 @@ export function App() {
           notice: workingTreeNotice,
           committing: workingTreeCommitting,
           onCommit: () => void createWorkingTreeCommit(),
+          onDiscardChange: change => void discardUnpublishedChange(change),
+          discardingChangeId,
           onLoadDiff: async change => {
             if (change.documentKind === 'binary') return { binary: true as const };
             const note = notes.find(n => n.id === change.documentId) ?? notes.find(n => n.path === change.path);

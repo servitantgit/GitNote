@@ -25,6 +25,8 @@ interface Props {
   resolvingRemoteChangeId?: string | null;
   onLoadDiff?: (change: WorkingTreeChange) => Promise<{ before: string; after: string } | { binary: true }>;
   onLoadConflictDiff?: (change: RemoteRepositoryChange) => Promise<{ local: string; remote: string } | { binary: true }>;
+  onDiscardChange?: (change: WorkingTreeChange) => void;
+  discardingChangeId?: string | null;
 }
 
 function changeLabel(change: WorkingTreeChange): string {
@@ -176,7 +178,7 @@ function ConflictDiffDialog({ change, onLoadConflictDiff, onResolve, onClose }: 
   );
 }
 
-export function WorkingTreePanel({ changes, loading = false, error = null, notice = null, committing = false, onCommit, onShowHistory, remoteChanges = [], remoteHeadChanged = false, remoteChecked = false, remoteChecking = false, remoteError = null, onCheckRemote, onRefreshRemote, onResolveRemoteChange, resolvingRemoteChangeId = null, onLoadDiff, onLoadConflictDiff }: Props) {
+export function WorkingTreePanel({ changes, loading = false, error = null, notice = null, committing = false, onCommit, onShowHistory, remoteChanges = [], remoteHeadChanged = false, remoteChecked = false, remoteChecking = false, remoteError = null, onCheckRemote, onRefreshRemote, onResolveRemoteChange, resolvingRemoteChangeId = null, onLoadDiff, onLoadConflictDiff, onDiscardChange, discardingChangeId = null }: Props) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [diffChange, setDiffChange] = useState<WorkingTreeChange | null>(null);
   const [conflictChange, setConflictChange] = useState<RemoteRepositoryChange | null>(null);
@@ -216,10 +218,7 @@ export function WorkingTreePanel({ changes, loading = false, error = null, notic
                 </div>
                 <ul className="working-tree-list">
                   {changes.map(change => (
-                    <li key={change.id} className={`working-tree-item ${change.kind}`}
-                      {...(onLoadDiff ? { role: 'button', tabIndex: 0, title: 'Показати diff до коміту',
-                        onClick: () => setDiffChange(change),
-                        onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDiffChange(change); } } } : {})}>
+                    <li key={change.id} className={`working-tree-item ${change.kind}`}>
                       <span className="working-tree-icon" aria-hidden="true">
                         {change.kind === 'added' ? <FilePlus2 size={13} />
                           : change.kind === 'modified' ? <Pencil size={13} />
@@ -227,9 +226,26 @@ export function WorkingTreePanel({ changes, loading = false, error = null, notic
                               : <ArrowRightLeft size={13} />}
                       </span>
                       <span className="working-tree-entry">
-                        <span className="working-tree-label">{changeLabel(change)}</span>
-                        {change.kind === 'renamed' && change.previousPath && <span className="working-tree-old-path" title={change.previousPath}>{change.previousPath} →</span>}
-                        <span className="working-tree-path" title={change.path}>{change.path}</span>
+                        {onLoadDiff ? (
+                          <button type="button" className="working-tree-diff-button"
+                            aria-label={`Показати diff до коміту ${change.path}`}
+                            title="Показати diff до коміту"
+                            onClick={() => setDiffChange(change)}>
+                            <span className="working-tree-label">{changeLabel(change)}</span>
+                            {change.kind === 'renamed' && change.previousPath && <span className="working-tree-old-path" title={change.previousPath}>{change.previousPath} →</span>}
+                            <span className="working-tree-path" title={change.path}>{change.path}</span>
+                          </button>
+                        ) : <>
+                          <span className="working-tree-label">{changeLabel(change)}</span>
+                          {change.kind === 'renamed' && change.previousPath && <span className="working-tree-old-path" title={change.previousPath}>{change.previousPath} →</span>}
+                          <span className="working-tree-path" title={change.path}>{change.path}</span>
+                        </>}
+                        {onDiscardChange && <button type="button" className="working-tree-discard-button"
+                          aria-label={`Скасувати зміну ${change.path}`}
+                          disabled={committing || Boolean(discardingChangeId)}
+                          onClick={() => onDiscardChange(change)}>
+                          {discardingChangeId === change.id ? 'Скасування…' : 'Скасувати зміну'}
+                        </button>}
                       </span>
                     </li>
                   ))}
