@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import type { DocKind } from '../../core/opc'
+import type { FileKind } from '../../core/worker/protocol'
 import { MOD } from '../common/ContextMenu'
 import type { FileOps } from '../common/Slots'
 import { download, Dropdown, pickFiles, type DropOption, type IconName } from '../edit/Toolbar'
@@ -7,9 +8,9 @@ import { OPEN_ACCEPT } from './importFile'
 import { exportHtml, printDocument } from './print'
 import { useStrings } from '../strings'
 
-const EXT: Record<DocKind, string> = { docx: '.docx', xlsx: '.xlsx', pptx: '.pptx' }
+const EXT: Record<FileKind, string> = { docx: '.docx', xlsx: '.xlsx', pptx: '.pptx', pdf: '.pdf' }
 
-const TEXT_FORMATS: Record<DocKind, { id: 'txt' | 'md' | 'csv' | 'tsv'; ext: string; mime: string }[]> = {
+const TEXT_FORMATS: Record<FileKind, { id: 'txt' | 'md' | 'csv' | 'tsv'; ext: string; mime: string }[]> = {
   docx: [
     { id: 'txt', ext: '.txt', mime: 'text/plain' },
     { id: 'md', ext: '.md', mime: 'text/markdown' },
@@ -19,6 +20,7 @@ const TEXT_FORMATS: Record<DocKind, { id: 'txt' | 'md' | 'csv' | 'tsv'; ext: str
     { id: 'tsv', ext: '.tsv', mime: 'text/tab-separated-values' },
   ],
   pptx: [{ id: 'txt', ext: '.txt', mime: 'text/plain' }],
+  pdf: [{ id: 'txt', ext: '.txt', mime: 'text/plain' }],
 }
 
 /** Host-provided File menu entry (Share, Version history…). */
@@ -33,7 +35,7 @@ export interface FileMenuItem {
 }
 
 export interface FileActionsOptions {
-  kind: DocKind | undefined
+  kind: FileKind | undefined
   /** extension of the Office file when it is not the plain one of its kind (".xlsm", ".dotx"…) */
   ext?: string
   /** file name without extension */
@@ -52,6 +54,8 @@ export interface FileActionsOptions {
   downloadOriginal: () => Promise<void>
   /** a picture file (SVG): downloads are the Word document, PDF and the picture itself */
   picture?: { label: string; ext: string; download: () => Promise<void> }
+  /** a mail message's attachments: each is saved from the menu */
+  attachments?: { name: string; size: string; download: () => Promise<void> }[]
   rename?: () => void
   details?: () => void
   close?: () => void
@@ -100,12 +104,19 @@ export function useFileActions(o: FileActionsOptions): FileActions {
   section(fileItems)
   if (o.canDownload && kind) {
     section([
-      { value: 'original', label: t.kind[kind], icon: 'save', hint: o.ext || EXT[kind], head: t.file.downloadAs },
-      { value: 'pdf', label: t.file.pdf, icon: 'pdf', hint: '.pdf' },
+      { value: 'original', label: t.kind[kind], icon: kind === 'pdf' ? 'pdf' : 'save', hint: o.ext || EXT[kind], head: t.file.downloadAs },
+      // (a PDF file is its own PDF, and is not laid out as a web page: its text is what there is to export)
+      ...(kind === 'pdf' ? [] : [{ value: 'pdf', label: t.file.pdf, icon: 'pdf', hint: '.pdf' } as const]),
       ...(o.picture
         ? [{ value: 'picture', label: o.picture.label, icon: 'image', hint: o.picture.ext } as const]
-        : [{ value: 'html', label: t.file.html, icon: 'html', hint: '.html' } as const, ...TEXT_FORMATS[kind].map((f) => ({ value: 'text:' + f.id, label: t.file[f.id], icon: 'doc', hint: f.ext }) as const)]),
+        : [
+            ...(kind === 'pdf' ? [] : [{ value: 'html', label: t.file.html, icon: 'html', hint: '.html' } as const]),
+            ...TEXT_FORMATS[kind].map((f) => ({ value: 'text:' + f.id, label: t.file[f.id], icon: 'doc', hint: f.ext }) as const),
+          ]),
     ])
+  }
+  if (o.canDownload && kind && o.attachments?.length) {
+    section(o.attachments.map((a, i) => ({ value: `attachment:${i}`, label: a.name, icon: 'save', hint: a.size, ...(i ? {} : { head: t.file.attachments }) }) as DropOption<string>))
   }
   const tail: DropOption<string>[] = []
   if (kind && o.details) tail.push({ value: 'details', label: t.file.details, icon: 'info' })
@@ -154,6 +165,7 @@ export function useFileActions(o: FileActionsOptions): FileActions {
     if (!c.kind || !c.canDownload) return
     if (action === 'original') return c.downloadOriginal()
     if (action === 'picture') return c.picture?.download()
+    if (action.startsWith('attachment:')) return c.attachments?.[Number(action.slice(11))]?.download()
     if (!ops) throw new Error(t.common.stillLoading)
     await ops.flush?.()
     if (action.startsWith('text:')) {
@@ -162,7 +174,8 @@ export function useFileActions(o: FileActionsOptions): FileActions {
       download(new Blob([await ops.text(f.id)], { type: `${f.mime};charset=utf-8` }), c.base + f.ext)
       return
     }
-    if (action === 'pdf' || action === 'print' || action === 'html') {
+    if (action === 'print' && ops.print) return ops.print()
+    if ((action === 'pdf' || action === 'print' || action === 'html') && ops.printable) {
       c.notify(action === 'pdf' ? t.file.preparingPdf : t.file.preparing)
       const p = await ops.printable()
       if (p.notice) c.notify(p.notice)

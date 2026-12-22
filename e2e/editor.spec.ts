@@ -552,7 +552,7 @@ test('imports, edits, saves and restores a PPTX through IndexedDB', async ({ pag
     makePptxFixture(),
   );
   await expect(page.getByTestId('office-document-viewer')).toBeVisible();
-  const slideText = page.locator('.de-slide-frame [data-sid] .de-txt').first();
+  const slideText = page.getByTestId('office-document-viewer').getByText('Original PPTX text').first();
   await expect(slideText).toContainText('Original PPTX text');
 
   await slideText.click();
@@ -565,7 +565,7 @@ test('imports, edits, saves and restores a PPTX through IndexedDB', async ({ pag
   await page.reload();
   await expect(page.getByRole('button', { name: 'Roundtrip.pptx', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Roundtrip.pptx', exact: true }).click();
-  await expect(page.locator('.de-slide-frame [data-sid] .de-txt')).toContainText('Edited PPTX text');
+  await expect(page.getByTestId('office-document-viewer')).toContainText('Edited PPTX text');
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 

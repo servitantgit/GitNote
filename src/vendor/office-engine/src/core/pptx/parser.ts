@@ -1,13 +1,13 @@
 import { colorOf, officeHex, type ColorCtx } from '../color'
 import type { DocComment } from '../comments'
-import { readPptxComments, PptxComments, writePptxComments } from './comments'
+import { readPptxComments, PptxComments, staleAnchors, writePptxComments } from './comments'
 import { cssFont } from '../fonts'
 import { OpcPackage, relOfType, relsOfType, type Rels } from '../opc'
 import { parseTheme, type Theme } from '../theme'
-import { emuToPx } from '../units'
+import { EMU_PER_PX, emuToPx } from '../units'
 import { decodeXml, kid, kids, num, path, textOf, type XEl } from '../xml'
 import { chartKeys, MAX_READ_POINTS, pointBudget, readSavedChart, showable, type ChartModel } from '../xlsx/chart'
-import type { Box, Fill, PParaSpec, PresentationMeta, PRunSet, SlideEl, SlideModel, Stroke, TCell, TextBody, TPara, TRun } from './types'
+import type { Box, EndSize, Fill, PParaSpec, PresentationMeta, PRunSet, Shadow, SlideEl, SlideModel, Stroke, TCell, TextBody, Tiling, TPara, TRun } from './types'
 import {
   clone, el, escText, getAttr, isNode, kidOf, kidsOf, local, parseRaw, prefixOf, removeKids, serialize, setAttr, setOrdered, walkOoxml,
   type RChild, type RNode,
@@ -65,6 +65,27 @@ function findCell(nodes: RChild[], sid: number, cell: [number, number]): RNode |
 
 /** key of a text target (a shape, or a table cell of a graphic frame) */
 const tkey = (path: string, sid: number, cell?: [number, number]) => `${path}#${sid}${cell ? `:${cell[0]}.${cell[1]}` : ''}`
+
+/** the children of a paragraph that hold text or stand in it: runs, line breaks, fields */
+const runsOf = (para: RNode | undefined) => kidsOf(para).filter((c) => ['r', 'br', 'fld'].includes(local(c.q)))
+
+/** an element as its XML (none: the empty string): two that say the same are the same string */
+const sigOf = (n: RNode | undefined) => (n ? serialize(n) : '')
+
+/** what tells a run from another for a text edit to build on: its properties (a field: all of it) */
+const runSig = (c: RNode) => (local(c.q) === 'fld' ? `F${serialize(c)}` : `R${sigOf(kidOf(c, 'rPr'))}`)
+
+/** the run properties of a run that has none of its own, in a paragraph that ends with `end` (prefix `A`) */
+const endRPr = (end: RNode | undefined, A: string): RNode => (end ? { ...clone(end), q: A + 'rPr' } : el(A + 'rPr', { lang: 'en-US', dirty: '0' }))
+
+/** a paragraph given as XML (by a collaborator): one `a:p` holding properties, runs, line breaks and fields, and nothing else */
+function paraNode(xml: string): RNode {
+  const nodes = parseRaw(xml).filter((n) => isNode(n) || n.trim())
+  const n = nodes[0]
+  if (nodes.length !== 1 || !isNode(n) || local(n.q) !== 'p') throw new Error('Not a paragraph')
+  for (const c of n.c) if (!isNode(c) ? c.trim() : !['pPr', 'r', 'br', 'fld', 'endParaRPr'].includes(local(c.q))) throw new Error('Not a paragraph')
+  return n
+}
 
 function applyPRunSet(rPr: RNode, set: PRunSet, A: string) {
   if (set.sz !== undefined) setAttr(rPr, 'sz', String(Math.round(set.sz * 100)))
@@ -243,11 +264,11 @@ function autoNum(type: string, n: number): string {
   return core
 }
 
-/** what a part was (null: absent) before and after an edit */
+/** what a part was (null: absent) before and after an edit: the text of an XML part, the bytes of any other (a picture, an embedded workbook) */
 export interface PartPatch {
   path: string
-  before: string | null
-  after: string | null
+  before: string | Uint8Array | null
+  after: string | Uint8Array | null
 }
 
 /**
@@ -324,6 +345,7 @@ export class PptxPresentation {
     if (!root) throw new Error('Missing presentation part')
     const rels = await pkg.rels(mainPath)
     const sz = kid(root, 'sldSz')
+    const nsz = kid(root, 'notesSz')
     const slides: PresentationMeta['slides'] = []
     for (const s of kids(kid(root, 'sldIdLst'), 'sldId')) {
       const rel = rels.get(s.a['r:id'])
@@ -334,6 +356,7 @@ export class PptxPresentation {
     const meta: PresentationMeta = {
       w: emuToPx(num(sz?.a.cx, 9144000)),
       h: emuToPx(num(sz?.a.cy, 6858000)),
+      ...(num(nsz?.a.cx) && num(nsz?.a.cy) ? { notesW: emuToPx(num(nsz!.a.cx)), notesH: emuToPx(num(nsz!.a.cy)) } : {}),
       count: slides.length,
       slides,
     }
@@ -458,6 +481,7 @@ export class PptxPresentation {
       h: this.meta.h,
       bg: r.background(),
       els,
+      ...(Object.keys(r.groups).length ? { groups: r.groups } : {}),
       hidden: slide.root.a.show === '0' || slide.root.a.show === 'false',
       title: r.title,
       notes: await this.notesOf(slide.rels),
@@ -512,13 +536,28 @@ export class PptxPresentation {
   redoStack: UndoEntry[] = []
   private originals = new Map<string, string>()
   private lateShapes = new Map<string, string>()
+  /** the paragraphs a kept template (`lateShapes`) had before any were added to it (see `intern`) */
+  private tplBase = new Map<string, number>()
 
   /**
    * Takes the slide XML that text edits use as template (their run references point into it).
-   * Done lazily on the first text edit; collaboration takes it up front so every client uses the same.
+   * Done lazily on the first text edit; collaboration takes it up front. The templates are this copy's own: what an
+   * edit shares is the paragraphs it gives (`textXml`), which every copy writes whatever its templates are.
    */
   async keepOriginal(path: string) {
     if (!this.originals.has(path)) this.originals.set(path, await this.pkg.text(path))
+  }
+
+  /**
+   * Forgets what was kept of the texts of slides that are gone (their templates, their run maps): a slide added later
+   * may take the part name of one that was deleted, and its texts are not those.
+   */
+  pruneText() {
+    const there = new Set(this.meta.slides.map((s) => s.path))
+    for (const p of [...this.originals.keys()]) if (!there.has(p)) this.originals.delete(p)
+    for (const m of [this.lateShapes, this.tplBase, this.genMaps] as Map<string, unknown>[]) {
+      for (const k of [...m.keys()]) if (!there.has(k.slice(0, k.lastIndexOf('#')))) m.delete(k)
+    }
   }
 
   genMap(path: string, sid: number, cell?: [number, number]): GenPara[] | undefined {
@@ -540,44 +579,32 @@ export class PptxPresentation {
     return this.genMaps.size > 0 || this.touched || this.comments.dirty
   }
 
-  /** Rewrites the paragraphs of shape `sid` on slide `index` and returns the re-rendered slide. */
   /**
-   * `step`: the edit begins a step of its own for undo (the text was just entered). Without it, typing that goes on in
-   * the text the last edit was of is one step with it.
+   * The template of text `key` (a shape, or a table cell): what the run references of an edit point into. The shape
+   * as the slide had it when its first edit came (`originals`), or a copy kept by key: a shape added after that is its
+   * own template, and so is a template that was given paragraphs of its own (see `intern`).
    */
-  async setText(index: number, sid: number, paras: PParaSpec[], cell?: [number, number], step = false): Promise<SlideModel> {
-    const info = this.meta.slides[index]
-    if (!info) throw new Error(`No slide #${index}`)
-    const p = info.path
-    await this.keepOriginal(p)
-    const before = await this.pkg.text(p)
-    const genBefore = this.genSnap(p)
-    const curNodes = parseRaw(before)
-    // a table cell (`a:tc`) holds its text like a shape (`p:sp`) does: an `txBody` of `a:p`
-    const find = (nodes: RChild[]) => (cell ? findCell(nodes, sid, cell) : findShape(nodes, sid))
-    const shape = find(curNodes)
-    // a shape added after the slide's original was taken is its own template
-    const key = tkey(p, sid, cell)
-    if (shape && !this.lateShapes.has(key) && !find(parseRaw(this.originals.get(p)!))) this.lateShapes.set(key, serialize([shape]))
-    const late = this.lateShapes.get(key)
-    const origShape = late ? (parseRaw(late)[0] as RNode) : find(parseRaw(this.originals.get(p)!))
-    if (!shape || !origShape) throw new Error(cell ? `Cell ${cell} of table ${sid} not found` : `Shape ${sid} not found`)
-    let txBody = kidOf(shape, 'txBody')
-    const origBody = kidOf(origShape, 'txBody')
+  private template(p: string, sid: number, cell?: [number, number]): RNode | undefined {
+    const late = this.lateShapes.get(tkey(p, sid, cell))
+    if (late) return parseRaw(late)[0] as RNode
+    const nodes = parseRaw(this.originals.get(p)!)
+    return cell ? findCell(nodes, sid, cell) : findShape(nodes, sid)
+  }
+
+  /**
+   * The paragraphs `paras` say, built from the template `orig` of text `key`: the properties of a paragraph are those
+   * of the template paragraph `k` (left out: the last one the template had first), those of a run are those of the
+   * template run `src`, with what the edit sets on top. `map`: the reference each paragraph and run was built from.
+   */
+  private buildParas(key: string, orig: RNode, paras: PParaSpec[]): { nodes: RNode[]; map: GenPara[] } {
+    const origBody = kidOf(orig, 'txBody')
     const origParas = kidsOf(origBody, 'p')
-    const P = prefixOf(shape.q)
     const A = prefixOf((kidOf(origBody, 'bodyPr') ?? origParas[0])?.q ?? 'a:x') || 'a:'
-    if (!txBody) {
-      txBody = el((cell ? A : P) + 'txBody', {}, [el(A + 'bodyPr'), el(A + 'lstStyle')])
-      // in a cell the text body comes before the cell properties
-      if (cell) shape.c.unshift(txBody)
-      else shape.c.push(txBody)
-      shape.self = false
-    }
-    const origRuns = origParas.map((op) => kidsOf(op).filter((c) => ['r', 'br', 'fld'].includes(local(c.q))))
+    const last = origParas[(this.tplBase.get(key) ?? origParas.length) - 1]
+    const origRuns = origParas.map(runsOf)
     const map: GenPara[] = []
-    const out: RNode[] = paras.map((spec) => {
-      const tpl = spec.k !== undefined ? origParas[spec.k] : origParas[origParas.length - 1]
+    const nodes: RNode[] = paras.map((spec) => {
+      const tpl = spec.k !== undefined ? origParas[spec.k] : last
       const node = el(A + 'p')
       const tplPPr = kidOf(tpl, 'pPr')
       const wants = spec.algn || spec.lvl !== undefined || spec.bullet || spec.lnPct
@@ -588,8 +615,7 @@ export class PptxPresentation {
       const gp: GenPara = { k: spec.k, runs: [] }
       const baseRPr = (src?: [number, number]) => {
         const r = src ? origRuns[src[0]]?.[src[1]] : undefined
-        const rp: RNode | undefined = kidOf(r, 'rPr') ?? (end ? { ...clone(end), q: A + 'rPr' } : undefined)
-        return rp ? clone(rp) : el(A + 'rPr', { lang: 'en-US', dirty: '0' })
+        return clone(kidOf(r, 'rPr') ?? endRPr(end, A))
       }
       for (const run of spec.runs) {
         if (run.fld && run.src) {
@@ -619,12 +645,139 @@ export class PptxPresentation {
       map.push(gp)
       return node
     })
+    return { nodes, map }
+  }
+
+  /**
+   * The run map of text `key` as its paragraphs are now (`shape`: the shape or cell in the slide): for each
+   * paragraph the template paragraph that has its properties, for each run the template run that has its
+   * properties. An edit made from the model (`k`, `src`) then builds on the text as it is: a word made bold stays
+   * bold when the text is typed in again. What the template does not hold (a run that was given a format, a
+   * paragraph a collaborator wrote) is added to it, in paragraphs after its own: a template only grows, so a reference
+   * taken from an older model keeps its meaning. `hint`: the references the paragraphs were built from, kept where
+   * they still say what the text has. Returns whether the map is the one a text has without any (each run its own).
+   */
+  private intern(p: string, sid: number, cell: [number, number] | undefined, shape: RNode, hint?: GenPara[]): boolean {
+    const key = tkey(p, sid, cell)
+    const tpl = this.template(p, sid, cell)
+    const cur = kidsOf(kidOf(shape, 'txBody'), 'p')
+    if (!tpl) {
+      // (a shape the slide did not have when its template was taken: it is its own, as it is now)
+      this.lateShapes.set(key, serialize([shape]))
+      this.tplBase.set(key, cur.length)
+      this.genMaps.delete(key)
+      return true
+    }
+    let body = kidOf(tpl, 'txBody')
+    const tplParas = kidsOf(body, 'p')
+    const A = prefixOf((kidOf(body, 'bodyPr') ?? tplParas[0] ?? cur[0])?.q ?? 'a:x') || 'a:'
+    const tplRuns = tplParas.map(runsOf)
+    const paraSig = (n: RNode) => `${sigOf(kidOf(n, 'pPr'))}\u0000${sigOf(kidOf(n, 'endParaRPr'))}`
+    const byPara = new Map<string, number>()
+    tplParas.forEach((n, i) => byPara.has(paraSig(n)) || byPara.set(paraSig(n), i))
+    const byRun = new Map<string, [number, number]>()
+    tplRuns.forEach((rs, i) => rs.forEach((c, j) => byRun.has(runSig(c)) || byRun.set(runSig(c), [i, j])))
+    const holds = (src: [number, number] | undefined, sig: string) => !!src && !!tplRuns[src[0]]?.[src[1]] && runSig(tplRuns[src[0]][src[1]]) === sig
+    const added: RNode[] = []
+    const map: GenPara[] = cur.map((para, pi) => {
+      const ps = paraSig(para)
+      const hk = hint?.[pi]?.k
+      let k = hk !== undefined && tplParas[hk] && paraSig(tplParas[hk]) === ps ? hk : tplParas[pi] && paraSig(tplParas[pi]) === ps ? pi : byPara.get(ps)
+      // what this paragraph has that the template lacks: one paragraph more in the template, with its properties
+      let more: RNode | undefined
+      const grow = () => {
+        if (!more) {
+          const pPr = kidOf(para, 'pPr')
+          const end = kidOf(para, 'endParaRPr')
+          more = { q: para.q, a: para.a, self: false, c: [...(pPr ? [clone(pPr)] : []), ...(end ? [clone(end)] : [])] }
+          added.push(more)
+        }
+        return tplParas.length + added.indexOf(more)
+      }
+      if (k === undefined) {
+        k = grow()
+        byPara.set(ps, k)
+      }
+      const fromEnd = sigOf(endRPr(kidOf(para, 'endParaRPr'), A))
+      const runs = runsOf(para).map((c, j): [number, number] | undefined => {
+        const sig = runSig(c)
+        const h = hint?.[pi]?.runs[j]
+        if (holds(h, sig)) return h
+        const rPr = local(c.q) !== 'fld' ? kidOf(c, 'rPr') : undefined
+        // a run that says nothing of its own: the one in its place when that one says nothing either, else none
+        if (local(c.q) !== 'fld' && !rPr) return tplRuns[pi]?.[j] && !kidOf(tplRuns[pi][j], 'rPr') && local(tplRuns[pi][j].q) !== 'fld' ? [pi, j] : undefined
+        if (holds([pi, j], sig)) return [pi, j]
+        // a run that says what the end of its paragraph does: no run to build on
+        if (rPr && sigOf(rPr) === fromEnd) return undefined
+        const known = byRun.get(sig)
+        if (known) return known
+        const at = grow()
+        const kept = clone(c)
+        const end = more!.c.length && local((more!.c[more!.c.length - 1] as RNode).q) === 'endParaRPr' ? more!.c.length - 1 : more!.c.length
+        more!.c.splice(end, 0, kept)
+        const src: [number, number] = [at, runsOf(more!).indexOf(kept)]
+        byRun.set(sig, src)
+        return src
+      })
+      return { k, runs }
+    })
+    if (added.length) {
+      if (!this.tplBase.has(key)) this.tplBase.set(key, tplParas.length)
+      if (!body) {
+        const now = kidOf(shape, 'txBody')!
+        body = { q: now.q, a: now.a, self: false, c: [] }
+        if (cell) tpl.c.unshift(body)
+        else tpl.c.push(body)
+        tpl.self = false
+      }
+      body.c.push(...added)
+      body.self = false
+      this.lateShapes.set(key, serialize([tpl]))
+    }
+    this.genMaps.set(key, map)
+    return !added.length && map.every((g, pi) => g.k === pi && g.runs.every((r, j) => r?.[0] === pi && r[1] === j))
+  }
+
+  /**
+   * Writes `nodes` as the paragraphs of the text of shape `sid` (its table cell `cell`) on slide `index`. `map`: the
+   * references they were built from (see `intern`).
+   */
+  private async writeParas(index: number, sid: number, cell: [number, number] | undefined, make: (key: string, orig: RNode) => { nodes: RNode[]; map?: GenPara[] }, step: boolean): Promise<SlideModel> {
+    const info = this.meta.slides[index]
+    if (!info) throw new Error(`No slide #${index}`)
+    const p = info.path
+    await this.keepOriginal(p)
+    const before = await this.pkg.text(p)
+    const genBefore = this.genSnap(p)
+    const curNodes = parseRaw(before)
+    // a table cell (`a:tc`) holds its text like a shape (`p:sp`) does: an `txBody` of `a:p`
+    const shape = cell ? findCell(curNodes, sid, cell) : findShape(curNodes, sid)
+    // a shape added after the slide's original was taken is its own template
+    const key = tkey(p, sid, cell)
+    if (shape && !this.template(p, sid, cell)) {
+      this.lateShapes.set(key, serialize([shape]))
+      this.tplBase.set(key, kidsOf(kidOf(shape, 'txBody'), 'p').length)
+    }
+    const origShape = this.template(p, sid, cell)
+    if (!shape || !origShape) throw new Error(cell ? `Cell ${cell} of table ${sid} not found` : `Shape ${sid} not found`)
+    const { nodes, map } = make(key, origShape)
+    let txBody = kidOf(shape, 'txBody')
+    if (!txBody) {
+      const P = prefixOf(shape.q)
+      const origBody = kidOf(origShape, 'txBody')
+      const A = prefixOf((kidOf(origBody, 'bodyPr') ?? kidsOf(origBody, 'p')[0] ?? nodes[0])?.q ?? 'a:x') || 'a:'
+      txBody = el((cell ? A : P) + 'txBody', {}, [el(A + 'bodyPr'), el(A + 'lstStyle')])
+      // in a cell the text body comes before the cell properties
+      if (cell) shape.c.unshift(txBody)
+      else shape.c.push(txBody)
+      shape.self = false
+    }
     const keep = txBody.c.filter((c) => !(isNode(c) && local(c.q) === 'p'))
-    txBody.c = [...keep, ...out]
+    txBody.c = [...keep, ...nodes]
     txBody.self = false
     const text = serialize(curNodes)
     this.pkg.setPart(p, text)
-    this.genMaps.set(key, map)
+    this.intern(p, sid, cell, shape, map)
     if (text !== before) {
       const top = this.undoStack[this.undoStack.length - 1]
       if (!step && top?.text === key && top.after === before && top.gen) {
@@ -639,9 +792,121 @@ export class PptxPresentation {
     return this.slide(index)
   }
 
+  /**
+   * Rewrites the paragraphs of shape `sid` on slide `index` and returns the re-rendered slide.
+   * `step`: the edit begins a step of its own for undo (the text was just entered). Without it, typing that goes on in
+   * the text the last edit was of is one step with it.
+   */
+  async setText(index: number, sid: number, paras: PParaSpec[], cell?: [number, number], step = false): Promise<SlideModel> {
+    return this.writeParas(index, sid, cell, (key, orig) => this.buildParas(key, orig, paras), step)
+  }
+
+  /**
+   * The paragraphs an edit of a text (`setText`) writes, as XML: what a collaboration shares of it. The references of
+   * `paras` (`k`, `src`) mean something in this copy only (its templates are its own); the paragraphs they give are
+   * what every copy writes (`setTextXml`).
+   */
+  async textXml(index: number, sid: number, paras: PParaSpec[], cell?: [number, number]): Promise<{ xml: string[]; map: GenPara[] }> {
+    const info = this.meta.slides[index]
+    if (!info) throw new Error(`No slide #${index}`)
+    const p = info.path
+    await this.keepOriginal(p)
+    const key = tkey(p, sid, cell)
+    let orig = this.template(p, sid, cell)
+    if (!orig) {
+      const nodes = parseRaw(await this.pkg.text(p))
+      const shape = cell ? findCell(nodes, sid, cell) : findShape(nodes, sid)
+      if (!shape) throw new Error(cell ? `Cell ${cell} of table ${sid} not found` : `Shape ${sid} not found`)
+      this.lateShapes.set(key, serialize([shape]))
+      this.tplBase.set(key, kidsOf(kidOf(shape, 'txBody'), 'p').length)
+      orig = this.template(p, sid, cell)!
+    }
+    const { nodes, map } = this.buildParas(key, orig, paras)
+    return { xml: nodes.map((n) => serialize(n)), map }
+  }
+
+  /**
+   * Writes paragraphs given as XML (see `textXml`) as the text of shape `sid`: nothing of this copy's templates goes
+   * into them, so every copy that holds the shape writes the same. `map`: the references they were built from here,
+   * when they were (the copy that made the edit).
+   */
+  async setTextXml(index: number, sid: number, xml: string[], cell?: [number, number], map?: GenPara[], step = false): Promise<SlideModel> {
+    const nodes = xml.map(paraNode)
+    return this.writeParas(index, sid, cell, () => ({ nodes, map }), step)
+  }
+
+  /**
+   * The run maps of the texts of slide `path` made again from its XML as it is (see `intern`): its shapes were put
+   * back to what they were (an operation taken back), or written by someone else, and what the maps said of their
+   * runs is no longer what the runs are. `tops`: only the texts in the top-level elements with these ids.
+   */
+  async syncText(path: string, tops?: ReadonlySet<number>) {
+    await this.keepOriginal(path)
+    const nodes = parseRaw(await this.pkg.text(path))
+    // (of two shapes with one id the first is the one a text edit finds: its text is the text of that id)
+    const seen = new Set<string>()
+    const sync = (sid: number, cell: [number, number] | undefined, shape: RNode) => {
+      const key = tkey(path, sid, cell)
+      if (seen.has(key)) return
+      seen.add(key)
+      // (a text nothing was ever said of, in a shape that has no template: it is read as it is)
+      if (!this.genMaps.has(key) && !this.template(path, sid, cell)) return
+      if (this.intern(path, sid, cell, shape)) this.genMaps.delete(key)
+    }
+    const idOfEl = (c: RNode) => {
+      for (const k of c.c) {
+        if (!isNode(k) || !/^nv\w+Pr$/.test(local(k.q))) continue
+        const id = getAttr(kidOf(k, 'cNvPr') ?? c, 'id')
+        return id !== undefined ? Number(id) : undefined
+      }
+      return undefined
+    }
+    const visit = (n: RNode) => {
+      walkOoxml(n, (c) => {
+        const l = local(c.q)
+        if (l === 'sp') {
+          const id = idOfEl(c)
+          if (id !== undefined && kidOf(c, 'txBody')) sync(id, undefined, c)
+          return true
+        }
+        if (l === 'graphicFrame') {
+          const id = idOfEl(c)
+          let tbl: RNode | undefined
+          walkOoxml(c, (t) => {
+            if (tbl) return true
+            if (local(t.q) === 'tbl') tbl = t
+            return !!tbl
+          })
+          if (id !== undefined && tbl) kidsOf(tbl, 'tr').forEach((tr, r) => kidsOf(tr, 'tc').forEach((tc, col) => kidOf(tc, 'txBody') && sync(id, [r, col], tc)))
+          return true
+        }
+      })
+    }
+    for (const n of nodes) {
+      if (!isNode(n)) continue
+      if (!tops) {
+        visit(n)
+        continue
+      }
+      // the top-level elements of the shape tree named by `tops`
+      walkOoxml(n, (c) => {
+        if (local(c.q) !== 'spTree') return
+        for (const top of kidsOf(c)) {
+          const id = idOfEl(top)
+          if (id !== undefined && tops.has(id)) visit({ q: 'x', a: '', self: false, c: [top] })
+        }
+        return true
+      })
+    }
+  }
+
   async save(): Promise<Blob> {
-    if (this.comments.dirty) await writePptxComments(this.pkg, this.mainPath, this.comments, this.meta.slides)
-    return this.pkg.save(PPTX_MIME)
+    // What a save adds (the comment parts, the slides' links to them) is written into a copy of the package: the
+    // presentation goes on as it was, and what it saves later is what a copy that never saved does.
+    const pkg = this.pkg.fork()
+    // (also when a shape a thread was anchored to moved from under it: the file would give the thread back elsewhere)
+    if (this.comments.dirty || (await staleAnchors(pkg, this.comments, this.meta.slides))) await writePptxComments(pkg, this.mainPath, this.comments, this.meta.slides)
+    return pkg.save(PPTX_MIME)
   }
 }
 
@@ -652,6 +917,37 @@ function clrMapOf(root: XEl, inherited: Record<string, string>): Record<string, 
 
 type Xform = (b: Box) => Box
 const identity: Xform = (b) => b
+
+/**
+ * A box of a group that is flipped or turned: where the group puts it, and how it is turned itself. The group turns
+ * about its own centre; a flip mirrors where the box is, flips it, and turns it the other way.
+ */
+function turnedWith(b: Box, g: Box): Box {
+  const gx = g.x + g.w / 2
+  const gy = g.y + g.h / 2
+  let dx = b.x + b.w / 2 - gx
+  let dy = b.y + b.h / 2 - gy
+  let rot = b.rot ?? 0
+  let flipH = !!b.flipH
+  let flipV = !!b.flipV
+  if (g.flipH) {
+    dx = -dx
+    flipH = !flipH
+    rot = -rot
+  }
+  if (g.flipV) {
+    dy = -dy
+    flipV = !flipV
+    rot = -rot
+  }
+  const a = ((g.rot ?? 0) * Math.PI) / 180
+  const out: Box = { x: gx + dx * Math.cos(a) - dy * Math.sin(a) - b.w / 2, y: gy + dx * Math.sin(a) + dy * Math.cos(a) - b.h / 2, w: b.w, h: b.h }
+  rot = (((rot + (g.rot ?? 0)) % 360) + 360) % 360
+  if (rot) out.rot = rot
+  if (flipH) out.flipH = true
+  if (flipV) out.flipV = true
+  return out
+}
 
 function readXfrm(x: XEl | undefined): Box | undefined {
   if (!x) return undefined
@@ -676,6 +972,8 @@ class SlideRenderer {
   title: string | undefined
   /** chart frames walked: their placeholders and their chart parts, read after the walk */
   readonly charts: { el: SlideEl & { t: 'placeholder' }; target: string }[] = []
+  /** the frames of the slide's own groups, by id (see `SlideModel.groups`) */
+  readonly groups: Record<number, Box> = {}
   constructor(
     private pres: PptxPresentation,
     private slide: Part,
@@ -725,11 +1023,18 @@ class SlideRenderer {
         case 'blipFill': {
           const id = kid(c, 'blip')?.a['r:embed']
           const rel = id ? rels.get(id) : undefined
-          return rel && !rel.external ? { t: 'img', target: rel.target, tile: !!kid(c, 'tile') } : undefined
+          if (!rel || rel.external) return undefined
+          const tile = kid(c, 'tile')
+          if (!tile) return { t: 'img', target: rel.target, tile: false }
+          const flip = tile.a.flip === 'x' || tile.a.flip === 'y' || tile.a.flip === 'xy' ? tile.a.flip : undefined
+          const tiling: Tiling = { tx: emuToPx(num(tile.a.tx, 0)), ty: emuToPx(num(tile.a.ty, 0)), sx: num(tile.a.sx, 100000)! / 100000, sy: num(tile.a.sy, 100000)! / 100000, ...(flip ? { flip } : {}), ...(tile.a.algn ? { algn: tile.a.algn } : {}) }
+          return { t: 'img', target: rel.target, tile: true, tiling }
         }
         case 'pattFill': {
           const col = colorOf(kid(c, 'fgClr'), this.cc(phClr))
-          return col ? { t: 'solid', c: col } : undefined
+          // (a pattern with no background color of its own has a white one, as PowerPoint draws it)
+          const bg = colorOf(kid(c, 'bgClr'), this.cc(phClr)) ?? '#ffffff'
+          return col ? { t: 'solid', c: col, patt: { prst: c.a.prst || 'pct5', bg } } : undefined
         }
       }
     }
@@ -745,6 +1050,59 @@ class SlideRenderer {
     const style = list[(idx >= 1001 ? idx - 1001 : idx - 1)]
     if (!style) return phClr ? { t: 'solid', c: phClr } : undefined
     return this.fill({ n: 'x', a: {}, c: [style], t: '' }, rels, phClr) ?? (phClr ? { t: 'solid', c: phClr } : undefined)
+  }
+
+  /**
+   * A shape's outer shadow: its own effect list (the last of the placeholder chain that has one; an empty one means
+   * none), else the theme's effect style its style names
+   */
+  private shadow(chain: XEl[], effectRef: XEl | undefined, rot = 0): Shadow | undefined {
+    let list: XEl | undefined
+    for (let i = chain.length - 1; i >= 0 && !list; i--) list = path(chain[i], 'spPr', 'effectLst')
+    let phClr: string | undefined
+    if (!list && effectRef) {
+      const idx = num(effectRef.a.idx, 0)!
+      const style = idx > 0 ? this.theme.effectStyles?.[idx - 1] : undefined
+      list = kid(style, 'effectLst')
+      phClr = colorOf(effectRef, this.cc())
+    }
+    const sh = kid(list, 'outerShdw')
+    if (!sh) return undefined
+    const c = colorOf(sh, this.cc(phClr))
+    if (!c) return undefined
+    const dist = emuToPx(num(sh.a.dist, 0))
+    // drawn in the shape's own space: a shadow that does not turn with the shape is turned back by its turn
+    const turns = sh.a.rotWithShape === undefined || sh.a.rotWithShape === '1' || sh.a.rotWithShape === 'true'
+    const dir = ((num(sh.a.dir, 0)! / 60000 - (turns ? 0 : rot)) * Math.PI) / 180
+    const sx = num(sh.a.sx, 100000)! / 100000
+    const sy = num(sh.a.sy, 100000)! / 100000
+    return {
+      c,
+      blur: Math.max(0, emuToPx(num(sh.a.blurRad, 0))),
+      dx: +(dist * Math.cos(dir)).toFixed(3),
+      dy: +(dist * Math.sin(dir)).toFixed(3),
+      ...(sx !== 1 ? { sx } : {}),
+      ...(sy !== 1 ? { sy } : {}),
+      ...(sh.a.algn && sh.a.algn !== 'b' ? { algn: sh.a.algn } : {}),
+    }
+  }
+
+  /** the slide a link goes to: one named by its relationship, or the first, last, next or previous */
+  private jumpOf(action: string | undefined, rel: { target: string; external?: boolean } | undefined): number | undefined {
+    const slides = this.pres.meta.slides
+    // (a slide of the package named by its relationship, also without PowerPoint's action, as converters write it)
+    if (action?.startsWith('ppaction://hlinksldjump') || (rel && !rel.external && !action)) {
+      if (!rel || rel.external) return undefined
+      const i = slides.findIndex((s) => s.path === rel.target)
+      return i >= 0 ? i : undefined
+    }
+    const show = /^ppaction:\/\/hlinkshowjump\?jump=(\w+)/.exec(action ?? '')?.[1]
+    if (!show || !slides.length) return undefined
+    if (show === 'firstslide') return 0
+    if (show === 'lastslide') return slides.length - 1
+    if (show === 'nextslide') return this.index + 1 < slides.length ? this.index + 1 : undefined
+    if (show === 'previousslide') return this.index > 0 ? this.index - 1 : undefined
+    return undefined
   }
 
   private stroke(ln: XEl | undefined, lnRef: XEl | undefined): Stroke | undefined {
@@ -763,10 +1121,21 @@ class SlideRenderer {
     const dash = kid(ln, 'prstDash')?.a.val ?? kid(refLn, 'prstDash')?.a.val
     const s: Stroke = { c: color, w: Math.max(0.5, emuToPx(wEmu)) }
     if (dash && DASH[dash]) s.dash = DASH[dash].split(' ').map((d) => +(Number(d) * s.w).toFixed(2)).join(' ')
-    const head = kid(ln, 'headEnd')?.a.type
-    const tail = kid(ln, 'tailEnd')?.a.type
-    if (head && head !== 'none') s.head = head
-    if (tail && tail !== 'none') s.tail = tail
+    const headEnd = kid(ln, 'headEnd') ?? kid(refLn, 'headEnd')
+    const tailEnd = kid(ln, 'tailEnd') ?? kid(refLn, 'tailEnd')
+    const size = (v: string | undefined): EndSize | undefined => (v === 'sm' || v === 'lg' ? v : undefined)
+    const head = headEnd?.a.type
+    const tail = tailEnd?.a.type
+    if (head && head !== 'none') {
+      s.head = head
+      if (size(headEnd!.a.w)) s.headW = size(headEnd!.a.w)
+      if (size(headEnd!.a.len)) s.headLen = size(headEnd!.a.len)
+    }
+    if (tail && tail !== 'none') {
+      s.tail = tail
+      if (size(tailEnd!.a.w)) s.tailW = size(tailEnd!.a.w)
+      if (size(tailEnd!.a.len)) s.tailLen = size(tailEnd!.a.len)
+    }
     return s
   }
 
@@ -911,12 +1280,17 @@ class SlideRenderer {
     // body properties: inherit along the chain
     const bodyAttrs: Record<string, string> = {}
     let autofit: XEl | undefined
+    let fitKind: TextBody['autofit']
     for (const sp of chain) {
       const bp = path(sp, 'txBody', 'bodyPr')
       if (!bp) continue
       Object.assign(bodyAttrs, bp.a)
       const na = kid(bp, 'normAutofit')
       if (na) autofit = na
+      // the last of the chain that says how text fits decides
+      if (na) fitKind = 'norm'
+      else if (kid(bp, 'spAutoFit')) fitKind = 'shape'
+      else if (kid(bp, 'noAutofit')) fitKind = undefined
     }
     const fontScale = autofit ? num(autofit.a.fontScale, 100000)! / 100000 : 1
     const lnReduce = autofit ? num(autofit.a.lnSpcReduction, 0)! / 100000 : 0
@@ -940,14 +1314,23 @@ class SlideRenderer {
           const rp = this.readRun(kid(c, 'rPr'), { ...L.r })
           let text = textOf(kid(c, 't'))
           if (c.n === 'fld' && c.a.type === 'slidenum') text = String(this.index + 1)
-          const hrefId = path(c, 'rPr', 'hlinkClick')?.a['r:id']
-          const href = hrefId ? rels.get(hrefId)?.target : undefined
+          const click = path(c, 'rPr', 'hlinkClick')
+          const hrefId = click?.a['r:id']
+          const rel = hrefId ? rels.get(hrefId) : undefined
+          // an address outside the package; a slide of this one is a jump, not an address
+          const href = rel?.external ? rel.target : undefined
+          const jump = click ? this.jumpOf(click.a.action, rel) : undefined
+          // (a link, to an address or a slide, looks like one)
+          const link = rel
           runs.push({
             text,
             sz: (rp.sz ?? 18) * fontScale,
-            b: rp.b, i: rp.i, u: rp.u || !!href, strike: rp.strike,
-            color: rp.color ?? (href ? this.theme.colors.hlink : undefined),
+            // (a link, to an address or a slide, is underlined in the theme's link color unless its run says otherwise; a
+            // jump to the next or previous slide has no relationship)
+            b: rp.b, i: rp.i, u: rp.u || !!link || jump !== undefined, strike: rp.strike,
+            color: rp.color ?? (link || jump !== undefined ? this.theme.colors.hlink : undefined),
             font: rp.font, baseline: rp.baseline, caps: rp.caps, href, hl: rp.hl, src,
+            ...(jump !== undefined ? { jump } : {}),
             ...(c.n === 'fld' ? { fld: true } : {}),
           })
         } else if (c.n === 'br') {
@@ -989,7 +1372,12 @@ class SlideRenderer {
       }
     })
     const anchor = bodyAttrs.anchor === 'ctr' ? 'ctr' : bodyAttrs.anchor === 'b' ? 'b' : 't'
-    return { anchor, ins, wrap: bodyAttrs.wrap !== 'none', vert: bodyAttrs.vert && bodyAttrs.vert !== 'horz' ? bodyAttrs.vert : undefined, paras: out, empty: empty || undefined }
+    const numCol = Math.min(16, Math.max(1, Math.floor(num(bodyAttrs.numCol, 1)!)))
+    return {
+      anchor, ins, wrap: bodyAttrs.wrap !== 'none', vert: bodyAttrs.vert && bodyAttrs.vert !== 'horz' ? bodyAttrs.vert : undefined, paras: out, empty: empty || undefined,
+      ...(numCol > 1 ? { cols: { n: numCol, spc: Math.max(0, emuToPx(num(bodyAttrs.spcCol, 0))) } } : {}),
+      ...(fitKind ? { autofit: fitKind } : {}),
+    }
   }
 
   // ---- shape tree ----------------------------------------------------------------
@@ -1097,7 +1485,8 @@ class SlideRenderer {
       if (t) this.title = t
     }
     if ((!fill || fill.t === 'none') && !stroke && !text) return
-    out.push({ t: 'shape', box, geom, adj, fill, stroke, text, path: pathD, sid })
+    const shadow = this.shadow(chain, kid(style, 'effectRef'), box.rot)
+    out.push({ t: 'shape', box, geom, adj, fill, stroke, text, path: pathD, sid, ...(shadow ? { shadow } : {}) })
   }
 
   private pic(el: XEl, part: Part, xf: Xform, out: SlideEl[]) {
@@ -1120,6 +1509,7 @@ class SlideRenderer {
       stroke: this.stroke(path(el, 'spPr', 'ln'), path(el, 'style', 'lnRef')),
       geom: path(el, 'spPr', 'prstGeom')?.a.prst,
       video,
+      ...((sh) => (sh ? { shadow: sh } : {}))(this.shadow(chain, path(el, 'style', 'effectRef'), box.rot)),
     })
   }
 
@@ -1136,7 +1526,22 @@ class SlideRenderer {
     const cy = emuToPx(num(chOff?.a.y, 0))
     const sx = chExt && num(chExt.a.cx) ? num(ext.a.cx, 0)! / num(chExt.a.cx, 1)! : 1
     const sy = chExt && num(chExt.a.cy) ? num(ext.a.cy, 0)! / num(chExt.a.cy, 1)! : 1
-    const local: Xform = (b) => xf({ ...b, x: ox + (b.x - cx) * sx, y: oy + (b.y - cy) * sy, w: b.w * sx, h: b.h * sy })
+    const frame = readXfrm(x)!
+    const turns = !!(frame.rot || frame.flipH || frame.flipV)
+    const local: Xform = (b) => {
+      // a child turned in a group scaled more one way than the other: its sides scaled along their own directions (exact
+      // for quarter turns; a box cannot be sheared, so between them it is the nearest box)
+      const th = ((b.rot ?? 0) * Math.PI) / 180
+      const kw = b.rot ? Math.hypot(sx * Math.cos(th), sy * Math.sin(th)) : sx
+      const kh = b.rot ? Math.hypot(sx * Math.sin(th), sy * Math.cos(th)) : sy
+      const mcx = ox + (b.x + b.w / 2 - cx) * sx
+      const mcy = oy + (b.y + b.h / 2 - cy) * sy
+      const placed: Box = { ...b, w: b.w * kw, h: b.h * kh, x: mcx - (b.w * kw) / 2, y: mcy - (b.h * kh) / 2 }
+      return xf(turns ? turnedWith(placed, frame) : placed)
+    }
+    // a group of the slide itself (not one inside another): the frame the editor moves and sizes
+    const id = Number(kid(el.c[0], 'cNvPr')?.a.id)
+    if (part === this.slide && top !== undefined && id === top) this.groups[top] = xf(frame)
     this.walk(part, el, local, out, skipPh, top)
   }
 
@@ -1294,8 +1699,9 @@ function customPath(cg: XEl, box: Box): string | undefined {
   const paths = kids(kid(cg, 'pathLst'), 'path')
   let d = ''
   for (const p of paths) {
-    const pw = num(p.a.w) || 1
-    const ph = num(p.a.h) || 1
+    // a path without its own size is in the shape's EMU (it was taken as 1 × 1: the drawing 9525 times too large)
+    const pw = num(p.a.w) || box.w * EMU_PER_PX || 1
+    const ph = num(p.a.h) || box.h * EMU_PER_PX || 1
     const sx = box.w / pw
     const sy = box.h / ph
     const pt = (el: XEl | undefined) => `${(num(el?.a.x, 0)! * sx).toFixed(2)} ${(num(el?.a.y, 0)! * sy).toFixed(2)}`

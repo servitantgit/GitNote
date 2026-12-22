@@ -15,6 +15,7 @@ import type { DocumentClient } from '../core/worker/client'
 import type { Methods } from '../core/worker/protocol'
 import type { DocState, DocxCommit, DocxEditor } from '../react/docx/DocxEditor'
 import { domFromPos, paraRanges } from '../react/edit/input'
+import { notElsewhere } from '../react/docx/tables'
 import { normalize, plen, runsText, splitRuns, textDiff, type Pos, type RRun, type Sel } from '../react/edit/rich'
 import { watchHost } from './hosts'
 import type { Adapter, ApplyResult } from './session'
@@ -33,7 +34,13 @@ export type DocxOp =
   | { t: 'text'; pid: number; at: number; del: number; ins: Inline[] }
   /** `base`: the text of each paragraph of `before` as the op found it, by which a concurrent edit of their text is carried into `next` */
   | { t: 'paras'; before: number[]; next: Paragraph[]; base?: string[] }
-  | { t: 'blocks'; before: BKey[]; prev: BKey | null; next: Block[] }
+  /**
+   * `set`: the paragraphs of `before` the op wrote anew (a table pasted into a paragraph leaves its first half under
+   * its id): they come as `next` has them. The other paragraphs it keeps stay as each editor has them.
+   * `gone`: the paragraphs in the cells of the tables it takes away. An edit of one of them made meanwhile is not
+   * independent of the op (see `touched`).
+   */
+  | { t: 'blocks'; before: BKey[]; prev: BKey | null; next: Block[]; set?: number[]; gone?: number[] }
   | { t: 'image'; key: string; bytes: Uint8Array; ext: string }
   | { t: 'link'; key: string; url: string }
   | { t: 'call'; method: string; args: unknown[] }
@@ -66,7 +73,7 @@ interface Home {
  */
 type Step =
   | { t: 'paras'; before: Paragraph[]; next: Paragraph[]; prev?: { pid: number; k: number }; after?: { pid: number; k: number }; home?: Home }
-  | { t: 'blocks'; before: Block[]; next: Block[]; prev: BKey | null }
+  | { t: 'blocks'; before: Block[]; next: Block[]; prev: BKey | null; at: number }
 /** the steps of an op, undone in reverse order */
 type Undo = Step[] | null
 
@@ -140,6 +147,14 @@ function matches(b: Block | undefined, k: BKey): boolean {
 }
 
 const uniq = (xs: number[]) => [...new Set(xs)]
+
+/** `x` with its resource tag `prop` set to `key` (none: without one) */
+function keyed<T extends Inline>(x: T, prop: 'ck' | 'lck', key: string | undefined): T {
+  const has = (x as Record<string, unknown>)[prop]
+  if (has === key) return x
+  const { [prop]: _gone, ...rest } = x as Record<string, unknown>
+  return (key === undefined ? rest : { ...rest, [prop]: key }) as T
+}
 
 /** paragraph ids inside blocks (table cells included) */
 function pidsOf(blocks: Block[], out: number[] = []): number[] {
@@ -259,6 +274,23 @@ function parasOverText(op: Extract<DocxOp, { t: 'paras' }>, prior: Extract<DocxO
   const base = op.base.slice()
   base[i] = base[i].slice(0, a) + runsText(prior.ins as RRun[]) + base[i].slice(a + d)
   return { ...op, next, base }
+}
+
+/**
+ * A change of paragraphs (an Enter, a paste of lines) all of whose paragraphs a change sequenced first (`prior`: a join,
+ * another change of them) took away. Nothing of them is left to change, but the paragraphs it makes are new, and what
+ * is typed in them comes in later ops: they go after the paragraph that took in the text of the ones taken away (the
+ * last of `prior.next`), as a change of top-level blocks that replaces nothing. Found nowhere, the op was dropped where
+ * it was applied, the new paragraphs with it, and the typing in them after: one editor pressed Enter at the end of a
+ * paragraph and typed a line while another joined that paragraph to the one before, and the line was gone for both.
+ */
+function parasOverParas(op: Extract<DocxOp, { t: 'paras' }>, prior: Extract<DocxOp, { t: 'paras' }>): DocxOp {
+  const gone = new Set(prior.before.filter((pid) => !prior.next.some((p) => p.pid === pid)))
+  if (!op.before.length || !op.before.every((pid) => gone.has(pid))) return op
+  const made = op.next.filter((p) => p.pid !== undefined && !op.before.includes(p.pid))
+  const into = prior.next[prior.next.length - 1]?.pid
+  if (!made.length || into === undefined) return op
+  return { t: 'blocks', before: [], prev: { p: into }, next: made }
 }
 
 /**
@@ -415,6 +447,49 @@ export class DocxCollab implements Adapter<DocxOp> {
   }
 
   /** every block of paragraph `pid` (page-break parts) with its address */
+  /**
+   * An edit's paragraphs, whole: a paragraph a page break cuts is parts of one pid, and the editor gives only the parts
+   * it changed. A copy that receives the op replaces every part of its pids (`region`): one part sent made the others
+   * go, the page break with them. The parts of those pids around the edited ones are added, before and after.
+   */
+  private whole(before: Paragraph[], next: Paragraph[]): { before: Paragraph[]; next: Paragraph[] } {
+    if (!next.length || next[0].pid === undefined) return { before, next }
+    const at = this.locate(next[0].pid).find((l) => l.list[l.index] === next[0])
+    if (!at) return { before, next }
+    const list = at.list
+    const end = at.index + next.length - 1
+    if (next.some((p, i) => list[at.index + i] !== p)) return { before, next }
+    const pids = new Set([...before, ...next].flatMap((p) => (p.pid !== undefined ? [p.pid] : [])))
+    const ours = (b: Block | undefined) => b?.t === 'p' && b.pid !== undefined && pids.has(b.pid)
+    let s = at.index
+    let e = end
+    while (s > 0 && ours(list[s - 1])) s--
+    while (e < list.length - 1 && ours(list[e + 1])) e++
+    if (s === at.index && e === end) return { before, next }
+    return {
+      before: [...(list.slice(s, at.index) as Paragraph[]), ...before, ...(list.slice(end + 1, e + 1) as Paragraph[])],
+      next: list.slice(s, e + 1) as Paragraph[],
+    }
+  }
+
+  /**
+   * A change of top-level blocks, its paragraphs whole (see `whole`): a copy that receives it finds them by pid, every
+   * part of one, and a table put after the last part of a paragraph a page break cuts took the first part away there.
+   * The parts of the paragraphs at its two ends that it left out are added, before and after.
+   */
+  private wholeBlocks(bi: number, before: Block[], next: Block[]): { bi: number; before: Block[]; next: Block[] } {
+    const blocks = this.st.blocks
+    const pidOf = (b: Block | undefined) => (b?.t === 'p' ? b.pid : undefined)
+    const first = pidOf(next[0] ?? before[0])
+    const last = pidOf(next[next.length - 1] ?? before[before.length - 1])
+    let s = bi
+    let e = bi + next.length
+    while (first !== undefined && s > 0 && pidOf(blocks[s - 1]) === first) s--
+    while (last !== undefined && e < blocks.length && pidOf(blocks[e]) === last) e++
+    if (s === bi && e === bi + next.length) return { bi, before, next }
+    return { bi: s, before: [...blocks.slice(s, bi), ...before, ...blocks.slice(bi + next.length, e)], next: blocks.slice(s, e) }
+  }
+
   private locate(pid: number): { list: Block[]; index: number; pa: string; p: Paragraph }[] {
     const out: { list: Block[]; index: number; pa: string; p: Paragraph }[] = []
     this.st.blocks.forEach((b, bi) => {
@@ -436,6 +511,17 @@ export class DocxCollab implements Adapter<DocxOp> {
     return this.st.blocks.findIndex((b) => matches(b, k))
   }
 
+  /**
+   * The index of the last block of the one `k` names: a paragraph a page break cuts is several blocks, and what comes
+   * after it goes after its last part (after the first, it cut the paragraph in two)
+   */
+  private topEnd(k: BKey): number {
+    let i = this.topIndex(k)
+    if (i < 0) return i
+    while (i + 1 < this.st.blocks.length && matches(this.st.blocks[i + 1], k)) i++
+    return i
+  }
+
   /** contiguous paragraph addresses from the first block of pids[0], following `pids` */
   private region(pids: number[]): string[] | null {
     const want = new Set(pids)
@@ -453,7 +539,11 @@ export class DocxCollab implements Adapter<DocxOp> {
     return null
   }
 
-  // ---------------------------------------------------------------- resources (ids differ per client)
+  // ---------------------------------------------------------------- resources
+  //
+  // A link's or a picture's relationship id is made from what it leads to (see `OpcPackage.addRel`): the same on every
+  // client. Ops still name the resource op that made it (`lck` / `ck`), for clients whose ids were counted (older ones,
+  // and rooms whose log they wrote): a run is mapped to the id this client has for that op.
 
   private remap<T extends Block | Inline>(x: T): T {
     if (x.t === 'img') {
@@ -471,10 +561,14 @@ export class DocxCollab implements Adapter<DocxOp> {
     return x
   }
 
-  /** tags runs referring to resources this client created, so others can map them */
+  /**
+   * Tags runs referring to resources made by resource ops, so others can map them: by the resource the run refers to
+   * now. (A run keeps the tag it came with when it is given another link: what it names is the link it had. Kept, the
+   * others mapped the run back to that link: the new address shown, the old one written in the file.)
+   */
   private tag<T extends Block | Inline>(x: T): T {
-    if (x.t === 'img' && x.rid && this.resKey.has(x.rid) && !(x as { ck?: string }).ck) return { ...x, ck: this.resKey.get(x.rid) }
-    if (x.t === 'text' && x.lk && this.resKey.has(x.lk) && !(x as { lck?: string }).lck) return { ...x, lck: this.resKey.get(x.lk) }
+    if (x.t === 'img') return keyed(x, 'ck', x.rid ? this.resKey.get(x.rid) : undefined) as T
+    if (x.t === 'text') return keyed(x, 'lck', x.lk ? this.resKey.get(x.lk) : undefined) as T
     if (x.t === 'p') return { ...x, runs: x.runs.map((r) => this.tag(r)), caret: undefined }
     if (x.t === 'tbl') return { ...x, rows: x.rows.map((r) => ({ ...r, cells: r.cells.map((c) => ({ ...c, blocks: c.blocks.map((b) => this.tag(b)) })) })) }
     return x
@@ -502,8 +596,7 @@ export class DocxCollab implements Adapter<DocxOp> {
   private onCommit(c: DocxCommit) {
     if (this.suppress || !this.push) return
     if (c.kind === 'paras') {
-      const b = c.before
-      const n = c.next
+      const { before: b, next: n } = this.whole(c.before, c.next)
       if (b.length === 1 && n.length === 1 && b[0].pid !== undefined && sameProps(b[0], n[0]) && this.locate(b[0].pid).length === 1) {
         const d = diffRuns(b[0].runs, n[0].runs)
         if (!d) return
@@ -513,10 +606,16 @@ export class DocxCollab implements Adapter<DocxOp> {
       this.push({ t: 'paras', before: b.map((p) => p.pid!), next: n.map((p) => this.tag(p)), base: b.map((p) => runsText(p.runs as RRun[])) }, [{ t: 'paras', before: b, next: n }])
       return
     }
-    const prev = c.bi > 0 ? bkey(this.st.blocks[c.bi - 1]) : null
+    const w = this.wholeBlocks(c.bi, c.before, c.next)
+    const prev = w.bi > 0 ? bkey(this.st.blocks[w.bi - 1]) : null
+    // (a paragraph that is in both and is another object: the edit wrote it, the others it only kept in place)
+    const set = w.next.flatMap((b) => (b.t === 'p' && b.pid !== undefined && w.before.some((x) => x.t === 'p' && x.pid === b.pid && x !== b) ? [b.pid] : []))
+    // (what the cells of the tables taken away, or of the rows and columns taken out of one, held)
+    const kept = new Set(pidsOf(w.next))
+    const gone = pidsOf(w.before.filter((b) => b.t === 'tbl')).filter((pid) => !kept.has(pid))
     this.push(
-      { t: 'blocks', before: c.before.map(bkey).filter((k): k is BKey => !!k), prev, next: c.next.map((b) => this.tag(b)) },
-      [{ t: 'blocks', before: c.before, next: c.next, prev }],
+      { t: 'blocks', before: w.before.map(bkey).filter((k): k is BKey => !!k), prev, next: w.next.map((b) => this.tag(b)), ...(set.length ? { set } : {}), ...(gone.length ? { gone } : {}) },
+      [{ t: 'blocks', before: w.before, next: w.next, prev, at: w.bi }],
     )
   }
 
@@ -524,6 +623,7 @@ export class DocxCollab implements Adapter<DocxOp> {
 
   transform(op: DocxOp, prior: DocxOp): DocxOp | null {
     if (op.t === 'paras' && prior.t === 'text') return parasOverText(op, prior)
+    if (op.t === 'paras' && prior.t === 'paras') return parasOverParas(op, prior)
     if (op.t !== 'text') return op
     if (prior.t === 'text' && prior.pid === op.pid) {
       const pins = plen(prior.ins as RRun[])
@@ -560,11 +660,30 @@ export class DocxCollab implements Adapter<DocxOp> {
         const keys = [...op.before, ...(op.prev ? [op.prev] : []), ...op.next.map(bkey).filter((k): k is BKey => !!k)]
         const out = keys.map((k) => ('p' in k ? 'p' + k.p : 't' + (k.item ?? 'n' + k.tid)))
         for (const pid of pidsOf(op.next)) out.push('p' + pid)
+        // the cells of a table it takes away too: typing in one of them, received while the removal is still on its
+        // way, went to a table that was not there, and was missing from the table when the removal did not hold
+        // (another table put between its blocks meanwhile) and the table came back as it was before that typing
+        if (Array.isArray(op.gone)) for (const pid of op.gone) out.push('p' + pid)
         return out
       }
       default:
         return []
     }
+  }
+
+  /**
+   * The document's fingerprint, for the divergence check (see `Adapter.digest`): of the file a save would write (see
+   * `docxDigest`). The editor writes the paragraphs an op changed to the worker after the op: the fingerprint is
+   * taken once every write is in (none when the editor does not get there: the next quiet moment tells).
+   */
+  async digest(): Promise<string | undefined> {
+    const ed = this.host?.editor
+    if (!ed) return undefined
+    for (let i = 0; ed.busy && i < 300; i++) await new Promise((r) => setTimeout(r, 10))
+    if (ed.busy) return undefined
+    const d = await this.client.direct('collab.digest')
+    // (a write started meanwhile: the fingerprint may be of half of it)
+    return ed.busy ? undefined : (d ?? undefined)
   }
 
   conflicts(pending: DocxOp[], remote: DocxOp[]): boolean {
@@ -644,7 +763,12 @@ export class DocxCollab implements Adapter<DocxOp> {
     return String(next >= 0 ? next : Math.min(h.index, this.st.blocks.length))
   }
 
-  /** applies a model op through the editor; returns how to revert it */
+  /**
+   * Applies a model op through the editor; returns how to revert it. What an op brings is shown as this copy has it:
+   * the paragraphs are converted again here (their look, list marker, indents), never taken as the sender showed them.
+   * The sender's was worked out from its own copy at the time (a style or list changed since, or an answer still on
+   * its way): taken as it was, one copy showed a paragraph as a list item that the other, and both files, did not.
+   */
   private run(op: DocxOp): Undo {
     const ed = this.ed
     if (op.t === 'text') {
@@ -652,7 +776,8 @@ export class DocxCollab implements Adapter<DocxOp> {
       if (locs.length !== 1 || !ed.para(locs[0].pa)) return null
       const p = locs[0].p
       const next: Paragraph = { ...p, runs: spliceRuns(p.runs, op.at, op.del, op.ins.map((r) => this.remap(r))), edited: true }
-      ed.replace([locs[0].pa], [next], this.sel(), { history: false, label: 'collab' })
+      // (converted again: the look of what the op brings is this copy's, see `run`)
+      ed.replace([locs[0].pa], [next], this.sel(), { history: false, label: 'collab', want: true })
       return [{ t: 'paras', before: [p], next: [next] }]
     }
     if (op.t === 'paras') {
@@ -680,7 +805,7 @@ export class DocxCollab implements Adapter<DocxOp> {
       if (!region?.length) return steps
       const before = region.map((pa) => ed.para(pa)!).filter(Boolean)
       if (before.length !== region.length) return steps
-      ed.replace(region, next, this.sel(), { history: false, label: 'collab' })
+      ed.replace(region, next, this.sel(), { history: false, label: 'collab', want: true })
       steps.push({ t: 'paras', before, next })
       return steps
     }
@@ -698,7 +823,7 @@ export class DocxCollab implements Adapter<DocxOp> {
         }
         while (bi + count < this.st.blocks.length && op.before.some((k) => matches(this.st.blocks[bi + count], k))) count++
       } else {
-        bi = op.prev ? this.topIndex(op.prev) + 1 : 0
+        bi = op.prev ? this.topEnd(op.prev) + 1 : 0
         if (op.prev && bi === 0) return null
       }
       const before = this.st.blocks.slice(bi, bi + count)
@@ -706,9 +831,14 @@ export class DocxCollab implements Adapter<DocxOp> {
       // concurrent edit took away stays away (its text went where that edit put it; the file wouldn't get it back)
       const cur = new Map(before.flatMap((b) => (b.t === 'p' && b.pid !== undefined ? [[b.pid, b] as const] : [])))
       const had = new Set(op.before.flatMap((k) => ('p' in k ? [k.p] : [])))
-      next = next.flatMap((b) => (b.t === 'p' && b.pid !== undefined && had.has(b.pid) ? (cur.has(b.pid) ? [cur.get(b.pid)!] : []) : [b]))
-      ed.replaceBlocks(bi, count, next, null, false)
-      return [{ t: 'blocks', before, next, prev: bi > 0 ? bkey(this.st.blocks[bi - 1]) : null }]
+      // (those the op wrote itself come as it has them: the first half of a paragraph a pasted table split)
+      const set = new Set(Array.isArray(op.set) ? op.set : [])
+      next = next.flatMap((b) => (b.t === 'p' && b.pid !== undefined && had.has(b.pid) ? (cur.has(b.pid) ? [set.has(b.pid) ? b : cur.get(b.pid)!] : []) : [b]))
+      // nor is a block put in twice: one this op brings back may still be there, elsewhere (its removal found another
+      // table between its blocks, the collaborator's undo of it then did nothing, their redo does the same)
+      next = notElsewhere(this.st.blocks, bi, count, next)
+      ed.replaceBlocks(bi, count, next, null, false, true)
+      return [{ t: 'blocks', before, next, prev: bi > 0 ? bkey(this.st.blocks[bi - 1]) : null, at: bi }]
     }
     return null
   }
@@ -751,10 +881,21 @@ export class DocxCollab implements Adapter<DocxOp> {
       return
     }
     const k = u.next.length ? bkey(u.next[0]) : null
-    const bi = k ? this.topIndex(k) : u.prev ? this.topIndex(u.prev) + 1 : 0
+    const prev = !k && u.prev ? this.topEnd(u.prev) : -1
+    // (nothing with an id to find the place by, a section break before it or what was put there filtered away: where
+    // the step was made, the steps after it being undone already)
+    const bi = k ? this.topIndex(k) : prev >= 0 ? prev + 1 : u.at
     if (bi < 0) return
     const cur = new Map(this.st.blocks.slice(bi, bi + u.next.length).flatMap((b) => (b.t === 'p' && b.pid !== undefined ? [[b.pid, b] as const] : [])))
-    ed.replaceBlocks(bi, u.next.length, u.before.map((b) => (b.t === 'p' && b.pid !== undefined && cur.has(b.pid) ? cur.get(b.pid)! : b)), null, false)
+    // a paragraph the step kept in place stays as it is now; one the step wrote (it put another object there) and
+    // nobody edited since goes back to what it was: the paragraph a pasted table split is whole again
+    const back = u.before.map((b) => {
+      const now = b.t === 'p' && b.pid !== undefined ? cur.get(b.pid) : undefined
+      if (!now) return b
+      const put = u.next.find((x) => x.t === 'p' && x.pid === now.pid)
+      return put && put !== b && ed.sameNow(put, now) ? b : now
+    })
+    ed.replaceBlocks(bi, u.next.length, back, null, false)
   }
 
   // ---------------------------------------------------------------- selection across remote edits

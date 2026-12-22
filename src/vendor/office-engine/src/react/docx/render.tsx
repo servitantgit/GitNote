@@ -51,12 +51,17 @@ export function authorColor(author: string | undefined): string {
   return TRACK_COLORS[i % TRACK_COLORS.length]
 }
 
-/** inserted text underlined, deleted text struck through, in the author's colour */
-function trackCss(tc: TrackMark): CSSProperties {
+/**
+ * `run`'s style as a tracked change: inserted text underlined, deleted text struck through, in the author's colour,
+ * with the lines the text has of its own (struck-through text inserted is still struck through). One style for all
+ * the lines: solid, as the change's. (Longhands only, here and in `runCss`: React warns when a run's style changes
+ * and has both a shorthand and one of its longhands.)
+ */
+function trackCss(tc: TrackMark, run: CSSProperties): CSSProperties {
   const color = authorColor(tc.author)
-  return tc.k === 'ins'
-    ? { color, textDecoration: 'underline', textDecorationColor: color }
-    : { color, textDecoration: 'line-through', textDecorationColor: color }
+  const own = String(run.textDecorationLine ?? '').split(' ').filter((x) => x && x !== 'none')
+  const line = tc.k === 'ins' ? 'underline' : 'line-through'
+  return { ...run, color, textDecorationLine: [...new Set([...own, line])].join(' '), textDecorationColor: color, textDecorationStyle: 'solid' }
 }
 
 export function runCss(s: RunStyle | undefined): CSSProperties {
@@ -68,8 +73,8 @@ export function runCss(s: RunStyle | undefined): CSSProperties {
   else if (s.i === false) css.fontStyle = 'normal'
   const u = s.u && s.u !== 'none'
   const deco = [u ? 'underline' : '', s.strike || s.dstrike ? 'line-through' : ''].filter(Boolean).join(' ')
-  if (deco) css.textDecoration = deco
-  else if (s.u === 'none' || s.strike === false) css.textDecoration = 'none'
+  if (deco) css.textDecorationLine = deco
+  else if (s.u === 'none' || s.strike === false) css.textDecorationLine = 'none'
   if (u && UNDERLINE_STYLE[s.u!]) css.textDecorationStyle = UNDERLINE_STYLE[s.u!]
   if (s.dstrike) css.textDecorationStyle = 'double'
   // colors of the model come from the file, a peer or the clipboard: `background` would load a url() in one
@@ -102,13 +107,16 @@ export function contextual(p: Block | undefined, prev: Block | undefined, next: 
 }
 
 function paraCss(ps: ParaStyle, sp: Spacing): CSSProperties {
+  // 'distribute': justified, and the last line is stretched as well (text-align-last does it where the browser knows it)
+  const dist = ps.align === 'distribute'
   const css: CSSProperties = {
     paddingTop: sp.includes('b') ? undefined : pt(ps.before),
     paddingBottom: sp.includes('a') ? undefined : pt(ps.after),
     paddingLeft: pt(ps.indL),
     paddingRight: pt(ps.indR),
     textIndent: pt(ps.indFirst),
-    textAlign: ps.align,
+    textAlign: dist ? 'justify' : (ps.align as CSSProperties['textAlign']),
+    ...(dist ? { textAlignLast: 'justify' as const } : {}),
     lineHeight: lineHeight(ps),
   }
   if (ps.shd) css.background = cssColor(ps.shd)
@@ -211,6 +219,29 @@ function codePieces(c: CodeTokens, a: number, b: number): ReactNode[] {
   return out
 }
 
+/** the text of the run has a line under or through it (its own, or a tracked change's): a browser draws none under a tab */
+const lined = (x: Inline) => (x.t === 'text' || x.t === 'ref') && (!!x.tc || (!!x.s.u && x.s.u !== 'none') || !!x.s.strike || !!x.s.dstrike)
+
+/**
+ * The tabs of the paragraph are laid out (see tabs.ts), each an element of its own: it holds a tab to a place of the
+ * page, or tabs the browser would not put or draw as Word does. It sets tab stops; it is indented (the default tab
+ * stops count from the text margin, the browser's from where the text starts, and a hanging indent is a stop); or a
+ * tab has a line under or through it. (The tabs of a code block stay the browser's, as in an editor of code: its
+ * colored text is not cut at its tabs.)
+ */
+function tabsLaidOut(p: Paragraph): boolean {
+  let tab = false
+  let line = false
+  for (const x of p.runs) {
+    if (x.t === 'ref' && x.ptab) return true
+    if ((x.t !== 'text' && x.t !== 'ref') || !x.text.includes('\t')) continue
+    tab = true
+    line ||= lined(x)
+  }
+  if (!tab) return false
+  return !!p.ps.tabs?.length || (p.code === undefined && (line || !!p.ps.indL || (p.ps.indFirst ?? 0) < 0))
+}
+
 /** text with each of its tabs an element of its own: given its width by `layoutTabs` (the first one of an absolute position tab says where it goes) */
 function tabPieces(text: string, ptab?: PTab): ReactNode {
   if (!text.includes('\t')) return text
@@ -244,7 +275,7 @@ function InlineView({ x, ctx, o, pieces, tabs }: { x: Inline; ctx: RenderCtx; o:
       const span = (
         <span
           data-o={o}
-          style={tc ? { ...runCss(x.s), ...trackCss(tc) } : runCss(x.s)}
+          style={tc ? trackCss(tc, runCss(x.s)) : runCss(x.s)}
           data-cm={x.cm?.join(' ')}
           data-tc={tc?.k}
           title={tc ? tcTitle(ctx, tc, true) : undefined}
@@ -342,8 +373,7 @@ function ParaView({ p, ctx, pa, sp, from = 0, to, height }: { p: Paragraph; ctx:
   const editable = ctx.editable && pa !== undefined
   // a code block: its text colored by its language (not while measuring: colors do not change the layout)
   const code = p.code !== undefined && !ctx.measuring ? codeTokens(p) : null
-  // the paragraph sets tab stops, or holds a tab to a place of the page: its tabs are laid out (see tabs.ts)
-  const tabs = !!p.ps.tabs?.length || p.runs.some((x) => x.t === 'ref' && x.ptab)
+  const tabs = tabsLaidOut(p)
   let o = 0
   const runs: ReactNode[] = []
   p.runs.forEach((x, i) => {

@@ -34,7 +34,8 @@ const rootRels = (target: string) =>
 
 /** Separator of a delimited text file: tab, semicolon (European CSV) or comma. */
 export function detectSeparator(text: string): string {
-  const line = text.slice(0, 4096).split(/\r?\n/, 1)[0]
+  // (what is between quotes is a field's text: "Doe, Jane";"x, y";z has two semicolons, not four commas)
+  const line = text.slice(0, 4096).split(/\r?\n/, 1)[0].replace(/"(?:[^"]|"")*"/g, '')
   const count = (ch: string) => line.split(ch).length - 1
   const tabs = count('\t')
   const semis = count(';')
@@ -106,7 +107,10 @@ export function fieldValue(v: string, decimalComma = false): number | boolean | 
       const c = t.charCodeAt(i)
       if (c >= 48 && c <= 57) digits++
     }
-    return digits <= 15 ? Number(t) : null
+    // (1e999 is a number of no cell: "Infinity" written into the workbook, which Excel calls damaged)
+    if (digits > 15) return null
+    const x = Number(t)
+    return Number.isFinite(x) ? x : null
   }
   if ((n === 4 || n === 5) && (c0 === 116 || c0 === 84 || c0 === 102 || c0 === 70)) {
     const l = t.toLowerCase()
@@ -190,6 +194,36 @@ export interface ImportRun {
   href?: string
   /** a TeX formula (written as an equation; `text` is not used) */
   math?: TexMath
+  /** a picture in the line (`text` is not used) */
+  picture?: ImportPicture
+}
+
+/** a PNG / JPEG / GIF / BMP / WebP picture, in the line of text */
+export interface ImportPicture {
+  data: Uint8Array
+  /** its file extension: 'png', 'jpeg', 'gif', 'bmp', 'webp' */
+  ext: string
+  /** size in px (1/96 in) */
+  w: number
+  h: number
+  alt?: string
+}
+
+/** a table: rows of cells, each holding paragraphs */
+export interface ImportTable {
+  rows: ImportCell[][]
+  /** hairlines around and between the cells (else none) */
+  borders?: boolean
+  /** each column's share of the text width (they add up to 1), else columns of one width */
+  widths?: number[]
+}
+
+export interface ImportCell {
+  paras: ImportPara[]
+  colSpan?: number
+  rowSpan?: number
+  /** background, '#rrggbb' */
+  fill?: string
 }
 
 /** a picture of its own paragraph: an SVG drawing (diagrams) */
@@ -206,8 +240,18 @@ export interface ImportPara {
   /** heading level 1-6 */
   heading?: number
   list?: 'bullet' | 'number'
+  /** nesting of the list item (0: first level) */
+  level?: number
+  /** a numbered list that does not count from 1: the number of its first item */
+  start?: number
   align?: 'center'
   image?: ImportImage
+  /** a table in place of the paragraph (`runs` is not used) */
+  table?: ImportTable
+  /** a hairline under the paragraph */
+  rule?: boolean
+  /** space after the paragraph in pt (else the document's 8 pt) */
+  after?: number
   /**
    * A code block, in this language ('' for none): written in a "Source Code" paragraph style named after it, which
    * the reader turns back into `Paragraph.code` (see codeStyleName)
@@ -232,6 +276,9 @@ const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').re
 
 /** a space-like character (JS `\s`) */
 const isSp = (c: string) => /\s/.test(c)
+/** the character at `i` / that ends before `i`, whole when it is of two units (a letter past U+FFFF is a letter) */
+const charAt = (s: string, i: number): string | undefined => (i < s.length ? String.fromCodePoint(s.codePointAt(i)!) : undefined)
+const charBefore = (s: string, i: number): string => (i >= 2 && /[\udc00-\udfff]/.test(s[i - 1]) && /[\ud800-\udbff]/.test(s[i - 2]) ? s.slice(i - 2, i) : s[i - 1])
 
 /**
  * Emphasis spans in one left-to-right pass. `close[k][i]` is the first index >= i where a valid closer of mark k starts, so
@@ -243,7 +290,7 @@ function spans(s: string, marks: string[], prefix: RegExp | null, closeOk: (next
   if (!marks.some((m) => s.includes(m))) return s
   const close = marks.map((m) => {
     const a = new Int32Array(n + 2).fill(-1)
-    for (let i = n - 1; i >= 0; i--) a[i] = i >= 1 && s.startsWith(m, i) && !isSp(s[i - 1]) && closeOk(s[i + m.length]) ? i : a[i + 1]
+    for (let i = n - 1; i >= 0; i--) a[i] = i >= 1 && s.startsWith(m, i) && !isSp(s[i - 1]) && closeOk(charAt(s, i + m.length)) ? i : a[i + 1]
     return a
   })
   let out = ''
@@ -251,7 +298,7 @@ function spans(s: string, marks: string[], prefix: RegExp | null, closeOk: (next
   let p = 0
   while (p < n) {
     let hit = false
-    if (!prefix || p === 0 || (p - 1 >= last && prefix.test(s[p - 1]))) {
+    if (!prefix || p === 0 || (p - 1 >= last && prefix.test(charBefore(s, p)))) {
       for (let k = 0; k < marks.length && !hit; k++) {
         const m = marks[k]
         if (!s.startsWith(m, p) || p + m.length >= n || isSp(s[p + m.length])) continue
@@ -285,13 +332,19 @@ function links(s: string, image: boolean, repl: (text: string, url: string) => s
     if (q < 0) break
     const u = q + 2
     if ((image || q > t) && s[q + 1] === '(' && u < s.length && s[u] !== ')' && !isSp(s[u])) {
-      const r = find(')', u, memo.r)
+      // the address: its parentheses in pairs, as in https://en.wikipedia.org/wiki/Foo_(bar) (it ended at the first
+      // `)`, which left one in the text). Looked through for 2048 characters at most: a text of `[a](x(x(…` stays linear.
+      let e = u
+      let depth = 0
+      for (const stop = Math.min(s.length, u + 2048); e < stop && !isSp(s[e]); e++) {
+        if (s[e] === '(') depth++
+        else if (s[e] === ')' && depth-- === 0) break
+      }
+      const r = s[e] === ')' ? e : find(')', e, memo.r)
       if (r < 0) {
         // no `)` anywhere after: nothing later can match either
         break
       }
-      let e = u
-      while (e < r && !isSp(s[e])) e++
       out += s.slice(last, p) + repl(s.slice(t, q), s.slice(u, e))
       last = r + 1
       p = s.indexOf(open, last)
@@ -307,6 +360,16 @@ const NOT_WORD = /[^\p{L}\p{N}_]/u
 /** what follows an underscore that closes emphasis: the end, or no part of a word */
 const endsWord = (c: string | undefined) => c === undefined || NOT_WORD.test(c)
 
+/** bold, italic and strikethrough of a text without a line terminator */
+function emph(s: string): string {
+  s = spans(s, ['**'], null, () => true, (x) => `<b>${x}</b>`)
+  // underscores mark only at the edges of words (letters of any script): snake__case__name and tên_biến are text
+  s = spans(s, ['__'], NOT_WORD, endsWord, (x) => `<b>${x}</b>`)
+  s = spans(s, ['*'], /[^*\w]/, (c) => c !== '*', (x) => `<i>${x}</i>`)
+  s = spans(s, ['_'], NOT_WORD, endsWord, (x) => `<i>${x}</i>`)
+  return spans(s, ['~~'], null, () => true, (x) => `<s>${x}</s>`)
+}
+
 /** inline Markdown: code, links, bold, italic, strikethrough (input already HTML-escaped) */
 function mdInline(s: string): string {
   const code: string[] = []
@@ -315,23 +378,14 @@ function mdInline(s: string): string {
   const lit: string[] = []
   s = s.replace(/\\(&(?:amp|lt|gt|quot);|[!-/:-@[-`{-~])/g, (_, c: string) => `\u0001${lit.push(c) - 1}\u0001`)
   s = links(s, true, (t) => t)
-  s = links(s, false, (t, u) => (safeHref(u) ? `<a href="${u}">${t}</a>` : t))
-  if (/[\n\r\u2028\u2029]/.test(s)) {
-    // `.` stops at a line terminator, which the one-pass scanner does not model: the plain regexes (a line never has one here)
-    s = s
-      .replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g, '<b>$1</b>')
-      .replace(/(^|[^\p{L}\p{N}_])__(?=\S)(.+?)(?<=\S)__(?![\p{L}\p{N}_])/gu, '$1<b>$2</b>')
-      .replace(/(^|[^*\w])\*(?=\S)(.+?)(?<=\S)\*(?!\*)/g, '$1<i>$2</i>')
-      .replace(/(^|[^\p{L}\p{N}_])_(?=\S)(.+?)(?<=\S)_(?![\p{L}\p{N}_])/gu, '$1<i>$2</i>')
-      .replace(/~~(?=\S)(.+?)(?<=\S)~~/g, '<s>$1</s>')
-  } else {
-    s = spans(s, ['**'], null, () => true, (x) => `<b>${x}</b>`)
-    // underscores mark only at the edges of words (letters of any script): snake__case__name and tên_biến are text
-    s = spans(s, ['__'], NOT_WORD, endsWord, (x) => `<b>${x}</b>`)
-    s = spans(s, ['*'], /[^*\w]/, (c) => c !== '*', (x) => `<i>${x}</i>`)
-    s = spans(s, ['_'], NOT_WORD, endsWord, (x) => `<i>${x}</i>`)
-    s = spans(s, ['~~'], null, () => true, (x) => `<s>${x}</s>`)
-  }
+  // (the address checked as it will be, its escaped punctuation put back: "javascript\:" is a script link)
+  s = links(s, false, (t, u) => (safeHref(u.replace(/\u0001(\d+)\u0001/g, (_, n: string) => lit[Number(n)] ?? '')) ? `<a href="${u}">${t}</a>` : t))
+  // A span does not go over a line terminator: the marks are looked for between two of them. (A line has none; a text
+  // given whole may, and a line separator in a megabyte of `**a ` was read with the patterns `spans` stands for.)
+  s = s
+    .split(/([\n\r\u2028\u2029])/)
+    .map((part, k) => (k % 2 ? part : emph(part)))
+    .join('')
   return s.replace(/\u0000(\d+)\u0000/g, (_, i: string) => `<code>${code[Number(i)]}</code>`).replace(/\u0001(\d+)\u0001/g, (_, i: string) => lit[Number(i)])
 }
 
@@ -428,7 +482,9 @@ export function markdownToHtml(md: string): string {
       const kind = li[1] ? 'ul' : 'ol'
       if (list !== kind) {
         closeList()
-        out.push(`<${kind}>`)
+        // a numbered list counts from its first number: "3. x", or the rest of a list a code block cut ("2. next")
+        const n = kind === 'ol' ? Number(li[2]) : 1
+        out.push(`<${kind}${n !== 1 && n <= 32767 ? ` start="${n}"` : ''}>`)
         list = kind
       }
       out.push(`<li>${mathInline(li[3].replace(/^\[[ xX]\]\s+/, (m) => (m[1] === ' ' ? '☐ ' : '☑ ')))}</li>`)
@@ -500,7 +556,7 @@ function headingStyles(): string {
   return x
 }
 
-function numberingXml(nums: ('bullet' | 'number')[]): string {
+function numberingXml(nums: { kind: 'bullet' | 'number'; start?: number }[]): string {
   const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
   const BULLETS = ['•', '◦', '▪']
   const FORMATS = ['decimal', 'lowerLetter', 'lowerRoman']
@@ -515,9 +571,9 @@ function numberingXml(nums: ('bullet' | 'number')[]): string {
   x += `<w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="hybridMultilevel"/>${lvls('bullet')}</w:abstractNum>`
   x += `<w:abstractNum w:abstractNumId="1"><w:multiLevelType w:val="hybridMultilevel"/>${lvls('number')}</w:abstractNum>`
   // one instance per list, numbered lists restart at 1
-  nums.forEach((kind, k) => {
+  nums.forEach(({ kind, start }, k) => {
     x += `<w:num w:numId="${k + 1}"><w:abstractNumId w:val="${kind === 'bullet' ? 0 : 1}"/>`
-    if (kind === 'number') x += '<w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride>'
+    if (kind === 'number') x += `<w:lvlOverride w:ilvl="0"><w:startOverride w:val="${start ?? 1}"/></w:lvlOverride>`
     x += '</w:num>'
   })
   return x + '</w:numbering>'
@@ -525,8 +581,8 @@ function numberingXml(nums: ('bullet' | 'number')[]): string {
 
 const EMU_PX = 9525
 
-/** an inline picture scaled down to fit `maxW` × `maxH` px */
-function drawingXml(img: ImportImage, rid: string, id: number, maxW: number, maxH: number): string {
+/** an inline picture scaled down to fit `maxW` × `maxH` px; `name`: what it is called in the document ("Diagram", "Picture") and its file */
+function drawingXml(img: { w: number; h: number; alt?: string }, rid: string, id: number, maxW: number, maxH: number, name = 'Diagram', file = `diagram${id}.svg`): string {
   const scale = Math.min(1, maxW / img.w, maxH / img.h)
   const cx = Math.max(1, Math.round(img.w * scale * EMU_PX))
   const cy = Math.max(1, Math.round(img.h * scale * EMU_PX))
@@ -536,8 +592,8 @@ function drawingXml(img: ImportImage, rid: string, id: number, maxW: number, max
   const descr = img.alt ? ` descr="${escAttr(img.alt)}"` : ''
   return (
     `<w:r><w:drawing><wp:inline xmlns:wp="${WP}" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>` +
-    `<wp:docPr id="${id}" name="Diagram ${id}"${descr}/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${A}" noChangeAspect="1"/></wp:cNvGraphicFramePr>` +
-    `<a:graphic xmlns:a="${A}"><a:graphicData uri="${PIC}"><pic:pic xmlns:pic="${PIC}"><pic:nvPicPr><pic:cNvPr id="${id}" name="diagram${id}.svg"${descr}/><pic:cNvPicPr/></pic:nvPicPr>` +
+    `<wp:docPr id="${id}" name="${name} ${id}"${descr}/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${A}" noChangeAspect="1"/></wp:cNvGraphicFramePr>` +
+    `<a:graphic xmlns:a="${A}"><a:graphicData uri="${PIC}"><pic:pic xmlns:pic="${PIC}"><pic:nvPicPr><pic:cNvPr id="${id}" name="${escAttr(file)}"${descr}/><pic:cNvPicPr/></pic:nvPicPr>` +
     `<pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>` +
     `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`
   )
@@ -559,66 +615,190 @@ function codeStylesXml(ids: Map<string, string>): string {
   return x
 }
 
-/** Builds a document (Letter, 1" margins, Calibri 11) from paragraphs of formatted runs and pictures. */
-export function parasToDocx(paras: ImportPara[], opts: DocxOptions = {}): Promise<Blob> {
-  const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
-  // the text area in px: 6.5" × 9" (portrait), 9" × 6.5" (landscape)
-  const areaW = opts.landscape ? 864 : 624
-  const areaH = opts.landscape ? 600 : 840
-  const images: string[] = []
-  const links: string[] = []
-  const nums: ('bullet' | 'number')[] = []
+const PICTURE_TYPES: Record<string, string> = { svg: 'image/svg+xml', png: 'image/png', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', webp: 'image/webp' }
+
+/** twentieths of a point in a px */
+const TW_PX = 15
+
+/** The body of a document built from paragraphs, and the links, pictures, lists and code styles it refers to. */
+class BodyWriter {
+  readonly links: string[] = []
+  /** pictures (diagrams as SVG text, pictures as bytes): their part names and data */
+  readonly media: { name: string; data: string | Uint8Array }[] = []
+  readonly nums: { kind: 'bullet' | 'number'; start?: number }[] = []
   /** code paragraph styles by language: their ids */
-  const codeIds = new Map<string, string>()
-  const codeId = (lang: string) => {
-    let id = codeIds.get(lang)
+  readonly codeIds = new Map<string, string>()
+  /** an equation was written (the document declares Office Math) */
+  math = false
+
+  /** `areaW` × `areaH`: the text area in px; `rels`: false for a body put in another document (no links, pictures or lists, which need its parts) */
+  constructor(private areaW: number, private areaH: number, private rels = true) {}
+
+  private codeId(lang: string) {
+    let id = this.codeIds.get(lang)
     if (id === undefined) {
       // "SourceCode" is the style of code in no language, the others are based on it
       const base = 'SourceCode' + (lang ? lang.replace(/[^A-Za-z0-9]/g, '').replace(/^[a-z]/, (c) => c.toUpperCase()) || 'Lang' : '')
-      const taken = new Set([...codeIds.values(), ...(lang ? ['SourceCode'] : [])])
+      const taken = new Set([...this.codeIds.values(), ...(lang ? ['SourceCode'] : [])])
       id = base
       for (let k = 2; taken.has(id); k++) id = base + k
-      codeIds.set(lang, id)
+      this.codeIds.set(lang, id)
     }
     return id
   }
-  let prevList: 'bullet' | 'number' | undefined
-  let body = ''
-  for (const p of paras) {
-    let pPr = ''
-    if (p.code !== undefined) pPr += `<w:pStyle w:val="${codeId(p.code)}"/>`
-    else if (p.heading && p.heading >= 1 && p.heading <= 6) pPr += `<w:pStyle w:val="Heading${p.heading}"/>`
-    else if (p.list) pPr += '<w:pStyle w:val="ListParagraph"/>'
-    if (p.list) {
-      if (p.list !== prevList) nums.push(p.list)
-      pPr += `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${nums.length}"/></w:numPr>`
-    }
-    prevList = p.list
-    if (p.align === 'center') pPr += '<w:jc w:val="center"/>'
-    let runs = ''
-    if (p.image) {
-      images.push(p.image.svg)
-      runs += drawingXml(p.image, `rIdM${images.length}`, images.length, areaW, areaH)
-    }
-    for (let i = 0; i < p.runs.length; ) {
-      const href = p.runs[i].href
-      if (!href) {
-        runs += runXml(p.runs[i++])
+
+  /** paragraphs and tables; `width`: the px they are laid out in (a table cell's) */
+  blocks(paras: ImportPara[], width = this.areaW): string {
+    let prevList: 'bullet' | 'number' | undefined
+    let body = ''
+    let table = false
+    for (const p of paras) {
+      if (p.table) {
+        // (a table of no rows is none: Word refuses one; two tables in a row are kept apart, or Word makes them one)
+        if (!p.table.rows.length) continue
+        if (table) body += '<w:p><w:pPr><w:spacing w:after="0" w:line="120" w:lineRule="exact"/></w:pPr></w:p>'
+        body += this.table(p.table, width)
+        prevList = undefined
+        table = true
         continue
       }
-      let inner = ''
-      while (i < p.runs.length && p.runs[i].href === href) inner += runXml(p.runs[i++])
-      if (!safeHref(href)) runs += inner
-      else {
-        links.push(href)
-        runs += `<w:hyperlink r:id="rIdL${links.length}" w:history="1">${inner}</w:hyperlink>`
+      table = false
+      let pPr = ''
+      const list = this.rels ? p.list : undefined
+      if (p.code !== undefined) pPr += `<w:pStyle w:val="${this.codeId(p.code)}"/>`
+      else if (p.heading && p.heading >= 1 && p.heading <= 6) pPr += `<w:pStyle w:val="Heading${p.heading}"/>`
+      else if (list) pPr += '<w:pStyle w:val="ListParagraph"/>'
+      if (list) {
+        if (list !== prevList || p.start !== undefined) this.nums.push({ kind: list, ...(p.start !== undefined && list === 'number' ? { start: p.start } : {}) })
+        pPr += `<w:numPr><w:ilvl w:val="${Math.max(0, Math.min(8, p.level ?? 0))}"/><w:numId w:val="${this.nums.length}"/></w:numPr>`
       }
+      prevList = list
+      if (p.rule) pPr += '<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="4" w:color="BFBFBF"/></w:pBdr>'
+      if (p.after !== undefined) pPr += `<w:spacing w:after="${Math.round(p.after * 20)}"/>`
+      if (p.align === 'center') pPr += '<w:jc w:val="center"/>'
+      let runs = ''
+      if (p.image && this.rels) {
+        this.media.push({ name: `diagram${this.media.length + 1}.svg`, data: p.image.svg })
+        runs += drawingXml(p.image, `rIdM${this.media.length}`, this.media.length, width, this.areaH)
+      }
+      for (let i = 0; i < p.runs.length; ) {
+        const href = this.rels ? p.runs[i].href : undefined
+        if (!href) {
+          runs += this.run(p.runs[i++], width)
+          continue
+        }
+        let inner = ''
+        while (i < p.runs.length && p.runs[i].href === href) inner += this.run(p.runs[i++], width)
+        if (!safeHref(href)) runs += inner
+        else {
+          this.links.push(href)
+          runs += `<w:hyperlink r:id="rIdL${this.links.length}" w:history="1">${inner}</w:hyperlink>`
+        }
+      }
+      body += `<w:p>${pPr ? `<w:pPr>${pPr}</w:pPr>` : ''}${runs}</w:p>`
     }
-    body += `<w:p>${pPr ? `<w:pPr>${pPr}</w:pPr>` : ''}${runs}</w:p>`
+    return body
   }
-  if (!body) body = '<w:p/>'
+
+  private run(r: ImportRun, width: number): string {
+    if (r.math) {
+      // (a body for another document has no Office Math namespace: its TeX as text)
+      if (!this.rels) return runXml({ text: r.math.delim + r.math.tex + r.math.delim, set: r.set })
+      this.math = true
+    }
+    const pic = r.picture
+    if (!pic) return runXml(r)
+    if (!this.rels || !PICTURE_TYPES[pic.ext] || !(pic.w > 0) || !(pic.h > 0)) return ''
+    const n = this.media.length + 1
+    const name = `image${n}.${pic.ext}`
+    this.media.push({ name, data: pic.data })
+    return drawingXml(pic, `rIdM${n}`, n, width, this.areaH, 'Picture', name)
+  }
+
+  /** a table filling `width` px: its cells laid out on a grid (spans merge grid cells) */
+  private table(t: ImportTable, width: number): string {
+    // the grid: where each cell starts, past the cells of rows above that span down into the row
+    const below: number[] = []
+    // (which cell each grid column is under, while one spans down into it)
+    const owner: (ImportCell | undefined)[] = []
+    const placed = t.rows.map((row) => {
+      const out: { cell: ImportCell | null; col: number; span: number }[] = []
+      let col = 0
+      const skipMerged = () => {
+        while ((below[col] ?? 0) > 0) {
+          // one continuation as wide as the cell it continues: Word merges down only cells of the same span
+          let span = 1
+          while ((below[col + span] ?? 0) > 0 && owner[col + span] === owner[col]) span++
+          out.push({ cell: null, col, span })
+          for (let k = 0; k < span; k++) below[col + k]--
+          col += span
+        }
+      }
+      for (const cell of row) {
+        skipMerged()
+        const span = Math.max(1, Math.min(64, cell.colSpan ?? 1))
+        out.push({ cell, col, span })
+        for (let k = 0; k < span; k++) {
+          below[col + k] = Math.max(0, Math.min(1000, cell.rowSpan ?? 1) - 1)
+          owner[col + k] = cell
+        }
+        col += span
+      }
+      skipMerged()
+      return out
+    })
+    const cols = Math.max(1, ...placed.map((r) => r.reduce((n, c) => Math.max(n, c.col + c.span), 0)))
+    const total = Math.round(width * TW_PX)
+    const shares = t.widths?.length === cols ? t.widths : Array.from({ length: cols }, () => 1 / cols)
+    const grid = shares.map((f) => Math.max(1, Math.round(f * total)))
+    const line = t.borders ? 'w:val="single" w:sz="4" w:space="0" w:color="BFBFBF"' : 'w:val="nil"'
+    const borders = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((side) => `<w:${side} ${line}/>`).join('')
+    let x = `<w:tbl><w:tblPr><w:tblW w:w="${total}" w:type="dxa"/><w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblLook w:val="0000"/></w:tblPr>`
+    x += `<w:tblGrid>${grid.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>`
+    placed.forEach((row, r) => {
+      x += '<w:tr>'
+      let end = 0
+      for (const { cell, col, span } of row) {
+        const w = grid.slice(col, col + span).reduce((a, b) => a + b, 0)
+        let tcPr = `<w:tcW w:w="${w}" w:type="dxa"/>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}`
+        // a cell of a row above, spanning down: its continuation
+        if (!cell) x += `<w:tc><w:tcPr>${tcPr}<w:vMerge/></w:tcPr><w:p/></w:tc>`
+        else {
+          if ((cell.rowSpan ?? 1) > 1 && r + 1 < placed.length) tcPr += '<w:vMerge w:val="restart"/>'
+          const fill = officeHex(cell.fill)
+          if (fill) tcPr += `<w:shd w:val="clear" w:color="auto" w:fill="${fill}"/>`
+          const inner = this.blocks(cell.paras, Math.max(16, w / TW_PX - 14))
+          // a cell ends with a paragraph
+          x += `<w:tc><w:tcPr>${tcPr}</w:tcPr>${inner.endsWith('</w:p>') ? inner : inner + '<w:p/>'}</w:tc>`
+        }
+        end = col + span
+      }
+      // a short row: empty cells to the grid's end
+      for (let col = end; col < cols; col++) x += `<w:tc><w:tcPr><w:tcW w:w="${grid[col]}" w:type="dxa"/></w:tcPr><w:p/></w:tc>`
+      x += '</w:tr>'
+    })
+    return x + '</w:tbl>'
+  }
+}
+
+/**
+ * The body XML of paragraphs put into another document (the RTF body of a mail message): formatting, tables and
+ * rules; no links, pictures or lists, which need parts of the document they are in.
+ */
+export function parasXml(paras: ImportPara[], opts: DocxOptions = {}): string {
+  return new BodyWriter(opts.landscape ? 864 : 624, opts.landscape ? 600 : 840, false).blocks(paras)
+}
+
+/** Builds a document (Letter, 1" margins, Calibri 11) from paragraphs of formatted runs, tables and pictures. */
+export function parasToDocx(paras: ImportPara[], opts: DocxOptions = {}): Promise<Blob> {
+  const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+  // the text area in px: 6.5" × 9" (portrait), 9" × 6.5" (landscape)
+  const out = new BodyWriter(opts.landscape ? 864 : 624, opts.landscape ? 600 : 840)
+  const body = out.blocks(paras) || '<w:p/>'
+  const { links, media, nums, codeIds } = out
   // equations (TeX math): Office Math, with the TeX in attributes Word is told it may ignore
-  const math = paras.some((p) => p.runs.some((r) => r.math)) ? ` xmlns:m="${M_NS}" xmlns:mc="${MC_NS}" xmlns:oe="${OE_NS}" mc:Ignorable="oe"` : ''
+  // (wherever one is: a table cell too)
+  const math = out.math ? ` xmlns:m="${M_NS}" xmlns:mc="${MC_NS}" xmlns:oe="${OE_NS}" mc:Ignorable="oe"` : ''
   const sect = `<w:sectPr>${opts.landscape ? '<w:pgSz w:w="15840" w:h="12240" w:orient="landscape"/>' : '<w:pgSz w:w="12240" w:h="15840"/>'}<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>`
   const styles =
     `${XML}<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-US"/></w:rPr></w:rPrDefault>` +
@@ -632,13 +812,13 @@ export function parasToDocx(paras: ImportPara[], opts: DocxOptions = {}): Promis
   const rels =
     `${XML}<Relationships xmlns="${PKG_REL}"><Relationship Id="rId1" Type="${REL}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="${REL}/numbering" Target="numbering.xml"/>` +
     links.map((u, k) => `<Relationship Id="rIdL${k + 1}" Type="${REL}/hyperlink" Target="${escAttr(u)}" TargetMode="External"/>`).join('') +
-    images.map((_, k) => `<Relationship Id="rIdM${k + 1}" Type="${REL}/image" Target="media/diagram${k + 1}.svg"/>`).join('') +
+    media.map((m, k) => `<Relationship Id="rIdM${k + 1}" Type="${REL}/image" Target="media/${m.name}"/>`).join('') +
     '</Relationships>'
-  const parts = new Map<string, string>([
+  const parts = new Map<string, string | Uint8Array>([
     [
       '[Content_Types].xml',
       `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">${CT_RELS}` +
-        (images.length ? '<Default Extension="svg" ContentType="image/svg+xml"/>' : '') +
+        [...new Set(media.map((m) => m.name.slice(m.name.lastIndexOf('.') + 1)))].map((e) => `<Default Extension="${e}" ContentType="${PICTURE_TYPES[e]}"/>`).join('') +
         '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
         '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
         '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>',
@@ -648,7 +828,7 @@ export function parasToDocx(paras: ImportPara[], opts: DocxOptions = {}): Promis
     ['word/document.xml', `${XML}<w:document xmlns:w="${W}" xmlns:r="${REL}"${math}><w:body>${body}${sect}</w:body></w:document>`],
     ['word/styles.xml', styles],
     ['word/numbering.xml', numberingXml(nums)],
-    ...images.map((svg, k) => [`word/media/diagram${k + 1}.svg`, svg] as [string, string]),
+    ...media.map((m) => [`word/media/${m.name}`, m.data] as [string, string | Uint8Array]),
   ])
   return writeZip(parts, DOCX_MIME)
 }

@@ -7,6 +7,8 @@ All notable changes to GitNotes are documented here.
 
 ### Fixed
 - A GitHub token dying mid-session (login on another device, expiry, revocation) no longer leaves a dead-end "Bad credentials" error in the workspace: any 401 clears the dead session and returns to sign-in, preserving local IndexedDB data and unpublished changes for re-login.
+### Changed
+- Updated the vendored office-engine runtime from v0.18.0 to v0.23.0 (selective: no convert service, mail reader, PDF writer or pdf.js viewing), bringing the upstream security fixes for unsafe link schemes and document-processing denial-of-service cases, save-integrity checks, and XLSX filter/validation/link improvements.
 
 ### Added
 - Background search-cache warmup after a GitHub workspace opens: unopened remote files are indexed in the background (bounded concurrency, blob-SHA cache, quiet header progress, cancelled on repository switch, concurrent runs deduped), so the first search no longer waits for indexing. Search dialog gains «Оновити індекс» manual force refresh.

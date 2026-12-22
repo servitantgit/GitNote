@@ -29,12 +29,16 @@ export function parseRaw(xml: string): RChild[] {
     if (lt > i) push(xml.slice(i, lt))
     const c = xml[lt + 1]
     if (c === '!' || c === '?') {
+      // (one with no end runs to the end of the text: not found is -1, which the lengths added would hide)
+      const to = (close: string) => {
+        const k = xml.indexOf(close, lt)
+        return k < 0 ? n : k + close.length
+      }
       let end: number
-      if (xml.startsWith('<!--', lt)) end = xml.indexOf('-->', lt) + 3
-      else if (xml.startsWith('<![CDATA[', lt)) end = xml.indexOf(']]>', lt) + 3
-      else if (c === '?') end = xml.indexOf('?>', lt) + 2
-      else end = xml.indexOf('>', lt) + 1
-      if (end <= 0) end = n
+      if (xml.startsWith('<!--', lt)) end = to('-->')
+      else if (xml.startsWith('<![CDATA[', lt)) end = to(']]>')
+      else if (c === '?') end = to('?>')
+      else end = to('>')
       push(xml.slice(lt, end))
       i = end
       continue
@@ -111,7 +115,7 @@ export function getAttr(n: RNode, name: string, loose = false): string | undefin
   ATTR_RE.lastIndex = 0
   let m: RegExpExecArray | null
   while ((m = ATTR_RE.exec(n.a))) {
-    if (m[1] === name || (loose && local(m[1]) === name)) return unescape(m[3] ?? m[4] ?? '')
+    if (m[1] === name || (loose && local(m[1]) === name)) return attrText(m[3] ?? m[4] ?? '')
   }
   return undefined
 }
@@ -121,9 +125,14 @@ export function setAttr(n: RNode, name: string, value: string | undefined): void
   let m: RegExpExecArray | null
   while ((m = ATTR_RE.exec(n.a))) {
     if (m[1] === name) {
-      const repl = value === undefined ? '' : `${name}="${escAttr(value)}"`
-      n.a = n.a.slice(0, m.index) + repl + n.a.slice(m.index + m[0].length)
-      if (value === undefined) n.a = n.a.replace(/\s+$/, '').replace(/\s{2,}/g, ' ')
+      if (value !== undefined) n.a = n.a.slice(0, m.index) + `${name}="${escAttr(value)}"` + n.a.slice(m.index + m[0].length)
+      else {
+        // the attribute with the white space before it (what was done to all of the attributes squeezed the spaces
+        // inside the values of the others: "a  b" became "a b")
+        let from = m.index
+        while (from > 0 && /\s/.test(n.a[from - 1])) from--
+        n.a = (n.a.slice(0, from) + n.a.slice(m.index + m[0].length)).replace(/\s+$/, '')
+      }
       return
     }
   }
@@ -180,8 +189,18 @@ export function escText(s: string): string {
   return s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\uFFFE\uFFFF]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
+/**
+ * Text as the value of an attribute. A tab, a line feed and a carriage return are written as character references:
+ * a parser turns them raw in an attribute value into spaces (XML 1.0 §3.3.3, attribute-value normalization), so a
+ * filter value, an alt text or a note author with a line break in it would read back with a space instead.
+ */
 export function escAttr(s: string): string {
-  return escText(s).replace(/"/g, '&quot;')
+  return escText(s).replace(/"/g, '&quot;').replace(/\t/g, '&#9;').replace(/\n/g, '&#10;').replace(/\r/g, '&#13;')
+}
+
+/** an attribute value as written as what it stands for: tab, line feed and carriage return as written are spaces (see `attrValue` in xml.ts) */
+function attrText(raw: string): string {
+  return unescape(/[\t\n\r]/.test(raw) ? raw.replace(/\r\n|[\t\n\r]/g, ' ') : raw)
 }
 
 function unescape(s: string): string {
@@ -194,7 +213,8 @@ function unescape(s: string): string {
       case 'apos': return "'"
     }
     const code = e[1] === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)
-    return Number.isFinite(code) ? String.fromCodePoint(code) : m
+    // (a number past the last character is no character: left as written, not an error that ends the edit)
+    return Number.isFinite(code) && code <= 0x10ffff ? String.fromCodePoint(code) : m
   })
 }
 
