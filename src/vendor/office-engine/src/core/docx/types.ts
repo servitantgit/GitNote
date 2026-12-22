@@ -24,6 +24,8 @@ export interface Border {
   w: number
   style: string
   color: string
+  /** pt between the border and the text (w:space), when set */
+  space?: number
 }
 
 /** what fills the gap of a tab */
@@ -47,7 +49,8 @@ export interface PTab {
 }
 
 export interface ParaStyle {
-  align?: 'left' | 'center' | 'right' | 'justify'
+  /** 'distribute' (w:jc distribute): every line stretched, the last one too */
+  align?: 'left' | 'center' | 'right' | 'justify' | 'distribute'
   /** the tab stops set (w:tabs), by position; past the last one, and without any, a tab goes to the next half inch */
   tabs?: TabStop[]
   indL?: number
@@ -71,6 +74,8 @@ export interface ParaStyle {
   pageBreakBefore?: boolean
   outline?: number
   contextual?: boolean
+  /** a right-to-left paragraph (w:bidi): read for the PDF layout */
+  bidi?: boolean
 }
 
 /**
@@ -81,9 +86,9 @@ export interface ParaStyle {
 export type SrcRef = [pid: number, run: number, obj?: number]
 
 /** run children that become an object of their own in the model (local names) */
-export const RUN_OBJECTS: ReadonlySet<string> = new Set(['drawing', 'pict', 'object', 'footnoteReference', 'endnoteReference'])
+export const RUN_OBJECTS: ReadonlySet<string> = new Set(['drawing', 'pict', 'object', 'footnoteReference', 'endnoteReference', 'sym'])
 /** run children that become text in the model (local names) */
-export const RUN_TEXT: ReadonlySet<string> = new Set(['t', 'delText', 'tab', 'br', 'cr', 'noBreakHyphen', 'softHyphen', 'sym'])
+export const RUN_TEXT: ReadonlySet<string> = new Set(['t', 'delText', 'tab', 'br', 'cr', 'noBreakHyphen', 'softHyphen'])
 
 /**
  * Direct formatting changed by the user (written back as explicit run properties).
@@ -132,8 +137,12 @@ export type Inline =
       d?: RunSet
       cm?: string[]
       tc?: TrackMark
-      /** what the source run's properties hold that `s` does not (language, character style…): runs differing in it are not merged */
+      /** the source run's own properties (all of them, a signature) and wrappers: runs differing in it are not merged, however alike they look */
       rp?: string
+      /** the text is the result of a field the PDF layout works out again (PAGEREF, DATE…): the field's instruction */
+      fld?: string
+      /** which field it is the result of (its number in the document) */
+      fn?: number
     }
   | {
       t: 'img'
@@ -151,16 +160,112 @@ export type Inline =
       /** picture replaced (rid points to the new image part) */
       repl?: boolean
       tc?: TrackMark
+      /** a floating picture (wp:anchor): where it stands on the page, and how text goes around it (the view shows it in line) */
+      fl?: Float
+      /** the part of the picture shown: fractions cut off the left, top, right and bottom (a:srcRect) */
+      crop?: [number, number, number, number]
     }
-  | { t: 'field'; kind: 'PAGE' | 'NUMPAGES'; s: RunStyle; src?: SrcRef; tc?: TrackMark }
-  | { t: 'box'; w: number; h: number; blocks: Block[]; fill?: string; border?: string; src?: SrcRef; tc?: TrackMark }
-  /** `chart`: a chart's model, drawn in place of its label */
-  | { t: 'shape'; w: number; h: number; label?: string; chart?: ChartModel; src?: SrcRef; tc?: TrackMark }
+  /** `instr`: what the file says more than the kind (`PAGE \* roman`, `SECTIONPAGES`): written back with the field */
+  | { t: 'field'; kind: 'PAGE' | 'NUMPAGES'; instr?: string; s: RunStyle; src?: SrcRef; tc?: TrackMark }
+  | { t: 'box'; w: number; h: number; blocks: Block[]; fill?: string; border?: string; src?: SrcRef; tc?: TrackMark; fl?: Float }
+  /** `chart`: a chart's model, drawn in place of its label; `wm`: WordArt text (a watermark), drawn by the PDF layout */
+  | { t: 'shape'; w: number; h: number; label?: string; chart?: ChartModel; src?: SrcRef; tc?: TrackMark; fl?: Float; wm?: WordArt; geo?: ShapeGeo }
   /**
    * kept whole and written back as it is (an equation, a field result, ruby…); `text` is what it reads as.
    * `math`: a TeX formula (Markdown `$…$` / `$$…$$`), drawn from its TeX and saved back as it was written
    */
-  | { t: 'ref'; text: string; s: RunStyle; src?: SrcRef; tc?: TrackMark; math?: TexMath; ptab?: PTab }
+  /** `fld`: a simple field the PDF layout works out again (PAGEREF, DATE…), by its instruction */
+  | { t: 'ref'; text: string; s: RunStyle; src?: SrcRef; tc?: TrackMark; math?: TexMath; ptab?: PTab; note?: NoteRef; fld?: string; sym?: SymChar }
+
+/**
+ * A symbol character (w:sym): a glyph of a symbol font picked by its code, not a letter. `char` is the code as the file
+ * has it ("F0E0" is Wingdings' arrow, which reads as "à" in any other font), so it is written back as it was and never
+ * turned into text; the object shows the glyph in its font and counts as one character when editing.
+ */
+export interface SymChar {
+  font?: string
+  char: string
+}
+
+/** a footnote / endnote reference: the kind and the note's w:id */
+export type NoteRef = ['foot' | 'end', string]
+
+/**
+ * Where a floating object stands (pt) and how text flows around it: read for the PDF layout, which places it; the
+ * view shows it in line.
+ */
+export interface Float {
+  /** what `x` is from: 'page', 'margin', 'column', 'character', 'leftMargin', 'rightMargin', 'insideMargin', 'outsideMargin' */
+  hRel: string
+  x: number
+  /** placed in its frame instead of at `x`: 'left', 'center', 'right', 'inside', 'outside' */
+  hAlign?: string
+  /** what `y` is from: 'page', 'margin', 'paragraph', 'line', 'topMargin', 'bottomMargin', 'insideMargin', 'outsideMargin' */
+  vRel: string
+  y: number
+  /** 'top', 'center', 'bottom', 'inside', 'outside' */
+  vAlign?: string
+  /** how text goes around it: 'square', 'tight', 'through', 'topAndBottom', 'none' (over or behind the text) */
+  wrap: 'square' | 'tight' | 'through' | 'topAndBottom' | 'none'
+  /** the sides text goes on: 'bothSides', 'left', 'right', 'largest' */
+  side?: string
+  /** behind the text (wrap 'none') */
+  behind?: boolean
+  /** room kept free around it: top, right, bottom, left (pt) */
+  dist: [number, number, number, number]
+}
+
+/** a drawing shape of no text (a rectangle, a line, an arrow): its preset outline, fill and line, drawn by the PDF layout */
+export interface ShapeGeo {
+  prst: string
+  /** '#rrggbb'; none when absent */
+  fill?: string
+  line?: string
+  /** the line's width, pt */
+  lw?: number
+  flipH?: boolean
+  flipV?: boolean
+}
+
+/** WordArt text drawn across a shape (a VML textpath: watermarks) */
+export interface WordArt {
+  text: string
+  /** a CSS font list */
+  font?: string
+  /** '#rrggbb' */
+  color?: string
+  /** 0-1 */
+  opacity?: number
+  /** degrees, clockwise */
+  rot?: number
+}
+
+/** a section's properties the view does not use and the PDF layout does (Word's sectPr) */
+export interface SectExtra {
+  /** the header / footer parts by relationship id; a kind not set is the section before's */
+  hf: Partial<Record<'header' | 'footer' | 'firstHeader' | 'firstFooter' | 'evenHeader' | 'evenFooter', string>>
+  titlePg?: boolean
+  /** page numbers start again at this number (w:pgNumType w:start) */
+  pgStart?: number
+  /** page number format (w:pgNumType w:fmt): 'decimal', 'lowerRoman', 'upperLetter'… */
+  pgFmt?: string
+  /** page borders (w:pgBorders) */
+  borders?: PageBorders
+  /** the text's place between the margins (w:vAlign) */
+  vAlign?: 'top' | 'center' | 'bottom' | 'both'
+}
+
+export interface PageBorders {
+  top?: Border
+  right?: Border
+  bottom?: Border
+  left?: Border
+  /** pt from the edge of the page, or from the text ('text'): top, right, bottom, left */
+  space: [number, number, number, number]
+  from: 'page' | 'text'
+  /** 'allPages', 'firstPage', 'notFirstPage' */
+  display?: string
+}
 
 /** a TeX formula and the delimiters it was written with */
 export interface TexMath {
@@ -187,6 +292,8 @@ export interface Paragraph {
   pb?: boolean
   /** paragraph id (editable paragraphs only); split parts share it */
   pid?: number
+  /** the bookmarks that start in the paragraph (links and PAGEREF fields of the PDF layout point at them) */
+  bm?: string[]
   /** read-only (inside fields spanning paragraphs, text boxes, nested tables…) */
   ro?: boolean
   /** paragraph style id */
@@ -219,7 +326,7 @@ export interface Paragraph {
 /** null (alignment, spacing): the paragraph stops setting the property itself, its style decides. */
 export interface ParaDirty {
   style?: string
-  align?: 'left' | 'center' | 'right' | 'justify' | null
+  align?: 'left' | 'center' | 'right' | 'justify' | 'distribute' | null
   list?: 'bullet' | 'number' | 'none'
   ilvl?: number
   indL?: number
@@ -235,9 +342,11 @@ export type SpecRun =
   | { text: string; src?: SrcRef; set?: RunSet; lk?: string; cm?: string[]; tc?: TrackMark }
   | { obj: 'copy'; src: SrcRef; size?: [number, number]; alt?: string; rid?: string; cm?: string[]; tc?: TrackMark }
   | { obj: 'image'; rid: string; w: number; h: number; name?: string; alt?: string; cm?: string[] }
-  | { obj: 'field'; kind: 'PAGE' | 'NUMPAGES'; set?: RunSet; cm?: string[] }
+  | { obj: 'field'; kind: 'PAGE' | 'NUMPAGES'; instr?: string; set?: RunSet; cm?: string[] }
   /** a TeX formula with no source run (pasted): written as a new equation */
   | { obj: 'math'; math: TexMath; cm?: string[]; tc?: TrackMark }
+  /** a symbol character with no source run (pasted from another document): written as a new w:sym */
+  | { obj: 'sym'; sym: SymChar; cm?: string[]; tc?: TrackMark }
 
 export interface ParaSpec {
   pid: number
@@ -255,6 +364,11 @@ export interface CellSpec {
   colSpan: number
   rowSpan: number
   paras: ParaSpec[]
+  /**
+   * Tables of the file inside the cell, written back as they are in it (they are not edited): each before the
+   * paragraph `at` of `paras` (after the last one when `at` is their count), `src` as `Table.nest`
+   */
+  tables?: { at: number; src: [number, number, number] }[]
   /** fill colour; 'none' writes "no fill" (over the table style) */
   shd?: string
   /** CSS lines set by the user, per side ('none' for no line) */
@@ -272,8 +386,14 @@ export interface TableSpec {
 export interface TableOp {
   tid: number
   item?: number
-  /** paragraph the (new) table follows */
+  /** the block a table new to the file follows: a paragraph, or a table new to the file too (by its `tid`) */
   anchor?: number
+  /**
+   * The block it comes before (as `anchor`), taken when there is no `anchor` or the worker has no place for it: the
+   * block before the table has none of its own among the body's paragraphs (a table of the file), so the table goes in
+   * front of the one after it, not after the paragraph before that table
+   */
+  before?: number
   /** null deletes the table */
   spec: TableSpec | null
   /** paragraphs of the table whose re-converted blocks to return (after style / list changes), as `EditOp.want` */
@@ -322,7 +442,7 @@ export interface StyleLook {
   sz?: number | null
   /** raw font name */
   font?: string | null
-  align?: 'left' | 'center' | 'right' | 'justify' | null
+  align?: 'left' | 'center' | 'right' | 'justify' | 'distribute' | null
   /** line spacing: a multiple, or pt when `lineRule` says so */
   line?: number | null
   lineRule?: 'exact' | 'atLeast'
@@ -402,6 +522,8 @@ export interface TableRow {
   h?: number
   exact?: boolean
   header?: boolean
+  /** the row is not split across pages (w:cantSplit) */
+  cantSplit?: boolean
 }
 
 export interface Table {
@@ -410,6 +532,11 @@ export interface Table {
   item?: number
   /** set once the table is regenerated by the editor (new or structurally changed) */
   tid?: number
+  /**
+   * A table inside a cell: where it is in the XML of the table of the file that holds it (row, cell, which of the
+   * cell's tables). When that table is written again from the editor's model, this one is copied from there
+   */
+  nest?: [number, number, number]
   cols: number[]
   rows: TableRow[]
   align?: 'left' | 'center' | 'right'
@@ -457,6 +584,7 @@ export interface SectionBreak {
    * (the break after this block is the next section's kind)
    */
   kind: string
+  sx?: SectExtra
 }
 
 export type Block = Paragraph | Table | SectionBreak
@@ -478,10 +606,16 @@ export interface DocxMeta {
   /** body default font (CSS) and size */
   font?: string
   sz?: number
+  /** where a tab goes without a tab stop set: every so many pt from the text margin (w:defaultTabStop); absent: half an inch */
+  tab?: number
+  /** lines under text go on under the spaces a line ends with (w:ulTrailSpace: Word's "draw underline on trailing spaces") */
+  ulTrail?: boolean
   /** final page setup known (end of document reached) */
   final?: boolean
   /** how the last section (the body's sectPr) starts after the one before it: 'nextPage', 'continuous'… */
   sectKind?: string
+  /** the last section's properties the PDF layout uses */
+  sx?: SectExtra
 }
 
 export const DEFAULT_PAGE: PageSetup = { w: 612, h: 792, mt: 72, mr: 72, mb: 72, ml: 72, header: 36, footer: 36 }

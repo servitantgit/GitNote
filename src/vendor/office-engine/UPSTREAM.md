@@ -1,8 +1,8 @@
 # Vendored office-engine source
 
 - Upstream project: https://github.com/p10node/office-engine
-- Upstream tag: `v0.18.0`
-- Exact upstream commit: `d7126505a00a431529d479c11d8d3372aeaf6cd0`
+- Upstream tag: `v0.23.0`
+- Exact upstream commit: `877c03f867b8e39ddd5d06cb6a387d95af0d95f0`
 - License: MIT (see [LICENSE](./LICENSE))
 - Source location: [src](./src)
 
@@ -22,5 +22,7 @@ When an update is justified by a relevant bug fix, security fix or capability Gi
 6. Consider the update complete only after all required CI jobs pass on the resulting `main` commit.
 
 GitNote does not maintain an automatic fork-sync or subtree workflow. The repository's vendored source is the code actually built and shipped; upstream is only a reviewed source for future changes.
+
+Selective exclusions in this pin: upstream `packages/convert`, the mail reader (`src/core/mail`), the PDF writer (`src/core/pdf`) and pdf.js viewing (`src/react/pdf`) are not shipped; small stubs keep the runtime compiling and those features fail closed / render nothing. Collaboration code remains only as an internal runtime dependency of the upstream views/worker and is not enabled by GitNote.
 
 The engine's runtime peer requirements are React and React DOM, which are supplied by the host GitNote application. Upstream build-time tooling is not required by GitNote.

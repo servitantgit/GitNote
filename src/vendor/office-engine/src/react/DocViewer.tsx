@@ -20,8 +20,11 @@ import { isTextEntry, useIsoLayoutEffect, useSize } from './common/hooks'
 import { useThemeRoot, type Theme } from './theme'
 import { SourceEditor } from './source/SourceEditor'
 import { CodeView } from './source/CodeView'
+import { createHtmlPreviewDocument } from './source/html-preview'
 import { LANGUAGE_EXT, LANGUAGE_NAME, languageOf } from '../core/syntax'
 import { PictureView } from './picture/PictureView'
+import { PdfView } from './pdf/PdfView'
+import type { PdfJsSource } from './pdf/source'
 import { PptxView } from './pptx/PptxView'
 import { useDocument } from './useDocument'
 import { XlsxView } from './xlsx/XlsxView'
@@ -32,14 +35,14 @@ import { COMMENT_KEYS, CommentsPanel } from './comments/CommentsPanel'
 import { formatBytes, StringsProvider, useStrings, type Locale, type StringsOverride } from './strings'
 import type { FontSource } from '../core/fonts'
 import { FontsContext, useHostFonts } from './common/fonts'
-import { createHtmlPreviewDocument } from './source/html-preview'
 
 export interface DocViewerProps {
   /**
    * File, Blob, ArrayBuffer, Uint8Array or URL (HTTP Range requests are used when the server supports them): an Office file,
-   * an Apple Pages / Keynote / Numbers file or a Microsoft Visio drawing (view only), CSV / TSV / text / Markdown / HTML (opened as a
+   * an Apple Pages / Keynote / Numbers file, a Microsoft Visio drawing or an e-mail message (.eml, .msg; view only), CSV / TSV / text / Markdown / HTML (opened as a
    * workbook / document),
-   * an SVG picture, a Mermaid / PlantUML / Graphviz diagram, or a source file (main.ts, script.py, config.json…: shown as code).
+   * an SVG picture, a Mermaid / PlantUML / Graphviz diagram, a source file (main.ts, script.py, config.json…: shown as code),
+   * or a PDF file (view only, drawn by `pdfjs`).
    */
   src: DocSource | null | undefined
   /** Display name (defaults to File.name or the URL's last segment); its extension also tells the format of a source without one. */
@@ -79,7 +82,7 @@ export interface DocViewerProps {
   theme?: Theme
   onLoad?: (client: DocumentClient) => void
   onError?: (error: Error) => void
-  /** Reports document load/parse failures separately from save/download operation errors. */
+  /** Reports document load/parse failures separately from save/download operation errors. (GitNote patch) */
   onLoadError?: (error: Error) => void
   /** Start in edit mode. Default false (view). */
   editable?: boolean
@@ -87,7 +90,7 @@ export interface DocViewerProps {
   allowEdit?: boolean
   /** Show the Save/Download button and enable Ctrl+S. Default true. */
   allowSave?: boolean
-  /** Hide only the toolbar Save/Download control when the host provides a shared Save action. */
+  /** Hide only the toolbar Save/Download control when the host provides a shared Save action. (GitNote patch) */
   hideSaveAction?: boolean
   /**
    * Allow downloading files to the user's device (the save fallback without `onSave`, "Download image").
@@ -96,7 +99,7 @@ export interface DocViewerProps {
   allowDownload?: boolean
   /** Show the File menu (new, open, save, rename, download as PDF / HTML / text…, details, print) and its shortcuts. Default true. */
   fileMenu?: boolean
-  /** File → New / Open: replace the document with a blank one or a local file (Office, Pages, Keynote, Numbers, Visio, CSV, text, Markdown, HTML). Default true. */
+  /** File → New / Open: replace the document with a blank one or a local file (Office, Pages, Keynote, Numbers, Visio, e-mail, CSV, text, Markdown, HTML). Default true. */
   allowOpen?: boolean
   /** Extra File menu entries (Share, Version history…), shown before Close. */
   fileMenuItems?: FileMenuItem[]
@@ -162,13 +165,21 @@ export interface DocViewerProps {
    * out again when it arrives.
    */
   fonts?: readonly FontSource[]
-  /** Render HTML sources in an opaque-origin sandboxed iframe instead of the Office document conversion. */
+  /**
+   * pdf.js (pdfjs-dist 4 or later), which PDF files are shown with: the library ships none and depends on none.
+   * `() => import('pdfjs-dist')` (its worker set up as pdf.js asks: `GlobalWorkerOptions.workerSrc`), the address of its
+   * module file (`…/build/pdf.min.mjs`: its worker, character maps and fonts are then found beside it), or
+   * `{ module, assets }` with the address of its `cmaps/`, `standard_fonts/` and `wasm/` folders. Without it a PDF
+   * file opens to a message (its File menu still downloads it).
+   */
+  pdfjs?: PdfJsSource
+  /** Render HTML sources in an opaque-origin sandboxed iframe instead of the Office document conversion. (GitNote patch) */
   htmlPreview?: boolean
-  /** Explicitly allow active scripts and external requests in the sandboxed HTML preview. */
+  /** Explicitly allow active scripts and external requests in the sandboxed HTML preview. (GitNote patch) */
   htmlPreviewAllowActiveContent?: boolean
 }
 
-const EXT: Record<string, string> = { docx: '.docx', xlsx: '.xlsx', pptx: '.pptx' }
+const EXT: Record<string, string> = { docx: '.docx', xlsx: '.xlsx', pptx: '.pptx', pdf: '.pdf' }
 const IMPORTED_BADGE: Record<PlainFormat, string> = { csv: 'csv', tsv: 'tsv', text: 'txt', markdown: 'md', html: 'html', svg: 'svg', mermaid: 'mmd', plantuml: 'puml', graphviz: 'dot', code: 'code' }
 /** plain formats saved back as themselves: Markdown and HTML built again from the document when it was edited, SVG and source files from their text */
 const SAVES_SOURCE = new Set<PlainFormat>(['markdown', 'html', 'svg', 'code'])
@@ -239,7 +250,9 @@ function Viewer(props: DocViewerProps) {
   // the name is part of what is loaded: Rename only changes what is shown and saved
   // a preview of the edited source keeps the one shown until it is ready
   // (the host's language hint is for its own file, not one opened from the File menu)
-  const { client, error, loading, progress } = useDocument(opened ? opened.src : src, { name: loadName, headers, credentials, worker, language: opened ? undefined : props.language }, !!opened?.live)
+  // (a mail message's header is written in the viewer's language)
+  const mailTexts = useMemo(() => ({ texts: t.mail, locale: t.locale }), [t])
+  const { client, error, loading, progress } = useDocument(opened ? opened.src : src, { name: loadName, headers, credentials, worker, language: opened ? undefined : props.language, mail: mailTexts }, !!opened?.live)
   // Save ownership follows the document, including a source change before its client is ready.
   const saveSession = useMemo(() => ({ live: true, saving: false, revision: 0 }), [client, src, opened])
   useEffect(() => {
@@ -251,15 +264,18 @@ function Viewer(props: DocViewerProps) {
   }, [saveSession])
   const viewCtl = useMemo(() => ctl.createView(), [ctl, client])
   const docName = renamed ?? loadName
-  const collab = useCollab(client, props.collab)
+  // a PDF file: shown as it is, view only (nothing in it is edited, commented on or shared live)
+  const isPdf = client?.kind === 'pdf'
+  // a mail message, view only as well: the document it is shown as is not shared live (a peer's edits would change it)
+  const collab = useCollab(client, isPdf || client?.info?.mail ? undefined : props.collab)
   const srcFormat = client?.info?.imported
   // an SVG file: the picture alone, read only (its text is edited in the source pane)
   const isPicture = srcFormat === 'svg'
   // a source file: its code, colored, edited as text (with collaboration: read only, the session shares the document)
   const isCode = srcFormat === 'code'
   const codeLang = client?.info?.language ?? ''
-  // converted from another format (Apple Pages, Keynote, Numbers, Microsoft Visio): view only
-  const readOnly = !!client?.info?.from || isPicture || (isCode && !!props.collab)
+  // converted from another format (Apple Pages, Keynote, Numbers, Microsoft Visio, a mail message): view only
+  const readOnly = !!client?.info?.from || isPicture || isPdf || (isCode && !!props.collab)
   // with collaboration, editing waits for the shared history (offline edits sync on reconnect)
   const canEdit = !readOnly && (!props.collab || collab.status === 'live' || collab.status === 'offline')
   const [statusEl, setStatusEl] = useState<HTMLSpanElement | null>(null)
@@ -291,7 +307,6 @@ function Viewer(props: DocViewerProps) {
     frame.addEventListener('error', handleError)
     return () => frame.removeEventListener('error', handleError)
   }, [client, htmlPreviewDocument, sandboxedHtmlPreview])
-
   const sourceEdited = useRef(false)
   const crlf = useRef(false)
   const reloadTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -333,7 +348,7 @@ function Viewer(props: DocViewerProps) {
     return () => {
       live = false
     }
-  }, [client, codeShown, isCode, code, rebuilds, saveFormat, sandboxedHtmlPreview])
+  }, [client, codeShown, isCode, sandboxedHtmlPreview, code, rebuilds, saveFormat])
   const [bodyRef, bodySize] = useSize<HTMLDivElement>()
   const mainRef = useRef<HTMLDivElement>(null)
   const stacked = bodySize.w > 0 && bodySize.w < 720
@@ -361,9 +376,12 @@ function Viewer(props: DocViewerProps) {
   }, [client])
 
   // ---- comments ----
-  const cmOn = props.comments !== false && !isPicture && !isCode
+  const cmOn = props.comments !== false && !isPicture && !isCode && !isPdf
   const cmCtl = useMemo(() => (client && cmOn ? new CommentsCtl(client) : null), [client, cmOn])
-  useEffect(() => () => cmCtl?.dispose(), [cmCtl])
+  useEffect(() => {
+    cmCtl?.attach()
+    return () => cmCtl?.dispose()
+  }, [cmCtl])
   const cmOpts = props.comments || {}
   if (cmCtl) {
     cmCtl.opts = cmOpts
@@ -397,6 +415,9 @@ function Viewer(props: DocViewerProps) {
   useEffect(() => {
     if (client) onLoadRef.current?.(client)
   }, [client])
+  useEffect(() => {
+    if (error) onError?.(error)
+  }, [error, onError])
   useEffect(() => {
     if (error) onLoadError?.(error)
   }, [error, onLoadError])
@@ -448,8 +469,8 @@ function Viewer(props: DocViewerProps) {
     const text = code ?? ((await client.call('plain.source')) as string | null) ?? ''
     return isCode && crlf.current ? text.replace(/\r?\n/g, '\r\n') : text
   }, [client, rebuilds, saveFormat, code, isCode])
-  // saving without onSave means downloading
-  const canSave = allowSave && (!!onSave || allowDownload)
+  // saving without onSave means downloading (a PDF file has nothing to save: it is downloaded as it is)
+  const canSave = allowSave && (!!onSave || allowDownload) && !isPdf
   const saveFile = useCallback(async (original = false) => {
     if (!client || !saveSession.live || saveSession.saving || !(original ? allowDownload : canSave)) return
     saveSession.saving = true
@@ -544,6 +565,25 @@ function Viewer(props: DocViewerProps) {
     handle.addEventListener('pointercancel', up)
   }
   const rootRef = useRef<HTMLDivElement>(null)
+  /**
+   * A click on Save leaves the focus in the field it is in. What that field writes as it loses the focus is written
+   * first, as when the button took the focus: a cell or a sheet's name being typed, a font size, the word an IME is
+   * composing. Then the focus goes back to the field, unless its blur put it elsewhere (a cell gives it to its grid)
+   * or the field went away with its edit (a sheet's name).
+   */
+  const saveFromBar = async () => {
+    const root = rootRef.current
+    const scope = root?.getRootNode() as Document | ShadowRoot | undefined
+    const field = scope?.activeElement as HTMLElement | null | undefined
+    if (root && field && root.contains(field) && isTextEntry(field)) {
+      field.blur()
+      // the field's edit renders before the focus goes back
+      await new Promise((r) => setTimeout(r))
+      const now = scope!.activeElement
+      if ((!now || !root.contains(now)) && field.isConnected) field.focus({ preventScroll: true })
+    }
+    await save()
+  }
   // captureSelectAll: Ctrl/⌘+A from the rest of the page too (the viewer's own keys are handled in onKeyDown below)
   useEffect(() => {
     const root = rootRef.current
@@ -633,6 +673,11 @@ function Viewer(props: DocViewerProps) {
           download: async () => download(new Blob([await sourceText()], { type: 'image/svg+xml' }), saveName),
         }
       : undefined,
+    attachments: client?.info?.mail?.attachments.map((a, i) => ({
+      name: a.name,
+      size: fmtBytes(a.size),
+      download: async () => download((await client.call('mail.attachment', i)) as Blob, a.name),
+    })),
     rename: () => setRenaming(true),
     details: () => setDetails(true),
     close: props.onClose,
@@ -726,6 +771,7 @@ function Viewer(props: DocViewerProps) {
         data-testid="sandboxed-html-preview"
       />
     )
+  else if (isPdf) body = <PdfView key={clientKey(client)} client={client} pdfjs={props.pdfjs} initialZoom={zoom} />
   else if (isCode)
     body =
       code === null || shownCode === null ? (
@@ -804,7 +850,17 @@ function Viewer(props: DocViewerProps) {
             </button>
           )}
           {!props.hideSaveAction && client && canSave && ((editing && !readOnly) || dirty) && (
-            <button type="button" className={dirty ? 'de-mode de-save-dirty' : 'de-mode'} disabled={saving} onClick={() => void save()} title={t.bar.saveTitle}>
+            // a click leaves the focus in the document (as the toolbar's buttons do), so Ctrl/⌘+Z goes on undoing there;
+            // aria-disabled, not disabled, while it saves: a disabled button loses the focus to the page, out of the viewer
+            // (a second save is refused by saveFile itself)
+            <button
+              type="button"
+              className={dirty ? 'de-mode de-save-dirty' : 'de-mode'}
+              aria-disabled={saving}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => void saveFromBar()}
+              title={t.bar.saveTitle}
+            >
               <Icon name="save" size={16} />
               {saving ? t.bar.saving : dirty || onSave ? t.bar.save : t.bar.download}
             </button>

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { cellFormat } from '../edit/format'
+import { isDateFormat } from '../../core/xlsx/numfmt'
 import type { BorderKind, FmtPatch } from '../../core/xlsx/types'
 import { MOD } from '../common/ContextMenu'
 import { EditorBar } from '../common/Slots'
@@ -72,13 +73,25 @@ const FUNCS = ['SUM', 'AVERAGE', 'COUNT', 'MAX', 'MIN']
 
 export type MergeMode = 'all' | 'across' | 'down' | 'unmerge'
 
-/** number format with one decimal place more / less (Google Sheets .0 / .00 buttons) */
-function decimals(fmt: string, d: number): string {
+/**
+ * Number format with one decimal place more / less (Google Sheets .0 / .00 buttons), in each of its sections. A date
+ * or a time is left as it is (it became `0.0`, the date shown as its serial number).
+ */
+export function decimals(fmt: string, d: number): string {
+  if (isDateFormat(fmt)) return fmt
   const base = fmt === 'General' || fmt === '@' ? '0' : fmt
-  const m = /0(\.0*)?/.exec(base)
-  if (!m) return d > 0 ? '0.0' : '0'
-  const n = Math.max(0, (m[1] ? m[1].length - 1 : 0) + d)
-  return base.slice(0, m.index) + '0' + (n ? '.' + '0'.repeat(n) : '') + base.slice(m.index + m[0].length)
+  const one = (sec: string) => {
+    const m = /0(\.0*)?/.exec(sec)
+    if (!m) return null
+    const n = Math.max(0, (m[1] ? m[1].length - 1 : 0) + d)
+    return sec.slice(0, m.index) + '0' + (n ? '.' + '0'.repeat(n) : '') + sec.slice(m.index + m[0].length)
+  }
+  // (the sections, split at the semicolons outside quotes and brackets)
+  const sections = base.match(/(?:"[^"]*"|\[[^\]]*\]|\\.|[^;"\[\\])+|(?<=;)(?=;|$)|^(?=;)/g) ?? [base]
+  const out = sections.map(one)
+  // no digit to change in any section (text, `@`): a number format
+  if (out.every((x) => x === null)) return d > 0 ? '0.0' : '0'
+  return out.map((x, i) => x ?? sections[i]).join(';')
 }
 
 const CUSTOM = '\u0000custom'
@@ -138,8 +151,14 @@ export function XlsxToolbar(props: {
   onGridlines: () => void
   onFunc: (fn: string | null) => void
   onSort: (desc: boolean) => void
+  /** the sheet has a filter */
+  filtered?: boolean
+  /** puts a filter on the table around the selection, or takes the sheet's filter off; without it the toolbar has no Filter button */
+  onFilter?: () => void
   onRows: (k: 'rowAbove' | 'rowBelow' | 'colLeft' | 'colRight' | 'delRow' | 'delCol' | 'hideRows' | 'hideCols' | 'unhideRows' | 'unhideCols') => void
   onFind: () => void
+  /** opens the Data validation dialog for the selected cells; without it the toolbar has no button for it */
+  onValidation?: () => void
 }) {
   const { css, onFormat: f } = props
   const [bColor, setBColor] = useState('#000000')
@@ -267,6 +286,7 @@ export function XlsxToolbar(props: {
         ]}
         onChange={(v) => props.onSort(v === 'desc')}
       />
+      {props.onFilter && <Btn icon="filter" title={kb(t.xlsx.filter, `${MOD}Shift+L`)} active={props.filtered} onClick={props.onFilter} />}
       <Menu
         title={t.xlsx.viewMenuTitle}
         label={t.xlsx.viewMenu}
@@ -283,6 +303,7 @@ export function XlsxToolbar(props: {
       <Sep />
       <Btn icon="clear" title={kb(t.edit.clearFormat, `${MOD}\\`)} onClick={() => f({ clear: true })} />
       <Btn icon="search" title={kb(t.edit.findReplace, `${MOD}F`)} onClick={props.onFind} />
+      {props.onValidation && <Btn icon="validation" title={t.xlsx.validation} onClick={props.onValidation} />}
     </EditorBar>
   )
 }

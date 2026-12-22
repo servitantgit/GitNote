@@ -2,13 +2,57 @@ import type { DocKind } from '../opc'
 import type { DocComment } from '../comments'
 import type { PlainFormat } from '../plain'
 import type { LegacyFormat } from '../legacy'
+import type { MailInfo, MailTexts } from '../mail'
 import type { XOp } from '../../collab/xlsx-ops'
 import type { POp } from '../../collab/pptx-ops'
-import type { PptxCollabResult } from '../../collab/pptx-worker'
+import type { PCarried, PptxCollabResult } from '../../collab/pptx-worker'
+import type { Carried } from '../../collab/xlsx-worker'
+import type { ApplyKind } from '../../collab/session'
 import type { CanonStyle, DocxMeta, Block, EditOp, EditResult, HFSet, HFSetResult, PageSet, PageSetResult, ParaSpec, StyleInfo, StyleLook, StyleSetResult, TableOp } from '../docx/types'
-import type { BlockOut, BookOp, CellDetail, CellInput, FindMatch, FindOptions, FmtPatch, Range, SetOptions, SheetOp, SheetProgress, WorkbookMeta, XlsxClip, XlsxEditResult } from '../xlsx/types'
+import type { BlockOut, BookOp, CellDetail, CellInput, FilterValues, FindMatch, FindOptions, FmtPatch, ListValues, Range, RangeStats, Refused, SetOptions, SheetOp, SheetProgress, WorkbookMeta, XlsxClip, XlsxEditResult } from '../xlsx/types'
 import type { SheetDrawing } from '../xlsx/drawings'
+import type { PortablePages } from '../draw/portable'
 import type { PParaSpec, PresentationMeta, ShapeOp, SlideModel, SlideOp } from '../pptx/types'
+import type { FontSource } from '../fonts'
+import type { TextMeasure, TextSpec } from '../font/book'
+
+/** a text measured in the font files of `fonts.set`: `TextMeasure` as plain data (its pieces without their font and glyphs) */
+export interface MeasuredText extends Omit<TextMeasure, 'pieces'> {
+  pieces: { from: number; to: number; family: string; width: number }[]
+}
+
+/**
+ * What a file opens as: a Word document, an Excel workbook, a PowerPoint presentation (also the files converted to
+ * them), or a PDF file, shown as it is (view only: pdf.js, which the host gives the viewer, draws its pages)
+ */
+export type FileKind = DocKind | 'pdf'
+
+export interface PdfExport {
+  /** presentations: the slides written, by index (default all); hidden ones only with `hidden` */
+  slides?: number[]
+  /** hidden slides (or sheets) are written too (default false: not even when `slides` / `sheets` names them) */
+  hidden?: boolean
+  /** a workbook: the sheets written, by index, or the active one, or all of them (default all); hidden ones only with `hidden` */
+  sheets?: number[] | 'active' | 'all'
+  /**
+   * a document or a workbook: the pages written, from 0 (default all); a workbook's by their place among all the
+   * pages of the sheets written
+   */
+  pages?: number[]
+  /** the document's title in the file's metadata */
+  title?: string
+  /**
+   * a document or a workbook: the IANA time zone ("Europe/Berlin") its dates are written in: DATE and TIME fields,
+   * `&D` and `&T` of a sheet's header or footer (default the process's own, usually UTC on a server); an unknown one
+   * is a RangeError
+   */
+  timeZone?: string
+  /**
+   * notes pages (each slide smaller at the top, its notes under it): `true` after all the slides (as LibreOffice
+   * writes them), `'only'` instead of the slides
+   */
+  notes?: boolean | 'only'
+}
 
 export interface OpenParams {
   name?: string
@@ -32,14 +76,26 @@ export interface OpenParams {
    * colored in it, whatever its name and type say. Without it, the name (main.ts) or MIME type tells a source file.
    */
   language?: string
+  /** gzip-compressed files (.csv.gz, .svgz): bytes they may unpack to (default: no limit) */
+  maxUnpacked?: number
+  /**
+   * Mail messages (.eml, .msg): the words of the header written into the document ("From", "To"…), and the locale its
+   * dates are written in (default: the browser's). The viewer gives its own UI texts.
+   */
+  mail?: { texts?: Partial<MailTexts>; locale?: string }
 }
 
 export interface OpenResult {
-  kind: DocKind
+  kind: FileKind
   name?: string
   size: number
-  /** the file was converted from another format (shown read-only): Apple Pages (as docx), Keynote (as pptx), Numbers (as xlsx), Microsoft Visio (as pptx) */
-  from?: 'pages' | 'keynote' | 'numbers' | 'visio'
+  /**
+   * the file was converted from another format (shown read-only): Apple Pages (as docx), Keynote (as pptx), Numbers
+   * (as xlsx), Microsoft Visio (as pptx), a mail message (as docx): Internet message (.eml, .emlx), Outlook item (.msg, .oft)
+   */
+  from?: 'pages' | 'keynote' | 'numbers' | 'visio' | 'eml' | 'msg'
+  /** a mail message (`from` 'eml' / 'msg'): its subject and the attachments `mail.attachment` saves */
+  mail?: MailInfo
   /** built from a plain file, editable: CSV / TSV (as xlsx), text / Markdown / HTML (as docx); saving writes the Office format */
   imported?: PlainFormat
   /** a source file (`imported` 'code'): its language ("typescript", "python"…; a hint's own word when the language is not known) */
@@ -66,6 +122,8 @@ export interface Methods {
   'plain.source'(): string | null
   /** a source file's bytes as they were opened (saved unchanged when its code was not edited), null otherwise */
   'plain.original'(): Blob | null
+  /** a mail message's attachment (its index in `OpenResult.mail.attachments`), as a file */
+  'mail.attachment'(index: number): Blob
   'docx.start'(): void
   'docx.edit'(op: EditOp): EditResult
   'docx.table'(op: TableOp): EditResult
@@ -91,22 +149,44 @@ export interface Methods {
   'xlsx.load'(sheet: number): void
   'xlsx.block'(sheet: number, r0: number, r1: number): BlockOut
   'xlsx.cell'(sheet: number, r: number, c: number): CellDetail | undefined
+  /** count and sum of the cells in a range, for the sheet's status bar */
+  'xlsx.stats'(sheet: number, range: Range): RangeStats
+  /** the last row a double-click on the fill handle fills down to: the neighbouring data's end, else null */
+  'xlsx.fillTarget'(sheet: number, range: Range): number | null
   /** the sheet's pictures and charts, where they are anchored */
   'xlsx.drawings'(sheet: number): SheetDrawing[]
   /** cells whose shown value (or formula) contains the text */
   'xlsx.find'(sheet: number, query: string, opts?: FindOptions): FindMatch[]
   /** the sheet as delimited text (the values as shown, a General number with its digits; texts a spreadsheet would run as formulas with a `'` in front), after a byte order mark: `sep` a comma, a semicolon or a tab */
-  'xlsx.text'(sheet: number, sep: string): Blob
+  'xlsx.text'(sheet: number, sep: string, limit?: number): Blob
   /** replaces text in matching cells (or only `at`); null when nothing changed */
   'xlsx.replace'(sheet: number, query: string, by: string, opts?: FindOptions, at?: { r: number; c: number }): XlsxEditResult | null
-  /** what was typed into cells; `opts.locale`: the BCP 47 tag numbers were typed in (`1,5` in `de-DE`), a decimal point without one */
+  /**
+   * what was typed into cells; `opts.locale`: the BCP 47 tag numbers were typed in (`1,5` in `de-DE`), a decimal point
+   * without one; `opts.validate`: fails, changing nothing, when a cell's list refuses its input (what a person types)
+   */
   'xlsx.set'(sheet: number, cells: CellInput[], opts?: SetOptions): XlsxEditResult
+  /**
+   * the values of the list cell (r, c) takes (its data validation), for a dropdown: typed in the rule, or what the
+   * cells it names show (2,000 at most: `capped` past it); none when the cell has no list
+   */
+  'xlsx.listValues'(sheet: number, r: number, c: number): ListValues
+  /**
+   * what the lists of the sheet refuse of what would be typed (`xlsx.set` with `validate` asks by itself): the first input that is
+   * not a value of its cell's list, where the list stops the others; null when none is refused
+   */
+  'xlsx.refused'(sheet: number, cells: CellInput[], opts?: SetOptions): Refused | null
   /** the block of filled cells a range is part of (the table around it), and whether its first row reads as a header */
   'xlsx.region'(sheet: number, range: Range): { range: Range; header: boolean }
   /** the cells of a range as they are (values, formulas, formats) for the `paste` sheet operation, and as text for the clipboard; rows not shown yet included */
   'xlsx.copy'(sheet: number, range: Range): XlsxClip
   'xlsx.format'(sheet: number, range: Range, patch: FmtPatch): XlsxEditResult
   'xlsx.sheetOp'(sheet: number, op: SheetOp): XlsxEditResult
+  /**
+   * the values of a column of the sheet's filter, for its list: the distinct ones the cells show (10,000 at most:
+   * `capped` past it) in the rows the other columns let through, and those whose rows are shown
+   */
+  'xlsx.filterValues'(sheet: number, col: number): FilterValues
   'xlsx.bookOp'(op: BookOp): XlsxEditResult
   /**
    * a new sheet after `after` holding the rows of a delimited text file (CSV / TSV), streamed in when the sheet is
@@ -128,12 +208,46 @@ export interface Methods {
   'pptx.undo'(redo?: boolean): { index: number; model: SlideModel; meta?: PresentationMeta } | null
   /** how many edits `pptx.undo` can take back, and bring back */
   'pptx.history'(): { undo: number; redo: number }
+  /**
+   * The font files text is measured in (the list DocViewer's `fonts` takes), instead of any set before. Nothing is
+   * fetched until text asks for a file. No document has to be open.
+   */
+  'fonts.set'(fonts: FontSource[]): void
+  /**
+   * Each text measured from the font files themselves (glyph widths, kerning, ligatures, line metrics): the same
+   * numbers in every browser and on a server. `exact` is false, and `unsure` says why, where a browser would set the
+   * text differently or no declared file serves it.
+   */
+  'fonts.measure'(texts: TextSpec[]): MeasuredText[]
+  /**
+   * The open document as a PDF file, its text set in the files of `fonts.set` (Helvetica where none serves it):
+   * presentations for now (#44). What could not be drawn as it is comes as `warning` events.
+   */
+  pdf(opts?: PdfExport): Blob
+  /** a slide as an SVG picture, drawn as the PDF draws it */
+  'pptx.svg'(index: number): string
+  /** a page of a sheet (from 0; the sheet printed alone) as an SVG picture, drawn as the PDF draws it */
+  'xlsx.svg'(sheet: number, page?: number): string
+  /**
+   * The pages `pdf` would write, as drawing commands for a backend of the host's own (see `fromPortable`): font files
+   * once, text naming them by index
+   */
+  pages(opts?: PdfExport): PortablePages
+  /** a PDF file's bytes from `start` to `end` (excluded), as pdf.js asks for them */
+  'pdf.read'(start: number, end: number): Uint8Array
   /** collaboration (src/collab): a shared XLSX operation, outside the undo history; `rec` reverts it */
-  'collab.xlsx.apply'(op: XOp): { res: XlsxEditResult | null; rec: number | null }
+  'collab.xlsx.apply'(op: XOp, kind?: ApplyKind): { res: XlsxEditResult | null; rec: number | null; carried?: Carried }
   'collab.xlsx.revert'(rec: number): XlsxEditResult | null
+  /** collaboration: these ops (by `rec`) were sequenced by the hub, they are never taken back (see `Adapter.sequenced`) */
+  'collab.xlsx.sequenced'(recs: number[]): void
   /** collaboration: a shared PPTX operation (recorded as slide snapshots) */
-  'collab.pptx.apply'(op: POp): { res: PptxCollabResult; rec: number | null }
+  'collab.pptx.apply'(op: POp): { res: PptxCollabResult; rec: number | null; carried?: PCarried }
   'collab.pptx.revert'(rec: number): PptxCollabResult
+  /**
+   * collaboration: a fingerprint (16 hex digits) of the shared document as this copy holds it: equal on every copy that
+   * applied the same operations, whatever order it got them in (null: a kind without one). See `Adapter.digest`.
+   */
+  'collab.digest'(): string | null
 }
 
 export interface Events {
@@ -148,6 +262,8 @@ export interface Events {
   'collab:pptx': PptxCollabResult
   /** the document opened, but not whole: what is missing from it (more columns in a CSV than a sheet holds…) */
   warning: { text: string }
+  /** a font file of `fonts.set` could not be fetched or read: text asking for it is measured in the next font of its list */
+  'font:error': { family: string; message: string }
   /** a comment was set or deleted (by this client or a collaborator) */
   comment: { id: string; c: DocComment | null }
 }

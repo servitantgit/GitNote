@@ -41,6 +41,8 @@ const P = {
   alignCenter: <path d="M4 6h16M7 10h10M4 14h16M7 18h10" />,
   alignRight: <path d="M4 6h16M10 10h10M4 14h16M10 18h10" />,
   justify: <path d="M4 6h16M4 10h16M4 14h16M4 18h16" />,
+  // scattered: the text spread from margin to margin, the two edges marked
+  alignDistribute: <path d="M3 4v16M21 4v16M7 7h10M7 12h10M7 17h10" />,
   bullets: <path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" strokeWidth={2.2} />,
   numbers: <path d="M10 6h10M10 12h10M10 18h10M4 4.5h1.5v4M4 8.5h3M4 14.5c0-1 2.5-1.2 2.5.3 0 1.2-2.5 1.8-2.5 3.2h2.8" />,
   indent: <path d="M4 5h16M11 10h9M11 14h9M4 19h16M4 9l3 3-3 3" />,
@@ -103,6 +105,7 @@ const P = {
   rotDown90: <path d="M19 5v14M7 6l8 3-8 3M9.5 11V7M13 17l-2 2-2-2M11 19v-6" />,
   sortAZ: <path d="M7 4v16M4 17l3 3 3-3M13 11l2.5-7 2.5 7M13.7 9h3.6M13 14h5l-5 6h5" />,
   sortZA: <path d="M7 4v16M4 17l3 3 3-3M13 4h5l-5 6h5M13 20l2.5-7 2.5 7M13.7 18h3.6" />,
+  filter: <path d="M4 5h16l-6.5 7.5V19l-3-1.5v-5z" />,
   gridlines: <path d="M4 4h16v16H4zM4 9.3h16M4 14.6h16M9.3 4v16M14.6 4v16" />,
   lineStyle: <path d="M4 6h16M4 12h16M4 18h3M10 18h4M17 18h3" strokeWidth={2} />,
   paint: <path d="M5 4h11v5H5zM16 6.5h3v5l-7 1.5v3M11 16h2v5h-2z" />,
@@ -162,6 +165,7 @@ const P = {
   present: <path d="M7 4l13 8-13 8z" />,
   sheetAdd: <path d="M12 5v14M5 12h14" />,
   replace: <path d="M4 8h15l-3.5-3.5M20 16H5l3.5 3.5" />,
+  validation: <path d="M4 6h10M4 12h6M4 18h6M13.5 15.5l2.5 2.5 4.5-5.5" />,
 } satisfies Record<string, ReactNode>
 
 /** the name of one of the viewer's icons */
