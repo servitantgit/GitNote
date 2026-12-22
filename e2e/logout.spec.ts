@@ -96,7 +96,17 @@ async function readGitNotesStorage(page: import('@playwright/test').Page) {
 
 test('logout warns about local-only data, clears account data and preserves device preferences', async ({ page }) => {
   await page.goto('/');
-  await page.route('https://api.github.com/user', route => {
+  // Mock the whole GitHub API, not only /user: after re-login the repository
+  // dialog loads /user/repos, and a real 401 for the fake token would (now
+  // correctly) trigger dead-token recovery and bounce the page to sign-in.
+  await page.route('https://api.github.com/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/user/repos') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+    }
+    if (url.pathname !== '/user') {
+      return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ message: 'Not Found' }) });
+    }
     const authorization = route.request().headers().authorization ?? '';
     const isDifferentAccount = authorization.includes('different-account-token');
     const id = isDifferentAccount ? 2 : 1;
