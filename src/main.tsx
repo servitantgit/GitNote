@@ -4,7 +4,7 @@ import { App } from './app/App';
 import { shouldRenderAuthenticatedWorkspace } from './app/route-access';
 import { LandingPage } from './modules/landing/LandingPage';
 import './shared/styles/global.css';
-import { clearGitHubAccessToken, GITHUB_ACCOUNT_ID_STORAGE_KEY, GITHUB_REPOSITORY_PICKER_PENDING_KEY, GITHUB_SESSION_GENERATION_STORAGE_KEY, GITHUB_TOKEN_STORAGE_KEY, readGitHubAccessToken, subscribeToGitNotesLogout } from './infrastructure/github/github-session';
+import { clearGitHubAccessToken, GITHUB_ACCOUNT_ID_STORAGE_KEY, GITHUB_REPOSITORY_PICKER_PENDING_KEY, GITHUB_SESSION_GENERATION_STORAGE_KEY, GITHUB_TOKEN_STORAGE_KEY, readGitHubAccessToken, subscribeToGitHubTokenInvalid, subscribeToGitNotesLogout } from './infrastructure/github/github-session';
 import { isInvalidGitHubTokenError, resolveGitHubAccountIdentity } from './infrastructure/github/github-account-identity';
 import { claimActiveGitHubAccount } from './infrastructure/github/github-active-account';
 import { database } from './infrastructure/storage/database';
@@ -90,6 +90,15 @@ function AppEntry() {
       window.location.replace('/');
     });
   }, []);
+
+  useEffect(() => subscribeToGitHubTokenInvalid(token => {
+    // Token died mid-session (another device login, expiry, revocation).
+    // Same recovery as the identity gate: drop it and offer sign-in.
+    // IndexedDB is preserved, so unpublished changes survive re-login.
+    if (readGitHubAccessToken() !== token) return;
+    clearGitHubAccessToken();
+    window.location.replace('/');
+  }), []);
 
   useEffect(() => {
     const updatePath = () => setPathname(window.location.pathname);

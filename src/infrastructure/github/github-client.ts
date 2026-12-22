@@ -1,5 +1,6 @@
 import { withCrossTabLock } from './github-mutation-lock';
 import { database } from '../storage/database';
+import { notifyGitHubTokenInvalid } from './github-session';
 
 export interface GitHubUser {
   login: string;
@@ -207,6 +208,7 @@ export class GitHubClient {
           recordRateLimitCooldown(retryAfterMs);
           throw new GitHubRateLimitError(message, response.status, path, retryAfterMs);
         }
+        if (response.status === 401) notifyGitHubTokenInvalid(this.token);
         throw new GitHubApiError(message, response.status, path);
       }
       return response;
