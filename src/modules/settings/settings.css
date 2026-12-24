@@ -90,3 +90,31 @@
   .settings-field { gap: 10px; }
   .settings-field select { width: 150px; max-width: 48%; }
 }
+
+.settings-reset-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.settings-reset-button:hover { border-color: color-mix(in srgb, var(--accent) 42%, var(--border)); }
+.settings-reset-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.settings-reset-button.danger {
+  border-color: color-mix(in srgb, #dc2626 55%, var(--border));
+  color: #dc2626;
+}
+.settings-reset-confirmation p {
+  margin: 0 0 10px;
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.settings-reset-confirmation > div { display: flex; flex-wrap: wrap; gap: 8px; }

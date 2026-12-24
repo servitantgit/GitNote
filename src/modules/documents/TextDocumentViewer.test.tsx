@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BinaryDocumentRecord } from '../../core/domain/document-source';
-import { TextDocumentViewer } from './TextDocumentViewer';
+import { applyPlainTextIndentation, TextDocumentViewer } from './TextDocumentViewer';
 
 afterEach(() => {
   cleanup();
@@ -77,6 +77,81 @@ describe('TextDocumentViewer', () => {
     await waitFor(() => expect(props.onSave).toHaveBeenCalledOnce());
     const saved = (props.onSave as ReturnType<typeof vi.fn>).mock.calls[0][0] as Blob;
     expect([...new Uint8Array(await new Promise<ArrayBuffer>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result as ArrayBuffer); reader.onerror = () => reject(reader.error); reader.readAsArrayBuffer(saved); }))]).toEqual([...originalBytes]);
+  });
+
+
+  it('applies shared font, wrapping, line-number, tab-width and spellcheck settings', async () => {
+    renderViewer(createTextDocument(new Blob(['перший\nдругий'], { type: 'text/plain' })), {
+      editorSettings: {
+        fontSize: 17,
+        lineWrapping: false,
+        lineNumbers: true,
+        tabWidth: 2,
+        indentationStyle: 'spaces',
+        spellcheck: true,
+      },
+    });
+
+    const editor = await screen.findByTestId('text-document-editor') as HTMLTextAreaElement;
+    expect(editor.style.fontSize).toBe('17px');
+    expect(editor.style.whiteSpace).toBe('pre');
+    expect(editor.wrap).toBe('off');
+    expect(editor.style.tabSize).toBe('2');
+    expect(editor.getAttribute('spellcheck')).toBe('true');
+    expect(screen.getByTestId('text-document-line-numbers').textContent).toContain('1');
+    expect(screen.getByTestId('text-document-line-numbers').textContent).toContain('2');
+  });
+
+  it('hides line numbers and wraps long lines when those settings say so', async () => {
+    renderViewer(createTextDocument(new Blob(['довгий рядок'], { type: 'text/plain' })), {
+      editorSettings: {
+        fontSize: 13,
+        lineWrapping: true,
+        lineNumbers: false,
+        tabWidth: 4,
+        indentationStyle: 'tabs',
+        spellcheck: false,
+      },
+    });
+
+    const editor = await screen.findByTestId('text-document-editor') as HTMLTextAreaElement;
+    expect(editor.style.whiteSpace).toBe('pre-wrap');
+    expect(editor.wrap).toBe('soft');
+    expect(editor.getAttribute('spellcheck')).toBe('false');
+    expect(screen.queryByTestId('text-document-line-numbers')).toBeNull();
+  });
+
+  it('inserts a tab or spaces to the next tab stop from the Tab key', async () => {
+    const { props } = renderViewer(createTextDocument(new Blob(['ab'], { type: 'text/plain' })), {
+      editorSettings: {
+        fontSize: 13,
+        lineWrapping: true,
+        lineNumbers: false,
+        tabWidth: 4,
+        indentationStyle: 'spaces',
+        spellcheck: false,
+      },
+    });
+    const editor = await screen.findByTestId('text-document-editor') as HTMLTextAreaElement;
+    editor.focus();
+    editor.setSelectionRange(1, 1);
+    fireEvent.keyDown(editor, { key: 'Tab' });
+    expect(editor.value).toBe('a   b');
+    expect(props.onDirtyChange).toHaveBeenLastCalledWith(true);
+  });
+
+  it('indents and outdents every line in a multi-line selection', () => {
+    const settings = { tabWidth: 2, indentationStyle: 'spaces' as const };
+    const indented = applyPlainTextIndentation('one\ntwo', 0, 7, settings);
+    expect(indented.value).toBe('  one\n  two');
+    expect(indented.selectionStart).toBe(2);
+    expect(indented.selectionEnd).toBe(11);
+
+    const outdented = applyPlainTextIndentation(indented.value, indented.selectionStart, indented.selectionEnd, settings, true);
+    expect(outdented.value).toBe('one\ntwo');
+
+    expect(applyPlainTextIndentation('one', 0, 0, { tabWidth: 4, indentationStyle: 'tabs' }).value)
+      .toBe('\tone');
   });
 
   it('shows an honest error for binary bytes instead of garbage text', async () => {

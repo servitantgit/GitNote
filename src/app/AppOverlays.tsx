@@ -33,6 +33,7 @@ export interface AppOverlaysProps {
     open: boolean;
     preferences: AppPreferences;
     onChange: (next: AppPreferences) => void;
+    onReset: () => void;
     onClose: () => void;
   };
   attachments: {
@@ -58,7 +59,7 @@ export function AppOverlays({ repository, workspaceAction, linkRewriteProgress, 
       {workspaceAction.request && <WorkspaceActionDialog key={workspaceAction.request.id} request={workspaceAction.request} onResolve={workspaceAction.onResolve} />}
       {linkRewriteProgress && <WorkspaceActionDialog key={linkRewriteProgress.id} request={linkRewriteProgress} onResolve={() => undefined} />}
       {help.open && <HelpDialog onClose={help.onClose} />}
-      {settings.open && <SettingsDialog preferences={settings.preferences} onChange={settings.onChange} onClose={settings.onClose} />}
+      {settings.open && <SettingsDialog preferences={settings.preferences} onChange={settings.onChange} onReset={settings.onReset} onClose={settings.onClose} />}
       {attachments.open && attachments.note && <NoteAttachmentsDialog key={attachments.note.id} noteId={attachments.note.id} noteTitle={attachments.note.title} onClose={attachments.onClose} />}
       {search.open && (
         <Suspense fallback={<div className="workspace-search-loading" role="status">Завантаження пошуку…</div>}>

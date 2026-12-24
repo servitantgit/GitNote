@@ -13,6 +13,7 @@ import type { WorkspaceLinkTarget } from '../modules/editor/wiki-links';
 import { DocumentActions } from '../modules/documents/DocumentActions';
 import { RetryableDocumentViewer } from './DocumentViewerBoundary';
 import type { DocumentHandlerDescriptor } from '../core/domain/document-opening';
+import type { IndentationStyle } from '../modules/settings/preferences';
 
 const loadOfficeDocumentViewer = () => import('../modules/documents/OfficeDocumentViewer').then(module => ({ default: module.OfficeDocumentViewer }));
 const loadHtmlDocumentViewer = () => import('../modules/documents/html/HtmlDocumentViewer').then(module => ({ default: module.HtmlDocumentViewer }));
@@ -48,6 +49,9 @@ export interface AppWorkspaceProps {
     lineWrapping: boolean;
     lineNumbersEnabled: boolean;
     fontSize: number;
+    tabWidth: number;
+    indentationStyle: IndentationStyle;
+    spellcheck: boolean;
     outlineOpenByDefault: boolean;
     minimapOpenByDefault: boolean;
     backlinks: BacklinkItem[];
@@ -233,6 +237,14 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                     printRequest: ui.printRequest, downloadRequest: ui.downloadRequest,
                     saveRequest: binarySaveRequests[documentId] ?? 0,
                     onSaveRequestHandled: () => actions.onBinarySaveRequestHandled(documentId),
+                    editorSettings: {
+                      fontSize: editor.fontSize,
+                      lineWrapping: editor.lineWrapping,
+                      lineNumbers: editor.lineNumbersEnabled,
+                      tabWidth: editor.tabWidth,
+                      indentationStyle: editor.indentationStyle,
+                      spellcheck: editor.spellcheck,
+                    },
                   }}
                   title={document.title}
                   onClose={() => actions.onCloseTab(tab.id)}
@@ -263,6 +275,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
               onOpenBacklink={editor.onOpenBacklink} onOpenWorkspaceLink={editor.onOpenWorkspaceLink} linkSuggestions={editor.linkSuggestions}
               scrollPosition={editor.scrollPosition} onScrollPositionChange={editor.onScrollPositionChange} mode={editor.mode} onModeChange={editor.onModeChange}
               lineWrapping={editor.lineWrapping} lineNumbersEnabled={editor.lineNumbersEnabled} fontSize={editor.fontSize}
+              tabWidth={editor.tabWidth} indentationStyle={editor.indentationStyle} spellcheck={editor.spellcheck}
               outlineOpenByDefault={editor.outlineOpenByDefault} minimapOpenByDefault={editor.minimapOpenByDefault}
               content={activeNote.content} onContentChange={editor.onContentChange} onAddImage={editor.onAddImage}
               resolveAttachment={editor.resolveAttachment} notePath={activeNote.path ?? ''} resolveWorkspaceImage={editor.resolveWorkspaceImage}

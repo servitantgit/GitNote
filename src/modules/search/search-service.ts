@@ -265,6 +265,8 @@ export interface RemoteSearchWarmupOptions {
   isCurrent?: () => boolean;
   /** Manual refresh: refetch even when the cached blob SHA matches. */
   force?: boolean;
+  /** Explicit user search: never let a cancellable background run own it. */
+  explicit?: boolean;
 }
 
 export interface RemoteSearchWarmupReport {
@@ -275,7 +277,13 @@ export interface RemoteSearchWarmupReport {
   cancelled: boolean;
 }
 
-const remoteWarmupsInFlight = new Map<string, Promise<RemoteSearchWarmupReport>>();
+interface RemoteWarmupInFlight {
+  promise: Promise<RemoteSearchWarmupReport>;
+  isCurrent?: () => boolean;
+  force: boolean;
+}
+
+const remoteWarmupsInFlight = new Map<string, RemoteWarmupInFlight>();
 
 async function syncRemoteSearchIndex(
   repositoryId: string,
@@ -305,6 +313,10 @@ async function syncRemoteSearchIndex(
         const format = file.kind === 'note' ? 'markdown' : detectDocumentFormat(file.path).id;
         if (force || !cached || cached.sourceSha !== file.sha || cached.format !== format) {
           const text = await remote.readTextBlob(file.sha, { force });
+          // A blob fetched before cancellation may still enter the cache:
+          // discarding it would make a superseding explicit/re-enabled run
+          // fetch the same SHA again. Cancellation stops new fetches at the
+          // top of the worker loop and prevents stale-entry deletion.
           const name = file.path.split('/').pop() ?? file.path;
           await database.searchDocuments.put({
             id,
@@ -347,9 +359,14 @@ export function warmRemoteSearchIndex(
   options: RemoteSearchWarmupOptions = {},
 ): Promise<RemoteSearchWarmupReport> {
   const existing = remoteWarmupsInFlight.get(repositoryId);
-  if (existing && !options.force) return existing;
+  const existingIsStale = Boolean(existing?.isCurrent && !existing.isCurrent());
+  // Join a live run for the same repository. A stale background run (the
+  // workspace changed or background indexing was switched off) must not
+  // swallow a later explicit search or a re-enabled background run: queue a
+  // fresh run behind it instead of returning the cancelled result.
+  if (existing && !options.force && !existingIsStale && !(options.explicit && existing.isCurrent)) return existing.promise;
   const run = (async (): Promise<RemoteSearchWarmupReport> => {
-    if (existing) await existing.catch(() => undefined);
+    if (existing) await existing.promise.catch(() => undefined);
     const report = await syncRemoteSearchIndex(repositoryId, materializedPaths, remote, options);
     if (!report.cancelled) {
       const indexedIds = await database.searchDocuments.where('repositoryId').equals(repositoryId).primaryKeys();
@@ -359,9 +376,14 @@ export function warmRemoteSearchIndex(
     }
     return report;
   })();
-  remoteWarmupsInFlight.set(repositoryId, run);
+  const entry: RemoteWarmupInFlight = {
+    promise: run,
+    isCurrent: options.isCurrent,
+    force: Boolean(options.force),
+  };
+  remoteWarmupsInFlight.set(repositoryId, entry);
   void run.catch(() => undefined).finally(() => {
-    if (remoteWarmupsInFlight.get(repositoryId) === run) remoteWarmupsInFlight.delete(repositoryId);
+    if (remoteWarmupsInFlight.get(repositoryId) === entry) remoteWarmupsInFlight.delete(repositoryId);
   });
   return run;
 }
@@ -387,6 +409,7 @@ export async function searchWorkspaceDocuments(
     const remoteSync = await warmRemoteSearchIndex(repositoryId, materializedPaths, remote, {
       onProgress,
       force: options.forceRemoteRefresh,
+      explicit: true,
     });
     synced.errors.push(...remoteSync.errors);
   }

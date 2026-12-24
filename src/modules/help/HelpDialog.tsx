@@ -42,6 +42,11 @@ export function HelpDialog({ onClose }: Props) {
             </dl>
           </section>
           <section className="help-section">
+            <h3>Налаштування</h3>
+            <p>Розмір шрифту, переноси, номери рядків, Tab/пробіли, ширина табуляції та перевірка правопису діють і в Markdown, і в текстових файлах. Режим Source/Live/Preview, зміст і мінімапа стосуються лише Markdown.</p>
+            <p>Фонове індексування невідкритих файлів GitHub можна вимкнути: тоді їхній вміст завантажиться лише під час явного пошуку. Скидання налаштувань не видаляє документи, робочий простір чи пошуковий кеш.</p>
+          </section>
+          <section className="help-section">
             <h3><Keyboard size={14} /> Клавіатурні скорочення</h3>
             <dl className="help-shortcuts">
               <div><dt><kbd>Ctrl</kbd> + <kbd>F</kbd></dt><dd>Пошук і заміна в поточній нотатці.</dd></div>

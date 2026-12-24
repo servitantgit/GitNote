@@ -314,10 +314,13 @@ The Settings dialog is implemented in `src/modules/settings`. Preferences are st
 
 Implemented preferences:
 - Appearance: system/light/dark/Black (OLED) theme and comfortable/compact workspace density. Black (OLED) uses a true-black workspace background with slightly lighter panels; system mode continues to follow the OS light/dark preference.
-- Markdown editor: default Source/Live/Preview mode, editor font size, line wrapping, line numbers, and default visibility of Outline and minimap. CodeMirror 6 compartments reconfigure line wrapping and line-number gutters without replacing the editor state.
+- Shared editor: font size, line wrapping, line numbers, Tab-versus-spaces indentation, tab width and spellcheck. These apply to Markdown and to plain-text files (TXT, CSV, code, dotfiles and configs); the plain-text editor has a synchronized line-number gutter that accounts for wrapped logical lines. Changing indentation affects typing only and never reformats existing content. Defaults are tab indentation, width 4 and spellcheck off, matching the plain-text editor and CodeMirror's previous spellcheck behavior.
+- Markdown only: default Source/Live/Preview mode and default visibility of Outline and minimap. CodeMirror 6 compartments reconfigure wrapping, gutters, indentation and spellcheck without replacing the editor state.
+- Search: background indexing of unopened GitHub files can be disabled. When off, opening a GitHub workspace does not fetch unopened file bodies; explicit search still fetches and indexes them on demand, and turning the preference back on resumes background indexing. Disabling it does not delete the existing search cache.
 - Workspace: restore open tabs on startup and remember the sidebar open/closed state.
+- Reset: all preferences (including sidebar width) return to defaults immediately after confirmation. Documents, workspace state and the search cache are not deleted.
 
-Disabling tab restoration starts with no previously open tabs; it does not delete documents. Settings do not configure Office, HTML or PDF viewer behavior. Backup/restore, GitHub connection settings, attachments and localization settings are not part of this dialog.
+Preferences saved by older versions are normalized on load: missing fields receive current defaults and invalid values are replaced. All new preferences are device-level and survive logout; only tab restoration is reset by logout. Disabling tab restoration starts with no previously open tabs; it does not delete documents. Settings do not configure Office, HTML or PDF viewer behavior. Backup/restore, GitHub connection settings, attachments and localization settings are not part of this dialog.
 
 
 ## Workspace interface direction

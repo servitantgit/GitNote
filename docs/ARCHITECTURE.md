@@ -161,10 +161,11 @@ Updates are selective and manual. Review upstream changes against GitNote's actu
 
 ## Settings and user preferences
 
-- `src/modules/settings` owns the Settings dialog and typed preference defaults.
+- `src/modules/settings` owns the Settings dialog, typed preference defaults and normalization of preferences saved by older versions.
 - Preferences are stored in the separate Dexie `settings` table through `settingsStore`; schema version 8 adds this table without rewriting existing workspace or document data.
-- The application shell applies theme and workspace density. Markdown-specific defaults are passed into `EditorWorkspace`; CodeMirror 6 `Compartment` instances reconfigure line wrapping and line-number gutters without replacing the per-tab editor state.
-- Workspace preferences control whether saved tabs are restored at startup and whether the sidebar open/closed state is remembered. These settings do not delete stored documents.
+- The application shell applies theme and workspace density. Shared editor preferences (font size, wrapping, line numbers, Tab/spaces, tab width and spellcheck) are passed to both `EditorWorkspace` and the plain-text viewer; CodeMirror 6 `Compartment` instances reconfigure them without replacing the per-tab editor state. Markdown-only defaults (mode, Outline, minimap) stay separate.
+- The background-search-indexing preference gates only the workspace-open warmup in `App.tsx`. Explicit search always indexes unopened remote files on demand; a cancelled background run is queued behind, never substituted for, an explicit or re-enabled run.
+- Workspace preferences control whether saved tabs are restored at startup and whether the sidebar open/closed state is remembered. Reset restores defaults immediately without deleting documents, workspace state or the search cache.
 
 - Application appearance supports system, light, dark and Black (OLED) themes. The app shell resolves system preference to light/dark; Black (OLED) uses a true-black surface and separate near-black panels. Markdown Source, Live Preview and shared workspace surfaces consume the same CSS tokens.
 

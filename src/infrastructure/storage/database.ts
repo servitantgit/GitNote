@@ -5,7 +5,7 @@ import type { RemoteRepositoryManifest } from '../../core/domain/remote-manifest
 import type { RemotePathOperation } from '../../core/domain/remote-path-operations';
 import type { BinaryDocumentRecord, DocumentAttachmentRecord, DocumentRecord } from '../../core/domain/document-source';
 import { normalizeWorkspacePath, type WorkspaceFileNode } from '../../core/domain/workspace-file-system';
-import { DEFAULT_PREFERENCES, retainDevicePreferencesAfterLogout, type AppPreferences } from '../../modules/settings/preferences';
+import { normalizePreferences, retainDevicePreferencesAfterLogout, type AppPreferences } from '../../modules/settings/preferences';
 
 export interface LocalDraft {
   id: string;
@@ -475,7 +475,7 @@ export const workspaceStore = {
 export const settingsStore = {
   async get(): Promise<AppPreferences> {
     const stored = await database.settings.get('default');
-    return { ...DEFAULT_PREFERENCES, ...stored?.value };
+    return normalizePreferences(stored?.value);
   },
   async save(value: AppPreferences): Promise<void> { await database.settings.put({ id: 'default', value, updatedAt: Date.now() }); },
 };
