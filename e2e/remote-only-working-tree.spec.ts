@@ -156,7 +156,7 @@ test('moves, renames and deletes remote-only files in one atomic commit while re
   await expect(workingTree).toContainText('Змінено');
   await expect(workingTree).toContainText('data.bin');
   await expect(workingTree).toContainText('README.md');
-  await page.getByRole('button', { name: 'Опублікувати всі зміни', exact: true }).click();
+  await page.getByRole('button', { name: 'Зберегти всі зміни на GitHub', exact: true }).click();
   await page.getByLabel('Повідомлення коміту').fill('Move remote-only binary and update links');
   await page.getByRole('button', { name: 'Створити коміт', exact: true }).click();
   await expect(workingTree).toContainText('Коміт створено: committ');

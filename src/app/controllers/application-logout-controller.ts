@@ -92,7 +92,7 @@ export function createApplicationLogoutController(
         const unsavedDocumentCount = unsavedDocumentIds.size;
         const hasUnsavedData = unsavedDocumentCount > 0 || attachmentCount > 0;
         const details = [
-          unpublishedChangeCount ? 'Змін ще не опубліковано на GitHub: ' + unpublishedChangeCount + '. Після виходу вони зникнуть назавжди.' : '',
+          unpublishedChangeCount ? 'Змін ще не збережено на GitHub: ' + unpublishedChangeCount + '. Після виходу вони зникнуть назавжди.' : '',
           unsavedDocumentCount ? 'Документів із локальними змінами: ' + unsavedDocumentCount + '.' : '',
           attachmentCount ? 'Вкладень, які зараз зберігаються лише в браузері: ' + attachmentCount + '.' : '',
           'Після підтвердження буде очищено локальні документи, Blobs, індекси, manifests, Git-базові версії та стан робочого простору. Вміст репозиторіїв GitHub не змінюється.',
@@ -100,7 +100,7 @@ export function createApplicationLogoutController(
         const confirmed = await dependencies.requestConfirmation({
           title: 'Вийти з акаунта?',
           message: hasUnsavedData
-            ? 'Є зміни, які ще не опубліковано на GitHub. Якщо продовжити, їх буде видалено з цього браузера назавжди.'
+            ? 'Є зміни, які ще не збережено на GitHub. Якщо продовжити, їх буде видалено з цього браузера назавжди.'
             : 'Завершити сеанс і очистити локальний кеш GitNotes?',
           details,
           confirmLabel: 'Вийти й очистити дані',

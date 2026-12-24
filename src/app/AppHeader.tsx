@@ -72,7 +72,7 @@ export function AppHeader({ navigation, repository, activity, search, account }:
                   )}
                   {unpublishedCount > 0 && onOpenWorkingTree && (
                     <button type="button" className="unpublished-badge" data-testid="unpublished-badge"
-                      title="Ці зміни ще не на GitHub. Натисніть, щоб переглянути й опублікувати."
+                      title="Ці зміни ще не на GitHub. Натисніть, щоб переглянути й зберегти на GitHub."
                       onClick={onOpenWorkingTree}>
                       {unpublishedChangesLabel(unpublishedCount)}
                     </button>

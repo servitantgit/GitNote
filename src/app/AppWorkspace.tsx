@@ -130,9 +130,9 @@ export function AppWorkspace(props: AppWorkspaceProps) {
         <div className="document-header binary-document-header" aria-label="Дії з документом">
           <div className="document-actions">
             {activeBinaryHandler?.capabilities.edit && (
-              <button type="button" className="document-save-button" aria-label="Save" title={activeBinaryDocument.repositoryId === 'local-workspace' ? 'Зберегти документ локально' : 'Опублікувати тільки цей файл на GitHub (окремий коміт)'}
+              <button type="button" className="document-save-button" aria-label="Save" title={activeBinaryDocument.repositoryId === 'local-workspace' ? 'Зберегти документ локально' : 'Зберегти тільки цей файл на GitHub (окремий коміт)'}
                 disabled={(activeBinaryDocument.repositoryId !== 'local-workspace' && !activeBinaryUi.dirty && activeBinaryDocument.syncState === 'clean') || activeBinaryUi.saveState === 'saving' || status.workingTreeCommitting || (activeBinaryDocument.repositoryId !== 'local-workspace' && activeTab?.repositoryId !== status.activeRepositoryId)}
-                onClick={() => actions.onSaveBinary(activeBinaryDocument.id, activeBinaryDocument.repositoryId !== 'local-workspace')}><Save size={15} />{activeBinaryDocument.repositoryId === 'local-workspace' ? 'Save' : 'Опублікувати файл'}</button>
+                onClick={() => actions.onSaveBinary(activeBinaryDocument.id, activeBinaryDocument.repositoryId !== 'local-workspace')}><Save size={15} />{activeBinaryDocument.repositoryId === 'local-workspace' ? 'Зберегти' : 'Зберегти на GitHub'}</button>
             )}
             {activeBinaryDocument.repositoryId !== 'local-workspace' && (
               <button type="button" className="document-save-button document-discard-button" aria-label="Discard локальні зміни" title="Відкинути локальні зміни й завантажити версію з GitHub"
@@ -165,9 +165,9 @@ export function AppWorkspace(props: AppWorkspaceProps) {
           </div>
           <div className="document-actions">
             {activeNote.repositoryId === 'local-workspace'
-              ? <button type="button" className="document-save-button" aria-label="Save" title="Зберегти нотатку локально" disabled={status.workingTreeCommitting || status.saveState === 'saving'} onClick={actions.onSaveNote}><Save size={15} />Save</button>
+              ? <button type="button" className="document-save-button" aria-label="Save" title="Зберегти нотатку локально" disabled={status.workingTreeCommitting || status.saveState === 'saving'} onClick={actions.onSaveNote}><Save size={15} />Зберегти</button>
               : <>
-                  <button type="button" className="document-save-button" aria-label="Save" title="Опублікувати тільки цю нотатку на GitHub (окремий коміт). Інші зміни лишаться неопублікованими." disabled={activeNote.syncState === 'clean' || status.workingTreeCommitting || status.saveState === 'saving' || activeTab?.repositoryId !== status.activeRepositoryId} onClick={actions.onSaveNote}><Save size={15} />Опублікувати файл</button>
+                  <button type="button" className="document-save-button" aria-label="Save" title="Зберегти тільки цю нотатку на GitHub (окремий коміт). Інші зміни ще не будуть збережені на GitHub." disabled={activeNote.syncState === 'clean' || status.workingTreeCommitting || status.saveState === 'saving' || activeTab?.repositoryId !== status.activeRepositoryId} onClick={actions.onSaveNote}><Save size={15} />Зберегти на GitHub</button>
                   <button type="button" className="document-save-button document-discard-button" aria-label="Discard локальні зміни" title="Відкинути локальні зміни й завантажити версію з GitHub"
                     disabled={!status.noteCanDiscard || !activeNote.baseSha || status.workingTreeCommitting || status.saveState === 'saving' || activeTab?.repositoryId !== status.activeRepositoryId}
                     onClick={() => actions.onDiscardNote(activeNote.id)}><RotateCcw size={15} />Discard</button>

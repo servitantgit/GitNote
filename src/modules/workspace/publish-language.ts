@@ -1,17 +1,18 @@
 import type { WorkingTreeChange } from '../../core/domain/working-tree';
 
-/** Human publish language: people publish changes, Git commits them. */
+/** Human save language: people save to GitHub, Git commits underneath. */
 export function unpublishedChangesLabel(count: number): string {
   const mod10 = count % 10;
   const mod100 = count % 100;
   const noun = mod10 === 1 && mod100 !== 11 ? 'зміна'
     : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) ? 'зміни' : 'змін';
-  return `${count} ${noun} ще не опубліковано`;
+  const saved = noun === 'зміна' ? 'збережена' : noun === 'зміни' ? 'збережені' : 'збережено';
+  return `${count} ${noun} ще не ${saved} на GitHub`;
 }
 
-/** Plain-Ukrainian consequence of discarding one unpublished change. */
+/** Plain-Ukrainian consequence of discarding one change not yet saved to GitHub. */
 export function discardChangeConfirmation(change: WorkingTreeChange): { title: string; message: string; details: string; confirmLabel: string } {
-  const details = 'GitHub не змінюється: скасовується лише неопублікована локальна зміна. Скасувати це скасування не можна.';
+  const details = 'GitHub не змінюється: скасовується лише локальна зміна, ще не збережена на GitHub. Скасувати це скасування не можна.';
   switch (change.kind) {
     case 'added':
       return {
@@ -36,7 +37,7 @@ export function discardChangeConfirmation(change: WorkingTreeChange): { title: s
     default:
       return {
         title: 'Скасувати зміни файлу?',
-        message: `Вміст «${change.path}» повернеться до версії на GitHub. Ваші неопубліковані правки буде втрачено.`,
+        message: `Вміст «${change.path}» повернеться до версії на GitHub. Ваші правки, ще не збережені на GitHub, буде втрачено.`,
         details, confirmLabel: 'Повернути версію з GitHub',
       };
   }
