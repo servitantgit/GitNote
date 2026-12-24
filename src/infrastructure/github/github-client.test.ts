@@ -190,13 +190,29 @@ describe('GitHubClient', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
-  it('does not cache failed blob fetches', async () => {
+  it('does not cache failed blob fetches for foreground retries', async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(response({ message: 'boom' }, 500))
       .mockResolvedValueOnce(response({ encoding: 'base64', content: 'aGVsbG8=', size: 5 }));
     const client = new GitHubClient('token', 'owner', 'notes', fetcher);
     await expect(client.getBlobBase64('flaky-blob-sha')).rejects.toThrow('boom');
     await expect(client.getBlobBase64('flaky-blob-sha')).resolves.toEqual({ contentBase64: 'aGVsbG8=', size: 5 });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not let background warmup immediately retry a blob that just failed in the foreground', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(response({ message: 'boom' }, 500))
+      .mockResolvedValueOnce(response({ encoding: 'base64', content: 'aGVsbG8=', size: 5 }));
+    const foregroundClient = new GitHubClient('token', 'owner', 'notes', fetcher);
+    const warmupClient = new GitHubClient('token', 'owner', 'notes', fetcher);
+
+    await expect(foregroundClient.getBlobBase64('foreground-failed-blob-sha')).rejects.toThrow('boom');
+    await expect(warmupClient.getBlobBase64('foreground-failed-blob-sha', { background: true })).rejects.toThrow('boom');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    // The user-facing retry is not blocked by the background suppression.
+    await expect(foregroundClient.getBlobBase64('foreground-failed-blob-sha')).resolves.toEqual({ contentBase64: 'aGVsbG8=', size: 5 });
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 

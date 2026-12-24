@@ -1,5 +1,60 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PREFERENCES, retainDevicePreferencesAfterLogout } from './preferences';
+import { DEFAULT_PREFERENCES, normalizePreferences, retainDevicePreferencesAfterLogout } from './preferences';
+
+describe('preference defaults and migration', () => {
+  it('defaults to tab indentation, spellcheck off and background search indexing on', () => {
+    expect(DEFAULT_PREFERENCES).toMatchObject({
+      tabWidth: 4,
+      indentationStyle: 'tabs',
+      spellcheck: false,
+      backgroundSearchIndexing: true,
+    });
+  });
+
+  it('fills new fields when loading preferences saved by an older version', () => {
+    expect(normalizePreferences({
+      theme: 'dark',
+      density: 'compact',
+      defaultMode: 'live',
+      editorFontSize: 17,
+      lineWrapping: false,
+      lineNumbers: false,
+      outlineOpenByDefault: true,
+      minimapOpenByDefault: true,
+      restoreTabs: false,
+      rememberSidebarState: true,
+      sidebarOpen: false,
+    })).toEqual({
+      theme: 'dark',
+      density: 'compact',
+      defaultMode: 'live',
+      editorFontSize: 17,
+      lineWrapping: false,
+      lineNumbers: false,
+      tabWidth: 4,
+      indentationStyle: 'tabs',
+      spellcheck: false,
+      backgroundSearchIndexing: true,
+      outlineOpenByDefault: true,
+      minimapOpenByDefault: true,
+      restoreTabs: false,
+      rememberSidebarState: true,
+      sidebarOpen: false,
+    });
+  });
+
+  it('replaces invalid stored values instead of passing them to editors', () => {
+    expect(normalizePreferences({
+      theme: 'sepia',
+      editorFontSize: 99,
+      tabWidth: 7,
+      indentationStyle: 'mixed',
+      spellcheck: 'yes',
+      backgroundSearchIndexing: 'no',
+      unknownPreference: true,
+    })).toEqual(DEFAULT_PREFERENCES);
+  });
+});
 
 describe('logout preference retention', () => {
   it('preserves device presentation preferences and resets workspace tab restoration', () => {
@@ -10,6 +65,10 @@ describe('logout preference retention', () => {
       editorFontSize: 17,
       lineWrapping: false,
       lineNumbers: false,
+      tabWidth: 2,
+      indentationStyle: 'spaces' as const,
+      spellcheck: true,
+      backgroundSearchIndexing: false,
       outlineOpenByDefault: true,
       minimapOpenByDefault: true,
       restoreTabs: true,

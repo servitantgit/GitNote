@@ -12,8 +12,15 @@
 .text-document-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:40px;padding:6px clamp(12px,3vw,32px);border-bottom:1px solid var(--border);background:var(--panel);color:var(--text);font-size:12px}
 .text-document-toolbar strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .text-document-toolbar span{flex:none;color:var(--muted)}
-.text-document-editor{flex:1;min-height:0;width:100%;box-sizing:border-box;resize:none;border:0;outline:none;padding:18px clamp(16px,4vw,48px);background:var(--panel);color:var(--text);font:14px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:4}
+.text-document-editor-shell{position:relative;flex:1;min-height:0;display:flex;overflow:hidden;background:var(--panel)}
+.text-document-editor{flex:1;min-width:0;min-height:0;width:100%;box-sizing:border-box;resize:none;border:0;outline:none;padding:18px clamp(16px,4vw,48px);background:var(--panel);color:var(--text);font:14px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:4}
+.text-document-editor-shell.has-line-numbers .text-document-editor{padding-left:16px}
 .text-document-editor:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}
+.text-document-line-numbers{flex:none;overflow:hidden;border-right:1px solid var(--border);background:color-mix(in srgb,var(--panel) 92%,var(--surface));color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;line-height:1.6;text-align:right;user-select:none}
+.text-document-line-numbers-inner{position:relative;will-change:transform}
+.text-document-line-number{position:absolute;left:0;right:0;box-sizing:border-box;padding-right:10px}
+.text-document-editor-mirror{position:absolute;left:-10000px;top:0;visibility:hidden;pointer-events:none;box-sizing:border-box;padding:0;background:transparent;color:transparent;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;line-height:1.6}
+.text-document-editor-mirror>span{display:block;min-height:1.6em}
 
 .workspace-document-stack{display:flex;flex:1;min-width:0;min-height:0;overflow:hidden}.workspace-document-panel{display:flex;flex:1;min-width:0;min-height:0;overflow:hidden;flex-direction:column}
 

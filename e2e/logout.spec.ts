@@ -26,7 +26,9 @@ async function seedGitNotesStorage(page: import('@playwright/test').Page) {
           id: 'default',
           value: {
             theme: 'dark', density: 'compact', defaultMode: 'source', editorFontSize: 17,
-            lineWrapping: false, lineNumbers: false, outlineOpenByDefault: true,
+            lineWrapping: false, lineNumbers: false, tabWidth: 2,
+            indentationStyle: 'spaces', spellcheck: true, backgroundSearchIndexing: false,
+            outlineOpenByDefault: true,
             minimapOpenByDefault: true, restoreTabs: true, rememberSidebarState: true, sidebarOpen: false,
           },
         }
@@ -165,6 +167,10 @@ test('logout warns about local-only data, clears account data and preserves devi
   await expect(readGitNotesPreferences(page)).resolves.toMatchObject({
     theme: 'dark',
     editorFontSize: 17,
+    tabWidth: 2,
+    indentationStyle: 'spaces',
+    spellcheck: true,
+    backgroundSearchIndexing: false,
     rememberSidebarState: true,
     restoreTabs: false,
   });

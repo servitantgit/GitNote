@@ -199,6 +199,15 @@ export function App() {
     void settingsStore.save(value).catch(error => setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти налаштування.'));
   }, [preferences, sidebarOpen]);
 
+  const resetPreferences = useCallback(() => {
+    const value = { ...DEFAULT_PREFERENCES };
+    setPreferences(value);
+    setMode(value.defaultMode);
+    setSidebarOpen(true);
+    setSidebarWidth(260);
+    void settingsStore.save(value).catch(error => setStorageError(error instanceof Error ? error.message : 'Не вдалося скинути налаштування.'));
+  }, []);
+
   useEffect(() => {
     window.localStorage.setItem('gitnotes-sidebar-width', String(sidebarWidth));
   }, [sidebarWidth]);
@@ -363,8 +372,13 @@ export function App() {
   // Background search-cache warmup: index unopened remote files right after
   // a GitHub workspace opens, so the first search is instant instead of
   // waiting for indexing. SHA cache makes repeat opens nearly free; a
-  // repository switch cancels the stale run via isCurrent.
+  // repository switch or disabling the preference cancels the stale run via
+  // isCurrent. Explicit search still indexes on demand when this is off.
   useEffect(() => {
+    if (!preferences.backgroundSearchIndexing) {
+      setSearchWarmup(null);
+      return;
+    }
     if (activeRepositoryId === LOCAL_REPOSITORY_ID || fileNodes.length === 0) return;
     let current = true;
     const repositoryId = activeRepositoryId;
@@ -382,8 +396,8 @@ export function App() {
         ]);
         await warmRemoteSearchIndex(repositoryId, materializedPaths, {
           files: manifest.files,
-          readTextBlob: async (sha: string) =>
-            decodePlainTextBytes(base64ToBytes((await client.getBlobBase64(sha)).contentBase64)).text,
+          readTextBlob: async (sha: string, options?: { force?: boolean; background?: boolean }) =>
+            decodePlainTextBytes(base64ToBytes((await client.getBlobBase64(sha, options)).contentBase64)).text,
         }, {
           isCurrent: () => current,
           onProgress: progress => {
@@ -399,7 +413,7 @@ export function App() {
     // notes/fileNodes intentionally not deps: warmup runs once per workspace
     // open; dedupe in warmRemoteSearchIndex guards repeats.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeRepositoryId, activeRepository.selectedBranch, fileNodes.length > 0]);
+  }, [activeRepositoryId, activeRepository.selectedBranch, fileNodes.length > 0, preferences.backgroundSearchIndexing]);
 
   const requestWorkspacePrompt = useCallback((options: Omit<Extract<WorkspaceActionDialogRequest, { type: 'prompt' }>, 'id' | 'type'>) => new Promise<string | null>(resolve => {
     workspaceDialogResolverRef.current = result => resolve(typeof result === 'string' ? result : null);
@@ -1556,6 +1570,9 @@ export function App() {
           lineWrapping: preferences.lineWrapping,
           lineNumbersEnabled: preferences.lineNumbers,
           fontSize: preferences.editorFontSize,
+          tabWidth: preferences.tabWidth,
+          indentationStyle: preferences.indentationStyle,
+          spellcheck: preferences.spellcheck,
           outlineOpenByDefault: preferences.outlineOpenByDefault,
           minimapOpenByDefault: preferences.minimapOpenByDefault,
           backlinks: activeBacklinks,
@@ -1658,7 +1675,7 @@ export function App() {
         workspaceAction={{ request: workspaceDialog, onResolve: resolveWorkspaceDialog }}
         linkRewriteProgress={linkRewriteProgress}
         help={{ open: helpOpen, onClose: () => setHelpOpen(false) }}
-        settings={{ open: settingsOpen, preferences, onChange: updatePreferences, onClose: () => setSettingsOpen(false) }}
+        settings={{ open: settingsOpen, preferences, onChange: updatePreferences, onReset: resetPreferences, onClose: () => setSettingsOpen(false) }}
         attachments={{
           note: activeNote,
           open: Boolean(activeNote && attachmentsNoteId === activeNote.id),
@@ -1679,7 +1696,7 @@ export function App() {
             const client = new GitHubClient(token, activeRepository.owner, activeRepository.name);
             return {
               files: manifest.files,
-              readTextBlob: async (sha: string, options?: { force?: boolean }) =>
+              readTextBlob: async (sha: string, options?: { force?: boolean; background?: boolean }) =>
                 decodePlainTextBytes(base64ToBytes((await client.getBlobBase64(sha, options)).contentBase64)).text,
             };
           },

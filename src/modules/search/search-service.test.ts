@@ -129,7 +129,7 @@ describe('workspace-scoped document search', () => {
     const report = await searchWorkspaceDocuments('github:owner/repo#main', [], 'needle', undefined, [], remote);
     expect(report.results.map(result => result.path)).toEqual(['.gitignore']);
     expect(readTextBlob).toHaveBeenCalledOnce();
-    expect(readTextBlob).toHaveBeenCalledWith('ignore-sha', { force: undefined });
+    expect(readTextBlob).toHaveBeenCalledWith('ignore-sha', { force: undefined, background: false });
   });
 
   it('searches unopened remote CSV and code, but never fetches secret dotfiles', async () => {
@@ -161,6 +161,7 @@ describe('workspace-scoped document search', () => {
     ]);
     expect(a).toBe(b);
     expect(readTextBlob).toHaveBeenCalledTimes(1);
+    expect(readTextBlob).toHaveBeenCalledWith('sha-1', { force: undefined, background: true });
     // Search after warmup needs no fetch.
     const report = await searchWorkspaceDocuments('github:owner/repo#main', [], 'needle', undefined, [], remote);
     expect(report.results.map(result => result.path)).toEqual(['docs/agent.md']);
@@ -179,6 +180,67 @@ describe('workspace-scoped document search', () => {
     const report = await warmRemoteSearchIndex('github:owner/repo#main', new Set(), remote, { isCurrent: () => false });
     expect(report.cancelled).toBe(true);
     expect(readTextBlob).not.toHaveBeenCalled();
+  });
+
+
+  it('explicit search queues behind a cancelled background run and still finds the unopened file', async () => {
+    let current = true;
+    let releaseFirstFetch!: () => void;
+    const readTextBlob = vi.fn()
+      .mockImplementationOnce(() => new Promise<string>(resolve => {
+        releaseFirstFetch = () => resolve('needle from cancelled background fetch');
+      }))
+      .mockResolvedValueOnce('needle from explicit search'); // must stay unused: cache adoption avoids a refetch
+    const remote = {
+      files: [{ path: 'docs/agent.md', sha: 'sha-1', size: 32, kind: 'note' as const }],
+      readTextBlob,
+    };
+
+    const background = warmRemoteSearchIndex('github:owner/repo#main', new Set(), remote, {
+      isCurrent: () => current,
+    });
+    await vi.waitFor(() => expect(readTextBlob).toHaveBeenCalledOnce());
+    current = false;
+    const explicitSearch = searchWorkspaceDocuments(
+      'github:owner/repo#main', [], 'needle', undefined, [], remote,
+    );
+    releaseFirstFetch();
+
+    await expect(background).resolves.toMatchObject({ cancelled: true });
+    const report = await explicitSearch;
+    expect(report.results.map(result => result.path)).toEqual(['docs/agent.md']);
+    expect(readTextBlob).toHaveBeenCalledOnce();
+  });
+
+  it('re-enabling background indexing queues a fresh run behind the cancelled one', async () => {
+    let current = true;
+    let releaseFirstFetch!: () => void;
+    const readTextBlob = vi.fn()
+      .mockImplementationOnce(() => new Promise<string>(resolve => {
+        releaseFirstFetch = () => resolve('needle from cancelled background fetch');
+      }))
+      .mockResolvedValueOnce('needle after re-enable'); // must stay unused: cache adoption avoids a refetch
+    const remote = {
+      files: [{ path: 'docs/agent.md', sha: 'sha-1', size: 27, kind: 'note' as const }],
+      readTextBlob,
+    };
+
+    const cancelledRun = warmRemoteSearchIndex('github:owner/repo#main', new Set(), remote, {
+      isCurrent: () => current,
+    });
+    await vi.waitFor(() => expect(readTextBlob).toHaveBeenCalledOnce());
+    current = false;
+    const resumedRun = warmRemoteSearchIndex('github:owner/repo#main', new Set(), remote, {
+      isCurrent: () => true,
+    });
+    releaseFirstFetch();
+
+    await expect(cancelledRun).resolves.toMatchObject({ cancelled: true });
+    await expect(resumedRun).resolves.toMatchObject({ cancelled: false, completed: 1 });
+    expect(readTextBlob).toHaveBeenCalledOnce();
+    const report = await searchWorkspaceDocuments('github:owner/repo#main', [], 'needle', undefined, [], remote);
+    expect(report.results.map(result => result.path)).toEqual(['docs/agent.md']);
+    expect(readTextBlob).toHaveBeenCalledOnce();
   });
 
   it('scopes the one-character fallback query to the requested workspace', async () => {

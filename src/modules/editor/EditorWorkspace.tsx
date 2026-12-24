@@ -4,10 +4,10 @@ import { markdown } from '@codemirror/lang-markdown';
 import { autocompletion } from '@codemirror/autocomplete';
 import { codeLanguages } from './code-languages';
 import { redo, undo } from '@codemirror/commands';
-import { Compartment, Prec } from '@codemirror/state';
+import { Compartment, EditorState, Prec } from '@codemirror/state';
+import { indentUnit } from '@codemirror/language';
 import { keymap } from '@codemirror/view';
 import { EditorView, lineNumbers as lineNumbersExtension } from '@codemirror/view';
-import type { EditorState } from '@codemirror/state';
 import type { SearchMatchRange } from '../search/search-query';
 import { searchHighlightExtension, setSearchHighlights } from './search-highlight';
 import DOMPurify from 'dompurify';
@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { openSearchPanel, searchKeymap } from '@codemirror/search';
 import type { EditorMode } from './types';
+import type { IndentationStyle } from '../settings/preferences';
 import { createLink, prefixLines, toggleHeading, wrapSelection } from './markdown-commands';
 import { isInsideCode } from './paste-link';
 import { resolvePasteInsertion } from './paste-html';
@@ -52,6 +53,7 @@ interface Props {
   resolveWorkspaceImage: (notePath: string, target: string) => Promise<Blob | null>;
   searchNavigation?: { id: number; documentId: string; ranges: SearchMatchRange[] };
   lineWrapping: boolean; lineNumbersEnabled: boolean; fontSize: number;
+  tabWidth: number; indentationStyle: IndentationStyle; spellcheck: boolean;
   outlineOpenByDefault: boolean; minimapOpenByDefault: boolean;
   backlinks: BacklinkItem[];
   onOpenBacklink: (documentId: string) => void;
@@ -130,7 +132,8 @@ export function EditorWorkspace({
   resolveAttachment,
   notePath,
   resolveWorkspaceImage,
-  searchNavigation, lineWrapping, lineNumbersEnabled, fontSize, outlineOpenByDefault, minimapOpenByDefault, backlinks, onOpenBacklink, onOpenWorkspaceLink, linkSuggestions,
+  searchNavigation, lineWrapping, lineNumbersEnabled, fontSize, tabWidth, indentationStyle, spellcheck,
+  outlineOpenByDefault, minimapOpenByDefault, backlinks, onOpenBacklink, onOpenWorkspaceLink, linkSuggestions,
 }: Props) {
   const editorRef = useRef<EditorView | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -149,6 +152,8 @@ export function EditorWorkspace({
   }), []);
   const wrappingCompartment = useMemo(() => new Compartment(), []);
   const gutterCompartment = useMemo(() => new Compartment(), []);
+  const indentationCompartment = useMemo(() => new Compartment(), []);
+  const spellcheckCompartment = useMemo(() => new Compartment(), []);
   const [rendered, setRendered] = useState<{ content: string; html: string } | null>(null);
   const previewRef = useRef<HTMLElement | null>(null);
   const sourceAttachmentRef = useRef<{ coordinator: ReturnType<typeof createScrollCoordinator>; view: EditorView; detach: () => void } | null>(null);
@@ -193,17 +198,34 @@ export function EditorWorkspace({
     };
   };
 
+  const indentationExtension = useMemo(() => [
+    EditorState.tabSize.of(tabWidth),
+    indentUnit.of(indentationStyle === 'tabs' ? '\t' : ' '.repeat(tabWidth)),
+  ], [tabWidth, indentationStyle]);
+  const spellcheckExtension = useMemo(() => EditorView.contentAttributes.of({
+    spellcheck: spellcheck ? 'true' : 'false',
+  }), [spellcheck]);
   const extensions = useMemo(() => [markdown({ codeLanguages }), markdownKeymap, searchHighlightExtension, linkCompletion,
     wrappingCompartment.of(lineWrapping ? EditorView.lineWrapping : []),
     gutterCompartment.of(lineNumbersEnabled ? lineNumbersExtension() : []),
-  ], [wrappingCompartment, gutterCompartment, linkCompletion]);
+    indentationCompartment.of(indentationExtension),
+    spellcheckCompartment.of(spellcheckExtension),
+  ], [wrappingCompartment, gutterCompartment, indentationCompartment, spellcheckCompartment, linkCompletion]);
 
   useEffect(() => { setOutlineOpen(outlineOpenByDefault); }, [outlineOpenByDefault]);
   useEffect(() => { setMinimapOpen(minimapOpenByDefault); }, [minimapOpenByDefault]);
   useEffect(() => {
     if (!editorView) return;
-    editorView.dispatch({ effects: [wrappingCompartment.reconfigure(lineWrapping ? EditorView.lineWrapping : []), gutterCompartment.reconfigure(lineNumbersEnabled ? lineNumbersExtension() : [])] });
-  }, [editorView, lineWrapping, lineNumbersEnabled, wrappingCompartment, gutterCompartment]);
+    editorView.dispatch({ effects: [
+      wrappingCompartment.reconfigure(lineWrapping ? EditorView.lineWrapping : []),
+      gutterCompartment.reconfigure(lineNumbersEnabled ? lineNumbersExtension() : []),
+      indentationCompartment.reconfigure(indentationExtension),
+      spellcheckCompartment.reconfigure(spellcheckExtension),
+    ] });
+  }, [
+    editorView, lineWrapping, lineNumbersEnabled, indentationExtension, spellcheckExtension,
+    wrappingCompartment, gutterCompartment, indentationCompartment, spellcheckCompartment,
+  ]);
 
   useEffect(() => {
     if (!searchNavigation || searchNavigation.documentId !== documentId || !editorView ||
@@ -627,6 +649,7 @@ export function EditorWorkspace({
           value={content}
           height="100%"
           extensions={extensions}
+          indentWithTab
           editable
           onChange={value => {
             if (editorDocumentIdRef.current !== documentId) return;
