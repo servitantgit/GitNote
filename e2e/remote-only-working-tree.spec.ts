@@ -148,7 +148,7 @@ test('moves, renames and deletes remote-only files in one atomic commit while re
   // Warmup/link-scan/open share one blob fetch by SHA.
   expect(blobRequests).toEqual(['/repos/owner/notes/git/blobs/readme-blob']);
 
-  await expect(page.getByTestId('unpublished-badge')).toContainText('ще не опубліковано');
+  await expect(page.getByTestId('unpublished-badge')).toContainText('ще не збережен');
   await page.getByTestId('unpublished-badge').click();
   const workingTree = page.getByTestId('working-tree-panel');
   await expect(workingTree).toContainText('Перейменовано');
@@ -160,7 +160,7 @@ test('moves, renames and deletes remote-only files in one atomic commit while re
   await page.getByLabel('Повідомлення коміту').fill('Move remote-only binary and update links');
   await page.getByRole('button', { name: 'Створити коміт', exact: true }).click();
   await expect(workingTree).toContainText('Коміт створено: committ');
-  await expect(workingTree).toContainText('Усе опубліковано на GitHub');
+  await expect(workingTree).toContainText('Усе збережено на GitHub');
 
   const treeWrite = gitWrites.find(write => write.method === 'POST' && write.path.endsWith('/git/trees'));
   expect(treeWrite).toBeDefined();
@@ -188,7 +188,7 @@ test('moves, renames and deletes remote-only files in one atomic commit while re
   await page.getByRole('button', { name: 'Перевірити GitHub' }).click();
   await expect(workingTree).toContainText('Гілка має новий коміт');
   await page.getByRole('button', { name: 'Оновити без конфліктів' }).click();
-  await expect(workingTree).toContainText('Усе опубліковано на GitHub');
+  await expect(workingTree).toContainText('Усе збережено на GitHub');
   await page.getByRole('tab', { name: 'Файли' }).click();
   await expect(page.getByRole('button', { name: 'data.bin', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Дії: data.bin' })).toBeVisible();
@@ -376,7 +376,7 @@ test('aborts a remote-only move when the inbound Markdown link scan fails', asyn
 
   await expect(page.getByTestId('unpublished-badge')).toHaveCount(0);
   await page.getByRole('tab', { name: 'Git' }).click();
-  await expect(page.getByTestId('working-tree-panel')).toContainText('Усе опубліковано на GitHub');
+  await expect(page.getByTestId('working-tree-panel')).toContainText('Усе збережено на GitHub');
 });
 
 test('discards an unpublished remote-only deletion and restores the file', async ({ page }) => {
@@ -443,7 +443,7 @@ test('discards an unpublished remote-only deletion and restores the file', async
     .getByRole('button', { name: 'Видалити' }).click();
   await expect(page.getByRole('button', { name: 'delete.bin', exact: true })).toHaveCount(0);
 
-  await expect(page.getByTestId('unpublished-badge')).toContainText('ще не опубліковано');
+  await expect(page.getByTestId('unpublished-badge')).toContainText('ще не збережен');
   await page.getByTestId('unpublished-badge').click();
   const workingTree = page.getByTestId('working-tree-panel');
   await expect(workingTree).toContainText('Видалено');
@@ -452,7 +452,7 @@ test('discards an unpublished remote-only deletion and restores the file', async
   await expect(confirmation).toContainText('повернеться таким, яким він є на GitHub');
   await confirmation.getByRole('button', { name: 'Відновити файл' }).click();
 
-  await expect(workingTree).toContainText('Усе опубліковано на GitHub');
+  await expect(workingTree).toContainText('Усе збережено на GitHub');
   await page.getByRole('tab', { name: 'Файли' }).click();
   await page.getByRole('button', { name: 'assets', exact: true }).click();
   await expect(page.getByRole('button', { name: 'delete.bin', exact: true })).toBeVisible();
