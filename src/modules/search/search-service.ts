@@ -7,6 +7,7 @@ import { findSimilarTextMatches, type SearchMatchRange } from './search-query';
 import { DocumentClient } from '../../vendor/office-engine';
 import type { Block } from '../../vendor/office-engine/src/core/docx/types';
 import { docxToText, slidesToText } from '../../vendor/office-engine/src/react/file/text';
+import { decodePlainTextBlob } from '../documents/plain-text-codec';
 
 export interface WorkspaceSearchResult {
   documentId: string;
@@ -122,7 +123,8 @@ async function extractOfficeText(document: BinaryDocumentRecord, format: Documen
 
 async function extractBinaryText(document: BinaryDocumentRecord, format: DocumentFormatId): Promise<string | null> {
   if (format === 'pdf') return null;
-  if (format === 'markdown' || format === 'text' || format === 'csv') return document.content.text();
+  if (format === 'text') return (await decodePlainTextBlob(document.content)).text;
+  if (format === 'markdown' || format === 'csv') return document.content.text();
 
   if (format === 'html') {
     const source = await document.content.text();
@@ -280,7 +282,8 @@ async function syncRemoteSearchIndex(
 ): Promise<RemoteSearchWarmupReport> {
   const { onProgress, isCurrent, force } = options;
   const candidates = remote.files.filter(file =>
-    file.kind === 'note' && !materializedPaths.has(file.path) && file.size <= MAX_REMOTE_SEARCH_FILE_BYTES);
+    (file.kind === 'note' || detectDocumentFormat(file.path).id === 'text')
+    && !materializedPaths.has(file.path) && file.size <= MAX_REMOTE_SEARCH_FILE_BYTES);
   const ids = new Set<string>();
   const errors: string[] = [];
   let nextIndex = 0;
@@ -296,17 +299,18 @@ async function syncRemoteSearchIndex(
       ids.add(id);
       try {
         const cached = await database.searchDocuments.get(id);
-        if (force || !cached || cached.sourceSha !== file.sha) {
+        const format = file.kind === 'note' ? 'markdown' : 'text';
+        if (force || !cached || cached.sourceSha !== file.sha || cached.format !== format) {
           const text = await remote.readTextBlob(file.sha, { force });
           const name = file.path.split('/').pop() ?? file.path;
           await database.searchDocuments.put({
             id,
             repositoryId,
             workspaceGrams: createWorkspaceSearchGrams(repositoryId, text),
-            documentType: 'note',
+            documentType: file.kind === 'note' ? 'note' : 'binary',
             title: name,
             path: file.path,
-            format: 'markdown',
+            format,
             text,
             grams: createSearchGrams(text),
             sourceUpdatedAt: 0,

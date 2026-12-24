@@ -18,6 +18,7 @@ const loadOfficeDocumentViewer = () => import('../modules/documents/OfficeDocume
 const loadHtmlDocumentViewer = () => import('../modules/documents/html/HtmlDocumentViewer').then(module => ({ default: module.HtmlDocumentViewer }));
 const loadPdfDocumentViewer = () => import('../modules/documents/PdfDocumentViewer').then(module => ({ default: module.PdfDocumentViewer }));
 const loadImageDocumentViewer = () => import('../modules/documents/ImageDocumentViewer').then(module => ({ default: module.ImageDocumentViewer }));
+const loadTextDocumentViewer = () => import('../modules/documents/TextDocumentViewer').then(module => ({ default: module.TextDocumentViewer }));
 
 type SaveState = 'loading' | 'saved' | 'pending' | 'saving' | 'error';
 type BinaryUiState = { dirty: boolean; saveState: SaveState; printRequest: number; downloadRequest: number };
@@ -223,6 +224,19 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                   title={document.title}
                   onClose={() => actions.onCloseTab(tab.id)}
                   fallback={<div className="office-viewer-loading">Завантаження редактора HTML…</div>}
+                />
+              ) : viewer === 'text' ? (
+                <RetryableDocumentViewer
+                  loader={loadTextDocumentViewer}
+                  viewerProps={{
+                    document, editable: capabilities.edit, onSave: save, onDirtyChange: dirty, onError: error, onViewerError: undefined,
+                    printRequest: ui.printRequest, downloadRequest: ui.downloadRequest,
+                    saveRequest: binarySaveRequests[documentId] ?? 0,
+                    onSaveRequestHandled: () => actions.onBinarySaveRequestHandled(documentId),
+                  }}
+                  title={document.title}
+                  onClose={() => actions.onCloseTab(tab.id)}
+                  fallback={<div className="office-viewer-loading">Завантаження текстового редактора…</div>}
                 />
               ) : viewer === 'office' ? (
                 <RetryableDocumentViewer

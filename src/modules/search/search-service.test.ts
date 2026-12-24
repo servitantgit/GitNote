@@ -101,6 +101,22 @@ describe('workspace-scoped document search', () => {
     expect(readTextBlob).toHaveBeenCalledTimes(1);
   });
 
+  it('searches content of an unopened remote .txt file', async () => {
+    const readTextBlob = vi.fn(async () => 'needle inside plain text');
+    const remote = {
+      files: [{ path: 'docs/notes.txt', sha: 'txt-sha', size: 24, kind: 'binary' as const }],
+      readTextBlob,
+    };
+    const report = await searchWorkspaceDocuments('github:owner/repo#main', [], 'needle', undefined, [], remote);
+    expect(report.results).toHaveLength(1);
+    expect(report.results[0]).toMatchObject({
+      path: 'docs/notes.txt',
+      documentType: 'binary',
+      format: 'text',
+    });
+    expect(readTextBlob).toHaveBeenCalledOnce();
+  });
+
   it('warmup indexes unopened remote files once and dedupes concurrent runs', async () => {
     const readTextBlob = vi.fn(async () => 'warm needle');
     const remote = {

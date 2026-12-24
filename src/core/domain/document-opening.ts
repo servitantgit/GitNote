@@ -1,6 +1,6 @@
 import { detectDocumentFormat, type DocumentFormat, type DocumentFormatId } from './document-format';
 
-export type DocumentViewerKind = 'office' | 'html' | 'pdf' | 'image' | 'unsupported';
+export type DocumentViewerKind = 'office' | 'html' | 'pdf' | 'image' | 'text' | 'unsupported';
 
 export interface DocumentCapabilities {
   view: boolean;
@@ -66,7 +66,13 @@ const HANDLERS: Record<DocumentFormatId, DocumentHandlerDescriptor> = {
     capabilities: { view: true, edit: false, import: true, export: true, print: false },
     importExtensions: ['svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'ico'],
   },
-  text: { viewer: 'unsupported', capabilities: unsupportedCapabilities, importExtensions: [] },
+  text: {
+    viewer: 'text',
+    capabilities: { view: true, edit: true, import: true, export: true, print: true },
+    // .log is recognized and opens in the same editor, but the picker
+    // allowlist stays explicit: only .txt is importable.
+    importExtensions: ['txt'],
+  },
   csv: { viewer: 'unsupported', capabilities: unsupportedCapabilities, importExtensions: [] },
   audio: { viewer: 'unsupported', capabilities: unsupportedCapabilities, importExtensions: [] },
   video: { viewer: 'unsupported', capabilities: unsupportedCapabilities, importExtensions: [] },

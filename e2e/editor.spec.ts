@@ -429,6 +429,20 @@ test('saves edited HTML source through the shared Save control', async ({ page }
   await expect(page.frameLocator('[data-testid="sandboxed-html-preview"]').locator('body')).toContainText('Saved HTML body');
 });
 
+test('imports, edits, saves and restores a TXT file', async ({ page }) => {
+  await importOfficeFile(page, 'Notes.txt', 'text/plain', Buffer.from('перший рядок\nдругий рядок'));
+  const editor = page.getByTestId('text-document-editor');
+  await expect(editor).toBeVisible();
+  await expect(editor).toHaveValue('перший рядок\nдругий рядок');
+  await editor.fill('перший рядок\nзмінений рядок');
+  await saveOfficeFile(page);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Notes.txt', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Notes.txt', exact: true }).click();
+  await expect(page.getByTestId('text-document-editor')).toHaveValue('перший рядок\nзмінений рядок');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('keeps HTML source and sandboxed preview scrolling independent', async ({ page }) => {
   const paragraphs = Array.from({ length: 90 }, (_, index) =>
     '<p>HTML section ' + (index + 1) + ' with enough content to occupy space in the rendered document.</p>',

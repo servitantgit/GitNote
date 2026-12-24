@@ -43,6 +43,7 @@ import { getImportableDocumentExtensions, canImportDocument, resolveDocumentOpen
 import { noteAttachmentStore } from '../infrastructure/storage/local-note-attachment-store';
 import { compressImage } from '../modules/attachments/image-compress';
 import { downloadDocument } from '../modules/documents/document-download';
+import { decodePlainTextBlob, decodePlainTextBytes } from '../modules/documents/plain-text-codec';
 import { printMarkdownDocument } from '../modules/documents/markdown-print';
 import { workspaceTabDocumentId, workspaceTabDocumentType } from '../core/domain/workspace';
 import { DEMONSTRATION_NOTE_CONTENT, DEMONSTRATION_NOTE_PATH, DEMONSTRATION_NOTE_TITLE } from './welcome-note';
@@ -381,7 +382,7 @@ export function App() {
         await warmRemoteSearchIndex(repositoryId, materializedPaths, {
           files: manifest.files,
           readTextBlob: async (sha: string) =>
-            new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes((await client.getBlobBase64(sha)).contentBase64)),
+            decodePlainTextBytes(base64ToBytes((await client.getBlobBase64(sha)).contentBase64)).text,
         }, {
           isCurrent: () => current,
           onProgress: progress => {
@@ -1471,30 +1472,47 @@ export function App() {
           onDiscardChange: change => void discardUnpublishedChange(change),
           discardingChangeId,
           onLoadDiff: async change => {
-            if (change.documentKind === 'binary') return { binary: true as const };
+            const isPlainText = resolveDocumentOpenTarget(change.path).format.id === 'text';
+            if (change.documentKind === 'binary' && !isPlainText) return { binary: true as const };
             const note = notes.find(n => n.id === change.documentId) ?? notes.find(n => n.path === change.path);
             let before = '';
             if (change.baseSha && activeRepository) {
               const token = readGitHubAccessToken();
               if (!token) throw new Error('no token');
               const client = new GitHubClient(token, activeRepository.owner, activeRepository.name);
-              before = new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes((await client.getBlobBase64(change.baseSha)).contentBase64));
+              before = decodePlainTextBytes(base64ToBytes((await client.getBlobBase64(change.baseSha)).contentBase64)).text;
             }
-            const after = change.kind === 'deleted' ? '' : (note?.content ?? before);
+            let after = before;
+            if (change.kind === 'deleted') after = '';
+            else if (note) after = note.content;
+            else if (isPlainText && change.documentId) {
+              const stored = binaryDocumentRecords[change.documentId]
+                ?? await binaryDocumentSource.read(change.documentId).catch(() => null);
+              if (stored) after = (await decodePlainTextBlob(stored.content)).text;
+            }
             return { before, after };
           },
           onLoadConflictDiff: async change => {
-            const textPath = /\.(md|markdown|mdown|mkd|txt|html?|json|ya?ml|csv)$/i.test(change.path);
+            const textPath = /\.(md|markdown|mdown|mkd|txt|log|html?|json|ya?ml|csv)$/i.test(change.path);
             if (!textPath) return { binary: true as const };
             const note = notes.find(n => n.path === change.path);
+            let local = note?.content ?? '';
+            if (!note) {
+              const stored = Object.values(binaryDocumentRecords).find(item => item.path === change.path && item.repositoryId === activeRepositoryId)
+                ?? await binaryDocumentSource.list()
+                  .then(metas => metas.find(item => item.path === change.path && item.repositoryId === activeRepositoryId))
+                  .then(meta => meta ? binaryDocumentSource.read(meta.id) : null)
+                  .catch(() => null);
+              if (stored) local = (await decodePlainTextBlob(stored.content)).text;
+            }
             let remote = '';
             if (change.remoteSha && activeRepository) {
               const token = readGitHubAccessToken();
               if (!token) throw new Error('no token');
               const client = new GitHubClient(token, activeRepository.owner, activeRepository.name);
-              remote = new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes((await client.getBlobBase64(change.remoteSha)).contentBase64));
+              remote = decodePlainTextBytes(base64ToBytes((await client.getBlobBase64(change.remoteSha)).contentBase64)).text;
             }
-            return { local: note?.content ?? '', remote };
+            return { local, remote };
           },
           remoteChanges: remoteInspection?.changes,
           remoteHeadChanged: remoteInspection?.hasNewCommits,
@@ -1568,7 +1586,7 @@ export function App() {
           onDiscardBinary: documentId => void discardActiveDocument(documentId, 'binary'),
           onDeleteBinary: () => void deleteActiveBinaryDocument(),
           onDownloadBinary: (document, viewer) => {
-            if (viewer === 'office' || viewer === 'html') {
+            if (viewer === 'office' || viewer === 'html' || viewer === 'text') {
               setBinaryUiState(current => {
                 const state = current[document.id] ?? { dirty: false, saveState: 'saved' as SaveState, printRequest: 0, downloadRequest: 0 };
                 return { ...current, [document.id]: { ...state, downloadRequest: state.downloadRequest + 1 } };
@@ -1661,7 +1679,7 @@ export function App() {
             return {
               files: manifest.files,
               readTextBlob: async (sha: string, options?: { force?: boolean }) =>
-                new TextDecoder('utf-8', { fatal: true }).decode(base64ToBytes((await client.getBlobBase64(sha, options)).contentBase64)),
+                decodePlainTextBytes(base64ToBytes((await client.getBlobBase64(sha, options)).contentBase64)).text,
             };
           },
           onClose: () => setSearchOpen(false),
@@ -1681,8 +1699,13 @@ export function App() {
                   ranges: result.matchRanges,
                 });
               }
-            } else {
+            } else if (binaryDocumentRecords[result.documentId]) {
               void openBinaryDocument(result.documentId);
+            } else {
+              // Unopened remote file (e.g. .txt found by search): materialize
+              // it through its tree node instead of a search-cache id.
+              const node = fileNodes.find(item => item.path === result.path);
+              if (node) void openFileNode(node);
             }
           },
         }}

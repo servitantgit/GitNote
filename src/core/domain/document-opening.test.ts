@@ -14,6 +14,8 @@ describe('resolveDocumentOpenTarget', () => {
     ['page.html', 'text/html', 'html', 'html', true, true, true],
     ['scan.pdf', 'application/pdf', 'pdf', 'pdf', true, false, true],
     ['photo.png', 'image/png', 'image', 'image', true, false, false],
+    ['notes.txt', 'text/plain', 'text', 'text', true, true, true],
+    ['server.log', 'text/plain', 'text', 'text', true, true, true],
     ['movie.mp4', 'video/mp4', 'video', 'unsupported', false, false, false],
     ['bundle.zip', 'application/zip', 'archive', 'unsupported', false, false, false],
     ['unknown.bin', 'application/octet-stream', 'unknown', 'unsupported', false, false, false],
@@ -42,6 +44,8 @@ describe('document import capabilities', () => {
     expect(canImportDocument('report.docx')).toBe(true);
     expect(canImportDocument('note.md')).toBe(true);
     expect(canImportDocument('page.html')).toBe(true);
+    expect(canImportDocument('notes.txt')).toBe(true);
+    expect(canImportDocument('server.log')).toBe(false);
     expect(canImportDocument('page.htm')).toBe(false);
     expect(canImportDocument('note.markdown')).toBe(false);
     expect(canImportDocument('note.mdown')).toBe(false);
@@ -63,7 +67,7 @@ describe('document import capabilities', () => {
   it('keeps the file-picker extension list aligned with import handlers', () => {
     expect(getImportableDocumentExtensions()).toEqual([
       'avif', 'bmp', 'docx', 'gif', 'html', 'ico', 'jpeg', 'jpg', 'md',
-      'pdf', 'png', 'pptx', 'svg', 'webp', 'xlsx',
+      'pdf', 'png', 'pptx', 'svg', 'txt', 'webp', 'xlsx',
     ]);
   });
 });
