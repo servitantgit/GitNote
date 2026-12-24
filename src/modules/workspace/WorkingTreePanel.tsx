@@ -164,7 +164,7 @@ function ConflictDiffDialog({ change, onLoadConflictDiff, onResolve, onClose }: 
                     <span>{line.oldLine ?? ''}</span><span>{line.newLine ?? ''}</span><code>{line.text}</code>
                   </div>))}
               </div>}
-          <p className="commit-preview-notice"><strong>Залишити вашу версію</strong> — зміни з GitHub для цього файлу буде відкинуто, ваш текст лишиться і його можна буде опублікувати. <strong>Прийняти версію GitHub</strong> — ваш текст цього файлу буде замінено і втрачено назавжди.</p>
+          <p className="commit-preview-notice"><strong>Залишити вашу версію</strong> — зміни з GitHub для цього файлу буде відкинуто, ваш текст лишиться і його можна буде зберегти на GitHub. <strong>Прийняти версію GitHub</strong> — ваш текст цього файлу буде замінено і втрачено назавжди.</p>
         </div>
         <footer className="commit-preview-footer">
           <button type="button" className="secondary" onClick={onClose}>Скасувати</button>
@@ -191,7 +191,7 @@ export function WorkingTreePanel({ changes, loading = false, error = null, notic
     <>
       <section className="working-tree-panel" aria-label="Git Working Tree" data-testid="working-tree-panel">
         <div className="working-tree-heading">
-          <strong>Неопубліковані зміни</strong>
+          <strong>Зміни, ще не збережені на GitHub</strong>
           <div className="working-tree-actions">
             {onShowHistory && <button type="button" className="working-tree-preview-button" disabled={committing} onClick={onShowHistory}>Історія</button>}
             {onCheckRemote && <button type="button" className="working-tree-preview-button" disabled={remoteChecking || committing} onClick={onCheckRemote}>{remoteChecking ? 'Перевірка…' : 'Перевірити GitHub'}</button>}
@@ -200,15 +200,15 @@ export function WorkingTreePanel({ changes, loading = false, error = null, notic
             {changes.length > 0 && <>
               <button type="button" className="working-tree-preview-button" onClick={() => setPreviewOpen(true)}>Попередній перегляд коміту</button>
               <button type="button" className="working-tree-commit-button" disabled={committing || loading || !onCommit}
-                onClick={onCommit}>{committing ? 'Публікація…' : 'Опублікувати всі зміни'}</button>
+                onClick={onCommit}>{committing ? 'Збереження на GitHub…' : 'Зберегти всі зміни на GitHub'}</button>
             </>}
           </div>
         </div>
-        {changes.length > 0 && <p className="working-tree-message">Ці зміни ще НЕ на GitHub. Вони зберігаються лише в цьому браузері, доки ви не натиснете «Опублікувати всі зміни».</p>}
+        {changes.length > 0 && <p className="working-tree-message">Ці зміни ще НЕ на GitHub. Вони зберігаються лише в цьому браузері, доки ви не натиснете «Зберегти всі зміни на GitHub».</p>}
         {notice && <p className="working-tree-message" role="status">{notice}</p>}
         {error ? <p className="working-tree-message error" role="status">{error}</p>
           : loading ? <p className="working-tree-message" role="status">Оновлення списку…</p>
-            : changes.length === 0 ? <p className="working-tree-message">Усе опубліковано на GitHub</p>
+            : changes.length === 0 ? <p className="working-tree-message">Усе збережено на GitHub</p>
               : <>
                 <div className="working-tree-summary" aria-label="Підсумок змін">
                   {added > 0 && <span className="added">+{added}</span>}

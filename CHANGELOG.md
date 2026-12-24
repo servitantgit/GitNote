@@ -8,6 +8,7 @@ All notable changes to GitNotes are documented here.
 ### Fixed
 - A GitHub token dying mid-session (login on another device, expiry, revocation) no longer leaves a dead-end "Bad credentials" error in the workspace: any 401 clears the dead session and returns to sign-in, preserving local IndexedDB data and unpublished changes for re-login.
 ### Changed
+- Honest save language everywhere: «Опублікувати файл»/«Опублікувати всі зміни» are now «Зберегти на GitHub»/«Зберегти всі зміни на GitHub» (nothing is published anywhere), the header badge, Working Tree panel, discard confirmations, help and logout warning say «ще не збережено на GitHub», and the logout warning lists exactly what will disappear, grouped by repository and branch.
 - Updated the vendored office-engine runtime from v0.18.0 to v0.23.0 (selective: no convert service, mail reader, PDF writer or pdf.js viewing), bringing the upstream security fixes for unsafe link schemes and document-processing denial-of-service cases, save-integrity checks, and XLSX filter/validation/link improvements.
 
 ### Added

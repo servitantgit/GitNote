@@ -364,11 +364,11 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
   await expect(deletePreview).toContainText('README.md');
   await deletePreview.getByRole('button', { name: 'Закрити', exact: true }).click();
 
-  await page.getByRole('button', { name: 'Опублікувати всі зміни', exact: true }).click();
+  await page.getByRole('button', { name: 'Зберегти всі зміни на GitHub', exact: true }).click();
   await page.getByLabel('Повідомлення коміту').fill('Remove deleted README');
   await page.getByRole('button', { name: 'Створити коміт', exact: true }).click();
   await expect(page.getByTestId('working-tree-panel')).toContainText('Коміт створено: commit-');
-  await expect(page.getByTestId('working-tree-panel')).toContainText('Усе опубліковано на GitHub');
+  await expect(page.getByTestId('working-tree-panel')).toContainText('Усе збережено на GitHub');
   expect(gitWrites.some(write => write.method === 'POST' && write.path.endsWith('/git/trees')
     && Array.isArray(write.body.tree)
     && (write.body.tree as Array<{ path: string; sha: string | null }>).some(entry => entry.path === 'README.md' && entry.sha === null))).toBe(true);

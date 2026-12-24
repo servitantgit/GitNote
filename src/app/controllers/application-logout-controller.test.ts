@@ -107,7 +107,7 @@ describe('application logout controller', () => {
       updatedAt: 1,
     };
     const harness = createHarness({
-      readWorkingTree: vi.fn(async (_repositoryId: string, currentNotes: DocumentRecord[]) => buildWorkingTree([], currentNotes.map(current => ({
+      readWorkingTree: vi.fn(async (repositoryId: string, currentNotes: DocumentRecord[]) => buildWorkingTree([], currentNotes.filter(current => current.repositoryId === repositoryId).map(current => ({
         id: current.id,
         path: current.path!,
         kind: 'note' as const,
@@ -137,7 +137,7 @@ describe('application logout controller', () => {
       updatedAt: 2,
     };
     const harness = createHarness({
-      readWorkingTree: vi.fn(async (_repositoryId: string, currentNotes: DocumentRecord[]) => buildWorkingTree([], currentNotes.map(current => ({
+      readWorkingTree: vi.fn(async (repositoryId: string, currentNotes: DocumentRecord[]) => buildWorkingTree([], currentNotes.filter(current => current.repositoryId === repositoryId).map(current => ({
         id: current.id,
         path: current.path!,
         kind: 'note' as const,
@@ -149,41 +149,109 @@ describe('application logout controller', () => {
     await harness.controller.logout();
 
     expect(harness.dependencies.requestConfirmation).toHaveBeenCalledWith(expect.objectContaining({
-      message: 'Є зміни, які ще не опубліковано на GitHub. Якщо продовжити, їх буде видалено з цього браузера назавжди.',
-      details: expect.stringContaining('Документів із локальними змінами: 1.'),
+      message: 'Є локальні дані, яких немає на GitHub. Якщо продовжити, їх буде видалено з цього браузера назавжди.',
+      details: expect.stringContaining('Локальний робочий простір:\n• «Моя перша нотатка» — welcome-note.md'),
     }));
+    const confirmation = vi.mocked(harness.dependencies.requestConfirmation).mock.calls[0][0];
+    expect(confirmation.details).not.toContain('Документів із локальними змінами');
   });
 
-  it('shows the unsaved-data warning and leaves the session intact when confirmation is declined', async () => {
-    const changes: WorkingTreeChange[] = [{
-      id: 'modified:note-1',
-      kind: 'modified',
-      documentId: 'note-1',
-      documentKind: 'note',
-      path: 'note.md',
-    }];
+  it('lists which repository, document and change will be lost, and leaves the session intact when declined', async () => {
+    const githubNote: DocumentRecord = {
+      id: 'github-note-1',
+      repositoryId: 'github:owner/notes#main',
+      title: 'План',
+      content: 'Draft',
+      path: 'docs/plan.md',
+      syncState: 'dirty',
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    const githubChanges: WorkingTreeChange[] = [
+      { id: 'modified:github-note-1', kind: 'modified', documentId: 'github-note-1', documentKind: 'note', path: 'docs/plan.md' },
+      { id: 'deleted:old', kind: 'deleted', documentId: 'old', documentKind: 'note', path: 'old.md' },
+      {
+        id: 'renamed:draft', kind: 'renamed', documentId: 'draft', documentKind: 'note',
+        path: 'final.md', previousPath: 'draft.md', modifiedAfterRename: true,
+      },
+      { id: 'added:new', kind: 'added', documentId: 'new', documentKind: 'note', path: 'new.md' },
+    ];
     const harness = createHarness({
-      readWorkingTree: vi.fn().mockResolvedValue(changes),
+      listBinaryDocuments: vi.fn().mockResolvedValue([{
+        id: 'binary-1', repositoryId: 'github:owner/notes#main', title: 'Звіт', path: 'docs/report.docx',
+      }]),
+      readWorkingTree: vi.fn(async (repositoryId: string) => (repositoryId === 'local-workspace'
+        ? [{ id: 'added:note-1', kind: 'added', documentId: 'note-1', documentKind: 'note', path: 'note.md' } satisfies WorkingTreeChange]
+        : githubChanges)),
       countAttachments: vi.fn().mockResolvedValue(2),
       requestConfirmation: vi.fn().mockResolvedValue(false),
     }, {
+      notes: [note, githubNote],
       binaryUiState: { 'binary-1': { dirty: true, saveState: 'error' } },
     });
 
     await harness.controller.logout();
 
     expect(harness.dependencies.readWorkingTree).toHaveBeenCalledTimes(2);
-    expect(harness.dependencies.readWorkingTree).toHaveBeenCalledWith('local-workspace', [note]);
     expect(harness.dependencies.requestConfirmation).toHaveBeenCalledWith(expect.objectContaining({
       title: 'Вийти з акаунта?',
-      message: 'Є зміни, які ще не опубліковано на GitHub. Якщо продовжити, їх буде видалено з цього браузера назавжди.',
-      details: expect.stringContaining('Змін ще не опубліковано на GitHub: 1.'),
+      message: 'Є зміни, які ще не збережено на GitHub. Якщо продовжити, їх буде видалено з цього браузера назавжди.',
     }));
-    expect(harness.dependencies.requestConfirmation).toHaveBeenCalledWith(expect.objectContaining({
-      details: expect.stringContaining('Вкладень, які зараз зберігаються лише в браузері: 2.'),
-    }));
+    const confirmation = vi.mocked(harness.dependencies.requestConfirmation).mock.calls[0][0];
+    expect(confirmation.details).toContain('Змін ще не збережено на GitHub: 5.');
+    expect(confirmation.details).toContain([
+      'owner/notes (гілка main):',
+      '• змінено: docs/plan.md («План»)',
+      '• видалено локально: old.md',
+      '• перейменовано й змінено: draft.md → final.md',
+      '• додано: new.md',
+      '• змінено, ще не збережено: docs/report.docx («Звіт»)',
+    ].join('\n'));
+    expect(confirmation.details).toContain('Локальний робочий простір:\n• «Note» — note.md');
+    expect(confirmation.details).toContain('Вкладень, які зараз зберігаються лише в браузері: 2.');
+    expect(confirmation.details).not.toContain('Документів із локальними змінами');
     expect(harness.dependencies.setLogoutInProgress).not.toHaveBeenCalled();
     expect(harness.dependencies.clearBrowserData).not.toHaveBeenCalled();
+  });
+
+  it('names a dirty binary document even when its repository is no longer in the workspace', async () => {
+    const harness = createHarness({
+      listBinaryDocuments: vi.fn().mockResolvedValue([{
+        id: 'binary-orphan', repositoryId: 'github:other/repo#feature%2Fx', title: 'Таблиця', path: 'data/table.xlsx',
+      }]),
+      requestConfirmation: vi.fn().mockResolvedValue(false),
+    }, {
+      notes: [],
+      binaryUiState: { 'binary-orphan': { dirty: true, saveState: 'pending' } },
+    });
+
+    await harness.controller.logout();
+
+    const confirmation = vi.mocked(harness.dependencies.requestConfirmation).mock.calls[0][0];
+    expect(confirmation.details).toContain('other/repo (гілка feature/x):\n• змінено, ще не збережено: data/table.xlsx («Таблиця»)');
+  });
+
+  it('caps a long change list instead of flooding the dialog', async () => {
+    const changes: WorkingTreeChange[] = Array.from({ length: 60 }, (_, index) => ({
+      id: `modified:note-${index}`,
+      kind: 'modified',
+      documentId: `note-${index}`,
+      documentKind: 'note',
+      path: `file-${String(index).padStart(2, '0')}.md`,
+    }));
+    const harness = createHarness({
+      readWorkingTree: vi.fn(async (repositoryId: string) => (repositoryId === 'local-workspace' ? [] : changes)),
+      requestConfirmation: vi.fn().mockResolvedValue(false),
+    }, { notes: [] });
+
+    await harness.controller.logout();
+
+    const confirmation = vi.mocked(harness.dependencies.requestConfirmation).mock.calls[0][0];
+    expect(confirmation.details).toContain('Змін ще не збережено на GitHub: 60.');
+    expect(confirmation.details).toContain('• змінено: file-00.md');
+    expect(confirmation.details).toContain('• змінено: file-49.md');
+    expect(confirmation.details).toContain('…і ще 10 змін');
+    expect(confirmation.details).not.toContain('file-59.md');
   });
 
   it('clears app-managed data and credentials only after explicit confirmation', async () => {

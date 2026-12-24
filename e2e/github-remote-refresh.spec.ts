@@ -196,7 +196,7 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
   await expect(confirmDialog).toContainText('Замінити локальний файл «second.md» версією з GitHub?');
   await confirmDialog.getByRole('button', { name: 'Прийняти GitHub' }).click();
   await expect(page.getByTestId('remote-changes')).toContainText('Віддалені файли відповідають останньому імпортованому знімку.');
-  await expect(page.getByRole('button', { name: 'Опублікувати всі зміни', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Зберегти всі зміни на GitHub', exact: true })).toBeEnabled();
 
   const resolvedState = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
