@@ -157,11 +157,17 @@ const API_VERSION = '2022-11-28';
 // the same blob. Keyed by token+repository+SHA so a different account never
 // receives another account's cached private content. Bounded and size-capped:
 // only blobs up to the remote-search limit stay cached after completion;
-// larger blobs are deduped only while in flight. Failures are evicted.
+// larger blobs are deduped only while in flight. Failures are evicted for
+// foreground retries, but a background warmup must not immediately repeat a
+// blob fetch that just failed for a user-facing operation: the delayed
+// warmup timer can otherwise race a foreground link scan and download the
+// same failing blob twice. Explicit/foreground calls still retry at once.
 type BlobResult = { contentBase64: string; size: number };
 const blobRequests = new Map<string, Promise<BlobResult>>();
+const recentBlobFailures = new Map<string, { error: unknown; failedAt: number }>();
 const MAX_CACHED_BLOBS = 32;
 const MAX_CACHED_BLOB_BYTES = 2 * 1024 * 1024;
+const BACKGROUND_BLOB_FAILURE_SUPPRESSION_MS = 30_000;
 
 export class GitHubClient {
   private readonly fetcher: typeof fetch;
@@ -338,7 +344,10 @@ export class GitHubClient {
     return (await this.getRepositorySnapshot(branch)).files;
   }
 
-  async getBlobBase64(sha: string, options: { force?: boolean } = {}): Promise<BlobResult> {
+  async getBlobBase64(
+    sha: string,
+    options: { force?: boolean; background?: boolean } = {},
+  ): Promise<BlobResult> {
     const repositoryPath = this.repositoryPath();
     const key = [this.token, repositoryPath, sha].join('\u0000');
     if (!options.force) {
@@ -348,6 +357,13 @@ export class GitHubClient {
         blobRequests.delete(key);
         blobRequests.set(key, existing);
         return existing;
+      }
+      if (options.background) {
+        const recentFailure = recentBlobFailures.get(key);
+        if (recentFailure && Date.now() - recentFailure.failedAt < BACKGROUND_BLOB_FAILURE_SUPPRESSION_MS) {
+          throw recentFailure.error;
+        }
+        if (recentFailure) recentBlobFailures.delete(key);
       }
     }
     const request = (async (): Promise<BlobResult> => {
@@ -366,11 +382,19 @@ export class GitHubClient {
       blobRequests.delete(oldest);
     }
     request.then(result => {
+      recentBlobFailures.delete(key);
       if (result.size > MAX_CACHED_BLOB_BYTES && blobRequests.get(key) === request) {
         blobRequests.delete(key);
       }
-    }, () => {
+    }, error => {
       if (blobRequests.get(key) === request) blobRequests.delete(key);
+      recentBlobFailures.delete(key);
+      recentBlobFailures.set(key, { error, failedAt: Date.now() });
+      while (recentBlobFailures.size > MAX_CACHED_BLOBS) {
+        const oldest = recentBlobFailures.keys().next().value;
+        if (oldest === undefined || oldest === key) break;
+        recentBlobFailures.delete(oldest);
+      }
     });
     return request;
   }

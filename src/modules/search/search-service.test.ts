@@ -129,7 +129,7 @@ describe('workspace-scoped document search', () => {
     const report = await searchWorkspaceDocuments('github:owner/repo#main', [], 'needle', undefined, [], remote);
     expect(report.results.map(result => result.path)).toEqual(['.gitignore']);
     expect(readTextBlob).toHaveBeenCalledOnce();
-    expect(readTextBlob).toHaveBeenCalledWith('ignore-sha', { force: undefined });
+    expect(readTextBlob).toHaveBeenCalledWith('ignore-sha', { force: undefined, background: false });
   });
 
   it('searches unopened remote CSV and code, but never fetches secret dotfiles', async () => {
@@ -161,6 +161,7 @@ describe('workspace-scoped document search', () => {
     ]);
     expect(a).toBe(b);
     expect(readTextBlob).toHaveBeenCalledTimes(1);
+    expect(readTextBlob).toHaveBeenCalledWith('sha-1', { force: undefined, background: true });
     // Search after warmup needs no fetch.
     const report = await searchWorkspaceDocuments('github:owner/repo#main', [], 'needle', undefined, [], remote);
     expect(report.results.map(result => result.path)).toEqual(['docs/agent.md']);

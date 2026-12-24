@@ -396,8 +396,8 @@ export function App() {
         ]);
         await warmRemoteSearchIndex(repositoryId, materializedPaths, {
           files: manifest.files,
-          readTextBlob: async (sha: string) =>
-            decodePlainTextBytes(base64ToBytes((await client.getBlobBase64(sha)).contentBase64)).text,
+          readTextBlob: async (sha: string, options?: { force?: boolean; background?: boolean }) =>
+            decodePlainTextBytes(base64ToBytes((await client.getBlobBase64(sha, options)).contentBase64)).text,
         }, {
           isCurrent: () => current,
           onProgress: progress => {
@@ -1696,7 +1696,7 @@ export function App() {
             const client = new GitHubClient(token, activeRepository.owner, activeRepository.name);
             return {
               files: manifest.files,
-              readTextBlob: async (sha: string, options?: { force?: boolean }) =>
+              readTextBlob: async (sha: string, options?: { force?: boolean; background?: boolean }) =>
                 decodePlainTextBytes(base64ToBytes((await client.getBlobBase64(sha, options)).contentBase64)).text,
             };
           },

@@ -253,7 +253,7 @@ async function syncSearchIndex(
 
 export interface RemoteSearchSource {
   files: Array<{ path: string; sha: string; size: number; kind: 'note' | 'binary' }>;
-  readTextBlob(sha: string, options?: { force?: boolean }): Promise<string>;
+  readTextBlob(sha: string, options?: { force?: boolean; background?: boolean }): Promise<string>;
 }
 
 const MAX_REMOTE_SEARCH_FILE_BYTES = 2 * 1024 * 1024;
@@ -291,7 +291,7 @@ async function syncRemoteSearchIndex(
   remote: RemoteSearchSource,
   options: RemoteSearchWarmupOptions = {},
 ): Promise<RemoteSearchWarmupReport> {
-  const { onProgress, isCurrent, force } = options;
+  const { onProgress, isCurrent, force, explicit } = options;
   const candidates = remote.files.filter(file =>
     (file.kind === 'note' || (isPlainTextFormatId(detectDocumentFormat(file.path).id) && !isSensitivePlainTextFileName(file.path)))
     && !materializedPaths.has(file.path) && file.size <= MAX_REMOTE_SEARCH_FILE_BYTES);
@@ -312,7 +312,7 @@ async function syncRemoteSearchIndex(
         const cached = await database.searchDocuments.get(id);
         const format = file.kind === 'note' ? 'markdown' : detectDocumentFormat(file.path).id;
         if (force || !cached || cached.sourceSha !== file.sha || cached.format !== format) {
-          const text = await remote.readTextBlob(file.sha, { force });
+          const text = await remote.readTextBlob(file.sha, { force, background: !explicit });
           // A blob fetched before cancellation may still enter the cache:
           // discarding it would make a superseding explicit/re-enabled run
           // fetch the same SHA again. Cancellation stops new fetches at the
