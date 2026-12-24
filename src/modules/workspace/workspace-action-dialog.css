@@ -56,7 +56,7 @@
 }
 .workspace-action-form > input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 .workspace-action-content > p { margin: 0; font-size: 13px; line-height: 1.55; }
-.workspace-action-content .workspace-action-details { margin-top: 9px; color: var(--muted); font-size: 12px; white-space: pre-line; }
+.workspace-action-content .workspace-action-details { margin-top: 9px; max-height: min(46vh, 420px); overflow-y: auto; overflow-wrap: anywhere; color: var(--muted); font-size: 12px; white-space: pre-line; }
 .workspace-action-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 19px; }
 .workspace-action-footer button {
   min-height: 34px;
