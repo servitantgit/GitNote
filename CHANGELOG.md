@@ -6,6 +6,7 @@ All notable changes to GitNotes are documented here.
 ## [Unreleased]
 
 ### Fixed
+- PDF on mobile no longer opens into a dead frame: Android browsers (and any browser without an inline PDF viewer) cannot render a PDF inside a page, so the viewer now shows a real «Відкрити PDF» link that hands the file to the system PDF viewer, plus a download link, instead of a placeholder button that did nothing. Typeless imported PDF bytes are presented as `application/pdf` so the system viewer accepts them; desktop inline viewing is unchanged.
 - A GitHub token dying mid-session (login on another device, expiry, revocation) no longer leaves a dead-end "Bad credentials" error in the workspace: any 401 clears the dead session and returns to sign-in, preserving local IndexedDB data and unpublished changes for re-login.
 ### Changed
 - Updated the vendored office-engine runtime from v0.18.0 to v0.23.0 (selective: no convert service, mail reader, PDF writer or pdf.js viewing), bringing the upstream security fixes for unsafe link schemes and document-processing denial-of-service cases, save-integrity checks, and XLSX filter/validation/link improvements.
