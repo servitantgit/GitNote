@@ -1373,6 +1373,11 @@ test('stores binary workspace documents as Blobs and updates their VFS lifecycle
 
 
 test('imports PDF into the dedicated read-only viewer and downloads the original file', async ({ page }) => {
+  // Headless Chromium ships no PDF plugin; a desktop browser with an inline
+  // viewer is the scenario under test here.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'pdfViewerEnabled', { configurable: true, get: () => true });
+  });
   const pdf = Buffer.from([
     '%PDF-1.4',
     '1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj',
@@ -1401,6 +1406,27 @@ test('imports PDF into the dedicated read-only viewer and downloads the original
   await page.getByRole('button', { name: 'Завантажити файл' }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe('2026-sample.pdf');
+});
+
+test('offers a working open link for PDF when the browser has no inline PDF viewer (mobile)', async ({ page }) => {
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'pdfViewerEnabled', { configurable: true, get: () => false });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  await page.locator('input[aria-label="Файл для імпорту"]').setInputFiles({
+    name: 'mobile-sample.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4\n%%EOF'),
+  });
+
+  await expect(page.getByTestId('pdf-document-viewer')).toBeVisible();
+  await expect(page.locator('.pdf-document-frame')).toHaveCount(0);
+  const openLink = page.getByRole('link', { name: 'Відкрити PDF' });
+  await expect(openLink).toBeVisible();
+  await expect(openLink).toHaveAttribute('href', /^blob:/);
+  await expect(openLink).toHaveAttribute('target', '_blank');
+  await expect(page.getByRole('link', { name: 'Завантажити' })).toHaveAttribute('download', 'mobile-sample.pdf');
 });
 
 
