@@ -40,6 +40,7 @@ import { discardChangeConfirmation } from '../modules/workspace/publish-language
 import type { WorkingTreeChange } from '../core/domain/working-tree';
 import type { RemoteRepositoryInspection } from '../core/domain/remote-repository';
 import { getImportableDocumentExtensions, canImportDocument, resolveDocumentOpenTarget } from '../core/domain/document-opening';
+import { isPlainTextFormatId } from '../core/domain/document-format';
 import { noteAttachmentStore } from '../infrastructure/storage/local-note-attachment-store';
 import { compressImage } from '../modules/attachments/image-compress';
 import { downloadDocument } from '../modules/documents/document-download';
@@ -1472,7 +1473,7 @@ export function App() {
           onDiscardChange: change => void discardUnpublishedChange(change),
           discardingChangeId,
           onLoadDiff: async change => {
-            const isPlainText = resolveDocumentOpenTarget(change.path).format.id === 'text';
+            const isPlainText = isPlainTextFormatId(resolveDocumentOpenTarget(change.path).format.id);
             if (change.documentKind === 'binary' && !isPlainText) return { binary: true as const };
             const note = notes.find(n => n.id === change.documentId) ?? notes.find(n => n.path === change.path);
             let before = '';
@@ -1493,7 +1494,7 @@ export function App() {
             return { before, after };
           },
           onLoadConflictDiff: async change => {
-            const textPath = /\.(md|markdown|mdown|mkd|txt|log|html?|json|ya?ml|csv)$/i.test(change.path);
+            const textPath = ['markdown', 'text', 'html', 'csv'].includes(resolveDocumentOpenTarget(change.path).format.id);
             if (!textPath) return { binary: true as const };
             const note = notes.find(n => n.path === change.path);
             let local = note?.content ?? '';

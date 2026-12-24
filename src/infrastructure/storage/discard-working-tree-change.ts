@@ -1,5 +1,5 @@
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
-import { detectDocumentFormat } from '../../core/domain/document-format';
+import { detectDocumentFormat, isPlainTextFormatId } from '../../core/domain/document-format';
 import type { WorkingTreeChange } from '../../core/domain/working-tree';
 import {
   parentWorkspacePath,
@@ -250,8 +250,8 @@ async function restoreDeleted(
     } else {
       const record: BinaryDocumentRecord = {
         id: documentId, repositoryId, title, path: change.path,
-        content: new Blob([bytes.slice().buffer], { type: detectDocumentFormat(change.path).mimeType ?? 'application/octet-stream' }),
-        mediaType: detectDocumentFormat(change.path).mimeType ?? 'application/octet-stream', size: bytes.length,
+        content: new Blob([bytes.slice().buffer], { type: isPlainTextFormatId(detectDocumentFormat(change.path).id) ? 'text/plain' : 'application/octet-stream' }),
+        mediaType: isPlainTextFormatId(detectDocumentFormat(change.path).id) ? 'text/plain' : 'application/octet-stream', size: bytes.length,
         baseSha: change.baseSha, baseMode: change.baseMode,
         syncState: 'clean', createdAt: now, updatedAt: now,
       };

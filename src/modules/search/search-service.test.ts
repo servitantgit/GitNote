@@ -117,6 +117,38 @@ describe('workspace-scoped document search', () => {
     expect(readTextBlob).toHaveBeenCalledOnce();
   });
 
+  it('searches an unopened remote .gitignore but never fetches .env contents', async () => {
+    const readTextBlob = vi.fn(async () => 'needle in gitignore');
+    const remote = {
+      files: [
+        { path: '.gitignore', sha: 'ignore-sha', size: 19, kind: 'binary' as const },
+        { path: '.env', sha: 'env-sha', size: 19, kind: 'binary' as const },
+      ],
+      readTextBlob,
+    };
+    const report = await searchWorkspaceDocuments('github:owner/repo#main', [], 'needle', undefined, [], remote);
+    expect(report.results.map(result => result.path)).toEqual(['.gitignore']);
+    expect(readTextBlob).toHaveBeenCalledOnce();
+    expect(readTextBlob).toHaveBeenCalledWith('ignore-sha', { force: undefined });
+  });
+
+  it('searches unopened remote CSV and code, but never fetches secret dotfiles', async () => {
+    const readTextBlob = vi.fn(async () => 'needle in remote text');
+    const remote = {
+      files: [
+        { path: 'data.csv', sha: 'csv-sha', size: 21, kind: 'binary' as const },
+        { path: 'src/app.ts', sha: 'ts-sha', size: 21, kind: 'binary' as const },
+        { path: '.npmrc', sha: 'npmrc-sha', size: 21, kind: 'binary' as const },
+        { path: '.envrc', sha: 'envrc-sha', size: 21, kind: 'binary' as const },
+      ],
+      readTextBlob,
+    };
+    const report = await searchWorkspaceDocuments('github:owner/repo#main', [], 'needle', undefined, [], remote);
+    expect(report.results.map(result => result.path).sort()).toEqual(['data.csv', 'src/app.ts']);
+    expect(report.results.find(result => result.path === 'data.csv')?.format).toBe('csv');
+    expect(readTextBlob).toHaveBeenCalledTimes(2);
+  });
+
   it('warmup indexes unopened remote files once and dedupes concurrent runs', async () => {
     const readTextBlob = vi.fn(async () => 'warm needle');
     const remote = {

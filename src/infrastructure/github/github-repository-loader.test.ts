@@ -82,6 +82,25 @@ describe('downloadGitHubRepositoryFiles', () => {
     }
   });
 
+  it('materializes .gitignore and config files as text/plain binary documents', async () => {
+    const gitignore = 'node_modules/\ndist/';
+    const config = '{"name":"gitnotes"}';
+    const api = client({
+      headSha: 'head-sha',
+      files: [
+        { path: '.gitignore', sha: 'ignore-sha', size: gitignore.length, mode: '100644' },
+        { path: 'config.json', sha: 'config-sha', size: config.length, mode: '100644' },
+      ],
+    }, {
+      'ignore-sha': { contentBase64: base64(gitignore), size: gitignore.length },
+      'config-sha': { contentBase64: base64(config), size: config.length },
+    });
+
+    const result = await downloadGitHubRepositoryFiles(api, 'main');
+    expect(result.files[0]).toMatchObject({ path: '.gitignore', kind: 'binary', mediaType: 'text/plain' });
+    expect(result.files[1]).toMatchObject({ path: 'config.json', kind: 'binary', mediaType: 'text/plain' });
+  });
+
   it('stops the download when a Markdown blob is not valid UTF-8', async () => {
     const api = client({
       headSha: 'head-sha',

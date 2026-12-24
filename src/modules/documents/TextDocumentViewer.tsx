@@ -58,7 +58,7 @@ function printPlainText(title: string, text: string): void {
 }
 
 /**
- * Plain-text (.txt/.log) editor. Deliberately not the office engine: that
+ * Plain-text editor (txt, CSV, code, dotfiles, config). Deliberately not the office engine: that
  * engine saves text as .docx, which would silently change the file format.
  * The original encoding and line endings are preserved on save.
  */

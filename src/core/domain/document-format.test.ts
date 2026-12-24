@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectDocumentFormat } from './document-format';
+import { detectDocumentFormat, isSensitivePlainTextFileName } from './document-format';
 
 describe('detectDocumentFormat', () => {
   it.each([
@@ -36,7 +36,44 @@ describe('detectDocumentFormat', () => {
     expect(result.extension).toBeNull();
   });
 
+  it.each([
+    '.gitignore', '.gitattributes', '.gitmodules', '.dockerignore',
+    '.editorconfig', '.npmrc', '.nvmrc', '.env', '.env.local', '.env.example',
+    'Dockerfile', 'Makefile', 'LICENSE',
+    'config.json', 'tsconfig.jsonc', 'ci.yaml', 'ci.yml', 'pyproject.toml',
+    'app.ini', 'app.cfg', 'nginx.conf', 'app.properties', 'pom.xml',
+    // Code, dotfiles, lockfiles and text documents from the obvious batch.
+    'src/app.ts', 'src/App.tsx', 'main.py', 'deploy.sh', 'style.css',
+    'query.sql', 'Main.java', 'lib.rs', 'main.go', 'Component.vue',
+    '.gitconfig', '.npmignore', '.prettierrc', '.bashrc', '.vimrc',
+    'Gemfile', 'Procfile', 'Jenkinsfile', 'yarn.lock', 'Cargo.lock',
+    'README.rst', 'guide.adoc', 'subs.srt', 'subs.vtt', 'fix.diff',
+    'fix.patch', 'server.log', 'notes.text',
+  ])('detects plain-text config file %s without MIME metadata', fileName => {
+    expect(detectDocumentFormat(fileName).id).toBe('text');
+    expect(detectDocumentFormat(`repo/${fileName}`, 'application/octet-stream').id).toBe('text');
+  });
+
+  it('marks secret-bearing plain text so search never indexes it', () => {
+    expect(isSensitivePlainTextFileName('.env')).toBe(true);
+    expect(isSensitivePlainTextFileName('repo/.env.local')).toBe(true);
+    expect(isSensitivePlainTextFileName('.npmrc')).toBe(true);
+    expect(isSensitivePlainTextFileName('.envrc')).toBe(true);
+    expect(isSensitivePlainTextFileName('.netrc')).toBe(true);
+    expect(isSensitivePlainTextFileName('.pypirc')).toBe(true);
+    expect(isSensitivePlainTextFileName('.env.example')).toBe(false);
+    expect(isSensitivePlainTextFileName('.gitignore')).toBe(false);
+    expect(isSensitivePlainTextFileName('config.json')).toBe(false);
+  });
+
   it('returns unknown for unsupported files', () => {
     expect(detectDocumentFormat('database.sqlite').id).toBe('unknown');
+    // Secret material is not pulled into the text editor by this batch.
+    expect(detectDocumentFormat('private.pem').id).toBe('unknown');
+    expect(detectDocumentFormat('id_rsa.key').id).toBe('unknown');
+    expect(detectDocumentFormat('.envrc').id).toBe('unknown');
+    expect(detectDocumentFormat('.netrc').id).toBe('unknown');
+    // SVG stays an image; editing its source is a separate decision.
+    expect(detectDocumentFormat('logo.svg').id).toBe('image');
   });
 });
