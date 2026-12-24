@@ -27,3 +27,30 @@ describe('discardChangeConfirmation', () => {
     expect(renamed.details).toContain('GitHub не змінюється');
   });
 });
+
+import appWorkspaceSource from '../../app/AppWorkspace.tsx?raw';
+import appHeaderSource from '../../app/AppHeader.tsx?raw';
+import workingTreePanelSource from './WorkingTreePanel.tsx?raw';
+import helpDialogSource from '../help/HelpDialog.tsx?raw';
+import logoutControllerSource from '../../app/controllers/application-logout-controller.ts?raw';
+
+describe('save-to-GitHub language in user-facing surfaces', () => {
+  const surfaces: Array<[string, string]> = [
+    ['document save button', appWorkspaceSource],
+    ['header badge', appHeaderSource],
+    ['Working Tree panel', workingTreePanelSource],
+    ['help dialog', helpDialogSource],
+    ['logout warning', logoutControllerSource],
+  ];
+
+  it.each(surfaces)('%s never promises publishing', (_name, source) => {
+    expect(source.toLowerCase()).not.toContain('опубліку');
+    expect(source.toLowerCase()).not.toContain('публікац');
+  });
+
+  it('save buttons say save, not publish, in local and GitHub workspaces', () => {
+    expect(appWorkspaceSource).toContain("'Зберегти на GitHub'");
+    expect(appWorkspaceSource).toContain('>Зберегти на GitHub</button>');
+    expect(workingTreePanelSource).toContain("'Зберегти всі зміни на GitHub'");
+  });
+});
