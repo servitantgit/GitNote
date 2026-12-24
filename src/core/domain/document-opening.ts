@@ -1,6 +1,13 @@
-import { detectDocumentFormat, type DocumentFormat, type DocumentFormatId } from './document-format';
+import {
+  detectDocumentFormat,
+  isPlainTextFormatId,
+  PLAIN_TEXT_EXTENSIONS,
+  PLAIN_TEXT_FILE_NAMES,
+  type DocumentFormat,
+  type DocumentFormatId,
+} from './document-format';
 
-export type DocumentViewerKind = 'office' | 'html' | 'pdf' | 'image' | 'unsupported';
+export type DocumentViewerKind = 'office' | 'html' | 'pdf' | 'image' | 'text' | 'unsupported';
 
 export interface DocumentCapabilities {
   view: boolean;
@@ -66,8 +73,25 @@ const HANDLERS: Record<DocumentFormatId, DocumentHandlerDescriptor> = {
     capabilities: { view: true, edit: false, import: true, export: true, print: false },
     importExtensions: ['svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'ico'],
   },
-  text: { viewer: 'unsupported', capabilities: unsupportedCapabilities, importExtensions: [] },
-  csv: { viewer: 'unsupported', capabilities: unsupportedCapabilities, importExtensions: [] },
+  text: {
+    viewer: 'text',
+    capabilities: { view: true, edit: true, import: true, export: true, print: true },
+    // Every plain-text extension is importable, generated from the format
+    // registry so detection and import cannot drift apart. Dotfile names
+    // (.gitignore and friends) are importable by exact name; their
+    // pseudo-extensions below only feed the file-picker accept filter.
+    importExtensions: [
+      ...PLAIN_TEXT_EXTENSIONS,
+      ...PLAIN_TEXT_FILE_NAMES
+        .filter(name => name.startsWith('.'))
+        .map(name => name.slice(1)),
+    ],
+  },
+  csv: {
+    viewer: 'text',
+    capabilities: { view: true, edit: true, import: true, export: true, print: true },
+    importExtensions: ['csv', 'tsv'],
+  },
   audio: { viewer: 'unsupported', capabilities: unsupportedCapabilities, importExtensions: [] },
   video: { viewer: 'unsupported', capabilities: unsupportedCapabilities, importExtensions: [] },
   archive: { viewer: 'unsupported', capabilities: unsupportedCapabilities, importExtensions: [] },
@@ -81,11 +105,15 @@ export function resolveDocumentOpenTarget(fileName: string, mediaType = ''): Doc
 }
 
 /** Keeps import validation and the file-picker filter aligned with explicitly supported imports. */
+const IMPORTABLE_TEXT_FILE_NAMES = new Set<string>(PLAIN_TEXT_FILE_NAMES);
+
 export function canImportDocument(fileName: string, mediaType = ''): boolean {
   const { format, handler } = resolveDocumentOpenTarget(fileName, mediaType);
-  return handler.capabilities.import
-    && format.extension !== null
-    && handler.importExtensions.includes(format.extension);
+  if (!handler.capabilities.import) return false;
+  const baseName = (fileName.trim().split(/[\\/]/u).at(-1) ?? '').toLowerCase();
+  if (isPlainTextFormatId(format.id)
+    && (IMPORTABLE_TEXT_FILE_NAMES.has(baseName) || baseName.startsWith('.env.'))) return true;
+  return format.extension !== null && handler.importExtensions.includes(format.extension);
 }
 
 export function getImportableDocumentExtensions(): string[] {

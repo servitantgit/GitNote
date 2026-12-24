@@ -429,6 +429,67 @@ test('saves edited HTML source through the shared Save control', async ({ page }
   await expect(page.frameLocator('[data-testid="sandboxed-html-preview"]').locator('body')).toContainText('Saved HTML body');
 });
 
+test('imports, edits, saves and restores a TXT file', async ({ page }) => {
+  await importOfficeFile(page, 'Notes.txt', 'text/plain', Buffer.from('перший рядок\nдругий рядок'));
+  const editor = page.getByTestId('text-document-editor');
+  await expect(editor).toBeVisible();
+  await expect(editor).toHaveValue('перший рядок\nдругий рядок');
+  await editor.fill('перший рядок\nзмінений рядок');
+  await saveOfficeFile(page);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Notes.txt', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Notes.txt', exact: true }).click();
+  await expect(page.getByTestId('text-document-editor')).toHaveValue('перший рядок\nзмінений рядок');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('imports, edits, saves and restores .gitignore and a JSON config', async ({ page }) => {
+  await importOfficeFile(page, '.gitignore', 'text/plain', Buffer.from('node_modules/\ndist/'));
+  const editor = page.getByTestId('text-document-editor');
+  await expect(editor).toBeVisible();
+  await expect(editor).toHaveValue('node_modules/\ndist/');
+  await editor.fill('node_modules/\ndist/\n.env');
+  await saveOfficeFile(page);
+
+  await importOfficeFile(page, 'config.json', 'application/json', Buffer.from('{\n  "name": "gitnotes"\n}'));
+  await expect(page.getByLabel('Текстовий документ config.json')).toHaveValue('{\n  "name": "gitnotes"\n}');
+  await page.getByLabel('Текстовий документ config.json').fill('{\n  "name": "gitnotes",\n  "txt": true\n}');
+  await saveOfficeFile(page);
+
+  await page.reload();
+  await page.getByRole('button', { name: '.gitignore', exact: true }).click();
+  await expect(page.getByLabel('Текстовий документ .gitignore')).toHaveValue('node_modules/\ndist/\n.env');
+  await page.getByRole('button', { name: 'config.json', exact: true }).click();
+  await expect(page.getByLabel('Текстовий документ config.json')).toHaveValue('{\n  "name": "gitnotes",\n  "txt": true\n}');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('imports, edits, saves and restores CSV, code and a Gemfile', async ({ page }) => {
+  await importOfficeFile(page, 'data.csv', 'text/csv', Buffer.from('name,city\nОлексій,Київ'));
+  await expect(page.getByLabel('Текстовий документ data.csv')).toHaveValue('name,city\nОлексій,Київ');
+  await page.getByLabel('Текстовий документ data.csv').fill('name,city\nОлексій,Львів');
+  await saveOfficeFile(page);
+
+  await importOfficeFile(page, 'App.tsx', 'text/plain', Buffer.from('export const answer = 41;'));
+  await expect(page.getByLabel('Текстовий документ App.tsx')).toHaveValue('export const answer = 41;');
+  await page.getByLabel('Текстовий документ App.tsx').fill('export const answer = 42;');
+  await saveOfficeFile(page);
+
+  await importOfficeFile(page, 'Gemfile', 'text/plain', Buffer.from("source 'https://rubygems.org'"));
+  await expect(page.getByLabel('Текстовий документ Gemfile')).toHaveValue("source 'https://rubygems.org'");
+  await page.getByLabel('Текстовий документ Gemfile').fill("source 'https://rubygems.org'\ngem 'rails'");
+  await saveOfficeFile(page);
+
+  await page.reload();
+  await page.getByRole('button', { name: 'data.csv', exact: true }).click();
+  await expect(page.getByLabel('Текстовий документ data.csv')).toHaveValue('name,city\nОлексій,Львів');
+  await page.getByRole('button', { name: 'App.tsx', exact: true }).click();
+  await expect(page.getByLabel('Текстовий документ App.tsx')).toHaveValue('export const answer = 42;');
+  await page.getByRole('button', { name: 'Gemfile', exact: true }).click();
+  await expect(page.getByLabel('Текстовий документ Gemfile')).toHaveValue("source 'https://rubygems.org'\ngem 'rails'");
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('keeps HTML source and sandboxed preview scrolling independent', async ({ page }) => {
   const paragraphs = Array.from({ length: 90 }, (_, index) =>
     '<p>HTML section ' + (index + 1) + ' with enough content to occupy space in the rendered document.</p>',

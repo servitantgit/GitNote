@@ -130,7 +130,7 @@ describe('binary document operations controller', () => {
 
     expect(harness.dependencies.createBinaryDocument).not.toHaveBeenCalled();
     expect(harness.dependencies.setStorageError).toHaveBeenCalledWith(
-      'Підтримуються формати DOCX, XLSX, PPTX, MD, HTML, SVG, PDF та поширені формати зображень.',
+      'Підтримуються формати DOCX, XLSX, PPTX, MD, TXT і текстові конфіги (JSON, YAML, TOML, INI, XML, .gitignore), HTML, SVG, PDF та поширені формати зображень.',
     );
   });
 

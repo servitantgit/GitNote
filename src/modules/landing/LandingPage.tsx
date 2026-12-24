@@ -105,7 +105,7 @@ export function LandingPage({ githubAuthorized }: LandingPageProps) {
           <article className="landing-feature">
             <div className="landing-feature-icon"><FileText size={19} /></div>
             <h3>Різні формати</h3>
-            <p>Працюйте з Markdown, Word, Excel, PowerPoint, PDF та HTML в одному робочому просторі.</p>
+            <p>Працюйте з Markdown, Word, Excel, PowerPoint, PDF, HTML, TXT, CSV, кодом і текстовими конфігами в одному робочому просторі.</p>
           </article>
           <article className="landing-feature">
             <div className="landing-feature-icon"><HardDrive size={19} /></div>

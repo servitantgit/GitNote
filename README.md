@@ -6,7 +6,7 @@ GitNotes is a local-first, multi-format workspace inspired by OneNote Online, wi
 
 ## Product direction
 
-GitNotes combines a OneNote Online-style workspace for notes and documents with Git version history in user-owned GitHub repositories. It is not a Markdown-first editor. Markdown, HTML, DOCX, XLSX and PPTX have editing experiences; PDF and images are read-only; other imported repository files are preserved as downloadable binaries. The exact local-import, GitHub-import, download and print behavior is documented in [the format support matrix](docs/PROJECT_DOCS.md#current-importexport-behavior). GitNotes does not currently convert files between formats.
+GitNotes combines a OneNote Online-style workspace for notes and documents with Git version history in user-owned GitHub repositories. It is not a Markdown-first editor. Markdown, HTML, DOCX, XLSX, PPTX and plain text (.txt, CSV/TSV, code, .gitignore and other dotfiles, lockfiles and text config files such as JSON/YAML/TOML/INI/XML) have editing experiences; PDF and images are read-only; other imported repository files are preserved as downloadable binaries. The exact local-import, GitHub-import, download and print behavior is documented in [the format support matrix](docs/PROJECT_DOCS.md#current-importexport-behavior). GitNotes does not currently convert files between formats.
 
 ## Current foundation
 
@@ -29,7 +29,7 @@ GitNotes combines a OneNote Online-style workspace for notes and documents with 
 - Shared Download and Print actions for Markdown and imported documents, delegated to each format's own rendering/print mechanism.
 - The office engine is built from local TypeScript source. GitNotes does not depend on the upstream npm package or fetch the engine from GitHub at build time or runtime.
 - The VFS file tree manages notes and binary files together, including folders, rename, move, drag-and-drop and recursive deletion. Note-owned attachments are stored separately and cleaned up with their parent note.
-- Global search covers Markdown, DOCX, XLSX, PPTX, HTML and SVG. PDF text search/OCR is not implemented. See [the project reference](docs/PROJECT_DOCS.md) for detailed behavior and limitations.
+- Global search covers Markdown, DOCX, XLSX, PPTX, HTML, SVG and plain text (.txt, CSV/TSV, code, dotfiles and text config files), including unopened remote Markdown and plain-text files; secret-bearing files such as .env/.npmrc are never content-indexed. PDF text search/OCR is not implemented. See [the project reference](docs/PROJECT_DOCS.md) for detailed behavior and limitations.
 
 ## Vendored Office engine
 

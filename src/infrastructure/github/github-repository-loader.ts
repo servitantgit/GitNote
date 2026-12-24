@@ -1,4 +1,4 @@
-import { detectDocumentFormat } from '../../core/domain/document-format';
+import { detectDocumentFormat, isPlainTextFormatId } from '../../core/domain/document-format';
 import { createRemoteRepositoryManifest, type RemoteRepositoryManifest } from '../../core/domain/remote-manifest';
 import { base64ToBytes } from './github-client';
 import type { GitHubClient, GitHubFile } from './github-client';
@@ -11,11 +11,13 @@ const MIME_TYPES: Record<string, string> = {
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   pdf: 'application/pdf', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
   gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', ico: 'image/x-icon',
+  csv: 'text/csv', tsv: 'text/tab-separated-values',
 };
 
 function mediaTypeForPath(path: string): string {
   const extension = path.split('/').at(-1)?.split('.').at(-1)?.toLowerCase() ?? '';
-  return MIME_TYPES[extension] ?? detectDocumentFormat(path).mimeType ?? 'application/octet-stream';
+  if (MIME_TYPES[extension]) return MIME_TYPES[extension];
+  return isPlainTextFormatId(detectDocumentFormat(path).id) ? 'text/plain' : 'application/octet-stream';
 }
 
 /** Maps one already-read Git tree snapshot to the validated metadata-only manifest. */

@@ -131,7 +131,7 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
     try {
       const name = dependencies.validateName(file.name);
       if (!dependencies.canImport(name, file.type)) {
-        throw new Error('Підтримуються формати DOCX, XLSX, PPTX, MD, HTML, SVG, PDF та поширені формати зображень.');
+        throw new Error('Підтримуються формати DOCX, XLSX, PPTX, MD, TXT і текстові конфіги (JSON, YAML, TOML, INI, XML, .gitignore), HTML, SVG, PDF та поширені формати зображень.');
       }
       const context = dependencies.getContext();
       const targetFolder = context.selectedFolderPath || (context.activeRepositoryId === dependencies.localRepositoryId ? 'Documents' : '');
