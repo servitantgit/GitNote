@@ -135,7 +135,11 @@ describe('GitHub commit workflow controller', () => {
     await harness.controller.createWorkingTreeCommit();
 
     expect(harness.dependencies.executeTreeCommit).not.toHaveBeenCalled();
-    expect(harness.dependencies.setWorkingTreeError).toHaveBeenCalledWith('Спочатку збережіть відкриті Office або HTML-документи.');
+    // Checked before the commit-message dialog, and the document is named.
+    expect(harness.dependencies.requestCommitMessage).not.toHaveBeenCalled();
+    expect(harness.dependencies.setWorkingTreeError).toHaveBeenCalledWith(
+      expect.stringContaining(binary.path!),
+    );
   });
 
   it('inspects the remote repository after a branch-head conflict', async () => {

@@ -65,7 +65,7 @@ export function AppSidebar(props: AppSidebarProps) {
           </button>
           {isRemoteRepository && <>
             <button type="button" role="tab" aria-selected={view === 'git'} className={view === 'git' ? 'active' : ''} onClick={() => onViewChange('git')}>
-              <GitBranch size={15} /><span>Git</span>{workingTree.changes.length > 0 && <span className="sidebar-context-count">{workingTree.changes.length}</span>}
+              <GitBranch size={15} /><span>Git</span>{(workingTree.changeCount ?? workingTree.changes.length) > 0 && <span className="sidebar-context-count">{workingTree.changeCount ?? workingTree.changes.length}</span>}
             </button>
             <button type="button" role="tab" aria-selected={view === 'history'} className={view === 'history' ? 'active' : ''} onClick={() => onViewChange('history')}>
               <History size={15} /><span>Історія</span>

@@ -129,6 +129,16 @@ export function createGitHubCommitWorkflowController(dependencies: GitHubCommitW
     } catch {
       return;
     }
+    const unsavedBinary = Object.values(context.binaryDocuments).filter(document =>
+      document.repositoryId === activeRepositoryId && context.binaryUiState[document.id]?.dirty,
+    );
+    if (unsavedBinary.length > 0) {
+      const paths = unsavedBinary.map(document => document.path ?? document.title).join(', ');
+      dependencies.setWorkingTreeError(
+        `Відкритий документ має незбережені зміни: ${paths}. Збережіть його спочатку — «Зберегти всі зміни» не включає правки, які ще тільки у вікні редактора.`,
+      );
+      return;
+    }
     if (!currentChanges.length) return;
     const message = await dependencies.requestCommitMessage({
       title: 'Створити коміт',
@@ -137,13 +147,6 @@ export function createGitHubCommitWorkflowController(dependencies: GitHubCommitW
       confirmLabel: 'Створити коміт',
     });
     if (message === null || !message.trim()) return;
-    const unsavedBinary = Object.values(context.binaryDocuments).some(document =>
-      document.repositoryId === activeRepositoryId && context.binaryUiState[document.id]?.dirty,
-    );
-    if (unsavedBinary) {
-      dependencies.setWorkingTreeError('Спочатку збережіть відкриті Office або HTML-документи.');
-      return;
-    }
     try {
       await dependencies.runCommit(async () => {
         const expectedHead = context.workspace?.repositories.find(repository => repository.id === activeRepositoryId)?.lastKnownHead ?? '';

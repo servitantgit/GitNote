@@ -8,6 +8,11 @@ import './working-tree.css';
 
 interface Props {
   changes: WorkingTreeChange[];
+  /** Open documents with viewer edits not yet saved locally; not in changes yet. */
+  unsavedDocuments?: Array<{ id: string; path: string }>;
+  onSaveUnsavedDocument?: (documentId: string) => void;
+  /** Badge count including unsaved documents not already counted in changes. */
+  changeCount?: number;
   loading?: boolean;
   error?: string | null;
   notice?: string | null;
@@ -178,7 +183,7 @@ function ConflictDiffDialog({ change, onLoadConflictDiff, onResolve, onClose }: 
   );
 }
 
-export function WorkingTreePanel({ changes, loading = false, error = null, notice = null, committing = false, onCommit, onShowHistory, remoteChanges = [], remoteHeadChanged = false, remoteChecked = false, remoteChecking = false, remoteError = null, onCheckRemote, onRefreshRemote, onResolveRemoteChange, resolvingRemoteChangeId = null, onLoadDiff, onLoadConflictDiff, onDiscardChange, discardingChangeId = null }: Props) {
+export function WorkingTreePanel({ changes, unsavedDocuments = [], onSaveUnsavedDocument, changeCount, loading = false, error = null, notice = null, committing = false, onCommit, onShowHistory, remoteChanges = [], remoteHeadChanged = false, remoteChecked = false, remoteChecking = false, remoteError = null, onCheckRemote, onRefreshRemote, onResolveRemoteChange, resolvingRemoteChangeId = null, onLoadDiff, onLoadConflictDiff, onDiscardChange, discardingChangeId = null }: Props) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [diffChange, setDiffChange] = useState<WorkingTreeChange | null>(null);
   const [conflictChange, setConflictChange] = useState<RemoteRepositoryChange | null>(null);
@@ -186,6 +191,7 @@ export function WorkingTreePanel({ changes, loading = false, error = null, notic
   const modified = changes.filter(change => change.kind === 'modified' || (change.kind === 'renamed' && change.modifiedAfterRename)).length;
   const deleted = changes.filter(change => change.kind === 'deleted').length;
   const renamed = changes.filter(change => change.kind === 'renamed').length;
+  const totalCount = changeCount ?? changes.length;
 
   return (
     <>
@@ -196,7 +202,7 @@ export function WorkingTreePanel({ changes, loading = false, error = null, notic
             {onShowHistory && <button type="button" className="working-tree-preview-button" disabled={committing} onClick={onShowHistory}>Історія</button>}
             {onCheckRemote && <button type="button" className="working-tree-preview-button" disabled={remoteChecking || committing} onClick={onCheckRemote}>{remoteChecking ? 'Перевірка…' : 'Перевірити GitHub'}</button>}
             {onRefreshRemote && (remoteChanges.some(change => !change.conflictsWithLocal) || (remoteHeadChanged && remoteChanges.length === 0)) && <button type="button" className="working-tree-preview-button" disabled={remoteChecking || committing} onClick={onRefreshRemote}>{remoteChecking ? 'Оновлення…' : 'Оновити без конфліктів'}</button>}
-            <span className={changes.length ? 'working-tree-count has-changes' : 'working-tree-count'} aria-label={`Кількість змін: ${changes.length}`}>{changes.length}</span>
+            <span className={totalCount ? 'working-tree-count has-changes' : 'working-tree-count'} aria-label={`Кількість змін: ${totalCount}`}>{totalCount}</span>
             {changes.length > 0 && <>
               <button type="button" className="working-tree-preview-button" onClick={() => setPreviewOpen(true)}>Попередній перегляд коміту</button>
               <button type="button" className="working-tree-commit-button" disabled={committing || loading || !onCommit}
@@ -205,11 +211,32 @@ export function WorkingTreePanel({ changes, loading = false, error = null, notic
           </div>
         </div>
         {changes.length > 0 && <p className="working-tree-message">Ці зміни ще НЕ на GitHub. Вони зберігаються лише в цьому браузері, доки ви не натиснете «Зберегти всі зміни на GitHub».</p>}
+        {unsavedDocuments.length > 0 && (
+          <ul className="working-tree-list" aria-label="Незбережені відкриті документи">
+            {unsavedDocuments.map(document => (
+              <li key={document.id} className="working-tree-item modified">
+                <span className="working-tree-entry">
+                  <span className="working-tree-label">Відкритий документ має незбережені зміни</span>
+                  <span className="working-tree-path" title={document.path}>{document.path}</span>
+                  {onSaveUnsavedDocument && (
+                    <button type="button" className="working-tree-discard-button"
+                      aria-label={`Зберегти на GitHub ${document.path}`}
+                      title="Зберегти цей документ локально й окремим комітом на GitHub; інші зміни ще не будуть збережені"
+                      disabled={committing}
+                      onClick={() => onSaveUnsavedDocument(document.id)}>
+                      Зберегти на GitHub
+                    </button>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
         {notice && <p className="working-tree-message" role="status">{notice}</p>}
         {error ? <p className="working-tree-message error" role="status">{error}</p>
           : loading ? <p className="working-tree-message" role="status">Оновлення списку…</p>
-            : changes.length === 0 ? <p className="working-tree-message">Усе збережено на GitHub</p>
-              : <>
+            : changes.length === 0 && unsavedDocuments.length === 0 ? <p className="working-tree-message">Усе збережено на GitHub</p>
+              : changes.length === 0 ? null : <>
                 <div className="working-tree-summary" aria-label="Підсумок змін">
                   {added > 0 && <span className="added">+{added}</span>}
                   {modified > 0 && <span className="modified">~{modified}</span>}

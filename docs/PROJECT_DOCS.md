@@ -41,7 +41,7 @@ The persistent local workspace and GitHub-backed repository/branch workspaces ar
 
 - Save and Git Working Tree Commit are different operations. Save persists the current editable document according to its workspace type; Working Tree Commit remains the explicit reviewed batch action for GitHub-backed workspaces.
 - The GitHub remote-first loading model remains: load repository metadata/tree first, fetch file bodies on demand, and do not download every repository blob just to display the tree.
-- Unsaved edits must be visible and explicitly handled before logout or any operation that would discard them.
+- Unsaved edits must be visible and explicitly handled before logout or any operation that would discard them. In-memory-only work (pending note autosave, dirty binary viewers, paused stale-window conflicts) arms `beforeunload`, defers the service-worker update reload behind an explicit banner, and is flushed to IndexedDB before a dead-token redirect to sign-in, which then explains that unpublished changes survive in this browser; a failed flush keeps the user in the workspace with a warning. Dirty binary documents count in every Git badge and are listed by path in the Working Tree panel with a save action, so «Усе збережено на GitHub» never appears while one exists.
 - GitHub REST reads that determine branch HEAD or commit history must bypass browser HTTP caching (`cache: 'no-store'`). After a successful Save or Working Tree Commit, refresh an already-open commit-history view. A subsequent Save must use the exact HEAD returned by the previous successful commit; never weaken compare-and-swap or silently accept a changed remote branch.
 
 ## Approved product and technical decisions

@@ -1,4 +1,6 @@
-import { ArrowRight, BookOpen, FileText, GitBranch, Github, HardDrive, Link2, LockKeyhole, Search, ShieldCheck, Smartphone } from 'lucide-react';
+import { useState } from 'react';
+import { AlertTriangle, ArrowRight, BookOpen, FileText, GitBranch, Github, HardDrive, Link2, LockKeyhole, Search, ShieldCheck, Smartphone } from 'lucide-react';
+import { SESSION_ENDED_NOTICE_KEY } from '../../shared/unsaved-work';
 import { BrandMark } from '../../shared/BrandMark';
 import './landing-page.css';
 
@@ -8,6 +10,15 @@ interface LandingPageProps {
 
 export function LandingPage({ githubAuthorized }: LandingPageProps) {
   const primaryHref = githubAuthorized ? '/app' : '/auth/login';
+  const [sessionEnded] = useState(() => {
+    try {
+      const ended = window.sessionStorage.getItem(SESSION_ENDED_NOTICE_KEY) === 'true';
+      if (ended) window.sessionStorage.removeItem(SESSION_ENDED_NOTICE_KEY);
+      return ended;
+    } catch {
+      return false;
+    }
+  });
 
   return (
     <main className="landing-page">
@@ -35,6 +46,12 @@ export function LandingPage({ githubAuthorized }: LandingPageProps) {
             Повнотекстовий пошук, посилання між нотатками й явні коміти — без вендорного замкнення.
           </p>
 
+          {sessionEnded && (
+            <div className="landing-auth-success" role="alert">
+              <AlertTriangle size={19} />
+              <span><strong>Сесію GitHub завершено.</strong> Неопубліковані зміни збережено в цьому браузері — увійдіть знову, щоб продовжити з того самого місця.</span>
+            </div>
+          )}
           {githubAuthorized ? (
             <div className="landing-auth-success" role="status">
               <ShieldCheck size={19} />

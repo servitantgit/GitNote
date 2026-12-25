@@ -10,10 +10,21 @@ interface ServiceWorkerContainerLike {
 export function reloadOnceOnServiceWorkerUpdate(
   container: ServiceWorkerContainerLike,
   reload: () => void,
+  options: { hasUnsaved?: () => boolean; onDeferred?: () => void } = {},
 ): void {
   let reloading = false;
+  let deferred = false;
   container.addEventListener('controllerchange', () => {
     if (reloading) return;
+    if (options.hasUnsaved?.()) {
+      // Reloading now would destroy work that exists only in memory. The
+      // banner tells the user to save and reload explicitly instead.
+      if (!deferred) {
+        deferred = true;
+        options.onDeferred?.();
+      }
+      return;
+    }
     reloading = true;
     reload();
   });
