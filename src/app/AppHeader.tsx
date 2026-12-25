@@ -1,6 +1,6 @@
 import type { RefObject } from 'react';
 import { BrandMark } from '../shared/BrandMark';
-import { unpublishedChangesLabel } from '../modules/workspace/publish-language';
+import { unpublishedChangesCompactLabel, unpublishedChangesLabel } from '../modules/workspace/publish-language';
 import { CircleHelp, GitBranch, LockKeyhole, LockKeyholeOpen, LogOut, PanelLeftClose, PanelLeftOpen, Search, Settings, UserRound } from 'lucide-react';
 
 interface AppHeaderProps {
@@ -65,20 +65,28 @@ export function AppHeader({ navigation, repository, activity, search, account }:
                     {isRemote && isPrivate === true && <span className="repository-visibility-private" role="img" aria-label="Приватний репозиторій" title="Приватний репозиторій. Нотатки доступні лише користувачам із доступом."><LockKeyhole size={15} /></span>}
                     {isRemote && isPrivate === false && <span className="repository-visibility-public" role="img" aria-label="Публічний репозиторій" title="Репозиторій відкритий. Нотатки з цього репозиторію видні всім."><LockKeyholeOpen size={15} /></span>}
                   </button>
-                  {saveState && saveState !== 'loading' && (
-                    <span className="save-status" role="status" data-testid="save-status">
-                      {saveState === 'saving' ? 'Зберігається…' : saveState === 'pending' ? 'Є незбережені зміни' : saveState === 'error' ? 'Помилка збереження' : 'Збережено'}
+                  {/* Fixed-width slots: the status text and the unpublished badge
+                      appear/change while a note is unsaved, and the header must
+                      not jump around them. */}
+                  <span className="save-status" role="status" data-testid="save-status" data-state={saveState ?? 'loading'}
+                    title={saveState === 'saving' ? 'Зберігається…' : saveState === 'pending' ? 'Є незбережені зміни' : saveState === 'error' ? 'Помилка збереження' : saveState === 'saved' ? 'Збережено' : 'Завантаження…'}>
+                    {saveState === 'saving' ? 'Зберігається…' : saveState === 'pending' ? 'Є незбережені зміни' : saveState === 'error' ? 'Помилка збереження' : saveState === 'saved' ? 'Збережено' : 'Завантаження…'}
+                  </span>
+                  {repository.isRemote && onOpenWorkingTree && (
+                    <span className="unpublished-badge-slot">
+                      {unpublishedCount > 0 && (
+                        <button type="button" className="unpublished-badge" data-testid="unpublished-badge"
+                          aria-label={unpublishedChangesLabel(unpublishedCount)}
+                          title="Ці зміни ще не на GitHub. Натисніть, щоб переглянути й зберегти на GitHub."
+                          onClick={onOpenWorkingTree}>
+                          <span className="unpublished-badge-full">{unpublishedChangesLabel(unpublishedCount)}</span>
+                          <span className="unpublished-badge-compact" aria-hidden="true">{unpublishedChangesCompactLabel(unpublishedCount)}</span>
+                        </button>
+                      )}
                     </span>
                   )}
-                  {unpublishedCount > 0 && onOpenWorkingTree && (
-                    <button type="button" className="unpublished-badge" data-testid="unpublished-badge"
-                      title="Ці зміни ще не на GitHub. Натисніть, щоб переглянути й зберегти на GitHub."
-                      onClick={onOpenWorkingTree}>
-                      {unpublishedChangesLabel(unpublishedCount)}
-                    </button>
-                  )}
                   {searchWarmup && (
-                    <span className="save-status" role="status" data-testid="search-warmup-status"
+                    <span className="save-status search-warmup-status" role="status" data-testid="search-warmup-status"
                       title="Пошуковий індекс готується у фоні. Можна працювати далі.">
                       Індекс пошуку: {searchWarmup.completed}/{searchWarmup.total}
                     </span>

@@ -10,6 +10,11 @@ export function unpublishedChangesLabel(count: number): string {
   return `${count} ${noun} ще не ${saved} на GitHub`;
 }
 
+/** Short badge label for narrow headers; the full label stays in aria-label/title. */
+export function unpublishedChangesCompactLabel(count: number): string {
+  return `${count} не на GitHub`;
+}
+
 /** Plain-Ukrainian consequence of discarding one change not yet saved to GitHub. */
 export function discardChangeConfirmation(change: WorkingTreeChange): { title: string; message: string; details: string; confirmLabel: string } {
   const details = 'GitHub не змінюється: скасовується лише локальна зміна, ще не збережена на GitHub. Скасувати це скасування не можна.';

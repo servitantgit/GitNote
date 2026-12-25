@@ -962,3 +962,37 @@ html[data-theme="black"] .html-document-viewer .de-root {
 .pdf-fallback-actions a{display:inline-flex;align-items:center;min-height:44px;padding:10px 18px;border-radius:10px;font-size:14px;font-weight:600;text-decoration:none}
 .pdf-fallback-open{background:var(--accent,#0f766e);color:#fff}
 .pdf-fallback-download{border:1px solid var(--border);color:var(--text)}
+
+/* Stable header while a note is unsaved: the save-status text changes width
+   (Збережено -> Є незбережені зміни) and the unpublished badge appears and
+   disappears. Both live in fixed-width slots so the brand, repository,
+   status, badge and header actions never jump, and nothing is pushed
+   off-screen on narrow widths. */
+.topbar{position:relative}
+.topbar .mobile-toggle,.topbar .brand-mark,.topbar .brand-name,.topbar .top-actions{flex:none}
+.topbar .save-status{display:inline-block;flex:none;width:138px;white-space:nowrap}
+.topbar .unpublished-badge-slot{display:inline-flex;flex:none;width:246px;min-height:27px;align-items:center}
+.topbar .unpublished-badge{width:100%;text-align:center}
+.unpublished-badge-compact{display:none}
+.topbar .search-warmup-status{position:absolute;right:124px;top:50%;transform:translateY(-50%);min-width:0}
+@media(max-width:1100px){.topbar .search-warmup-status{display:none}}
+@media(max-width:900px){
+  .topbar .unpublished-badge-slot{width:108px}
+  .unpublished-badge-full{display:none}
+  .unpublished-badge-compact{display:inline}
+}
+@media(max-width:700px){
+  .topbar .brand-name{display:none}
+  /* Status becomes a fixed-size dot; the full text stays in title/aria. */
+  .topbar .save-status{min-width:0;width:10px;height:10px;border-radius:50%;overflow:hidden;color:transparent;background:var(--accent)}
+  .topbar .save-status[data-state="pending"]{background:#d97706}
+  .topbar .save-status[data-state="saving"],.topbar .save-status[data-state="loading"]{background:var(--muted)}
+  .topbar .save-status[data-state="error"]{background:#dc3545}
+}
+/* Document actions keep one stable row: wrap under the title instead of
+   overflowing the right edge at intermediate widths. */
+@media(min-width:701px) and (max-width:1120px){
+  .document-header:not(.binary-document-header){flex-wrap:wrap}
+  .document-header:not(.binary-document-header) .document-title-wrap{flex:1 1 100%}
+  .document-header:not(.binary-document-header) .document-actions{flex:1 1 100%;justify-content:flex-end;flex-wrap:wrap}
+}
