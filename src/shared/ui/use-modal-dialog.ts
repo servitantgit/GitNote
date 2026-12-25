@@ -25,8 +25,8 @@ export function useModalDialog<T extends HTMLElement>(enabled = true, returnFocu
         && element.getClientRects().length > 0);
 
     const focusable = getFocusable();
-    const preferredFocus = dialog.querySelector<HTMLElement>('[data-modal-autofocus]');
-    const initialFocus = preferredFocus && focusable.includes(preferredFocus)
+    const preferredFocus = dialog.querySelector<HTMLElement>('[data-modal-autofocus]:not([disabled])');
+    const initialFocus = preferredFocus && !preferredFocus.hasAttribute('hidden')
       ? preferredFocus
       : focusable[0] ?? dialog;
     initialFocus.focus();

@@ -56,6 +56,10 @@ function createHarness(overrides: Partial<WorkspaceTreeOperationsDependencies> =
   const dependencies: WorkspaceTreeOperationsDependencies = {
     getContext: vi.fn(() => context),
     requestPrompt: vi.fn().mockResolvedValue('Renamed'),
+    requestRename: vi.fn().mockResolvedValue({
+      name: 'Renamed.md', extensionChanged: false, removedTypedSuffix: false,
+      typedSuffixKeptInBaseName: null, advanced: false,
+    }),
     requestConfirmation: vi.fn().mockResolvedValue(true),
     flushPendingNoteSaves: vi.fn().mockResolvedValue(undefined),
     invalidatePendingSave: vi.fn(),
@@ -111,6 +115,95 @@ describe('workspace tree operations controller', () => {
     expect(harness.dependencies.refreshFileNodes).toHaveBeenCalledOnce();
     expect(harness.dependencies.persistWorkspace).toHaveBeenCalledOnce();
     expect(harness.dependencies.setStorageError).toHaveBeenCalledWith(null);
+  });
+
+
+  it('renames an Office file without changing its extension and updates its tab title', async () => {
+    const harness = createHarness({
+      requestRename: vi.fn().mockResolvedValue({
+        name: 'Quarterly report.xlsx', extensionChanged: false, removedTypedSuffix: false,
+        typedSuffixKeptInBaseName: null, advanced: false,
+      }),
+      rename: vi.fn().mockResolvedValue({ updatedNotePaths: [] }),
+      readNotes: vi.fn().mockResolvedValue([]),
+    });
+    await harness.controller.renameTreeNode(binaryNode);
+
+    expect(harness.dependencies.requestRename).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Перейменувати файл', originalName: 'Sheet.xlsx', nodeKind: 'file',
+      siblingNames: ['Note.md'],
+    }));
+    expect(harness.dependencies.rename).toHaveBeenCalledWith('repo-1', 'Folder/Sheet.xlsx', 'Quarterly report.xlsx');
+    expect(harness.dependencies.commands.updateTab).toHaveBeenCalledWith('binary:binary-1', { title: 'Quarterly report.xlsx' });
+    const setBinaryUpdater = vi.mocked(harness.dependencies.setBinaryDocuments).mock.calls[0][0];
+    expect((setBinaryUpdater as (documents: Record<string, BinaryDocumentRecord>) => Record<string, BinaryDocumentRecord>)({ [binary.id]: binary }))
+      .toEqual({ [binary.id]: { ...binary, path: 'Folder/Quarterly report.xlsx', title: 'Quarterly report.xlsx' } });
+  });
+
+  it('allows dots in a folder rename and an explicit advanced extension change', async () => {
+    const dottedFolder = { ...folder, path: 'Reports.2026', name: 'Reports.2026' };
+    const folderHarness = createHarness({
+      getContext: vi.fn(() => ({ ...createHarness().context, fileNodes: [dottedFolder] })),
+      requestRename: vi.fn().mockResolvedValue({
+        name: 'Reports.2027.final', extensionChanged: false, removedTypedSuffix: false,
+        typedSuffixKeptInBaseName: null, advanced: false,
+      }),
+      rename: vi.fn().mockResolvedValue({ updatedNotePaths: [] }),
+      readNotes: vi.fn().mockResolvedValue([]),
+    });
+    await folderHarness.controller.renameTreeNode(dottedFolder);
+    expect(folderHarness.dependencies.rename).toHaveBeenCalledWith('repo-1', 'Reports.2026', 'Reports.2027.final');
+
+    const csvNode = { ...binaryNode, id: 'node-csv', path: 'Folder/data.csv', name: 'data.csv', documentId: undefined };
+    const advancedHarness = createHarness({
+      requestRename: vi.fn().mockResolvedValue({
+        name: 'data.tsv', extensionChanged: true, removedTypedSuffix: false,
+        typedSuffixKeptInBaseName: null, advanced: true,
+      }),
+      rename: vi.fn().mockResolvedValue({ updatedNotePaths: [] }),
+      readNotes: vi.fn().mockResolvedValue([]),
+    });
+    await advancedHarness.controller.renameTreeNode(csvNode);
+    expect(advancedHarness.dependencies.rename).toHaveBeenCalledWith('repo-1', 'Folder/data.csv', 'data.tsv');
+  });
+
+  it('does nothing on rename cancellation or an unchanged name', async () => {
+    const cancelled = createHarness({ requestRename: vi.fn().mockResolvedValue(null) });
+    await cancelled.controller.renameTreeNode(binaryNode);
+    expect(cancelled.dependencies.rename).not.toHaveBeenCalled();
+
+    const unchanged = createHarness({
+      requestRename: vi.fn().mockResolvedValue({
+        name: 'Sheet.xlsx', extensionChanged: false, removedTypedSuffix: false,
+        typedSuffixKeptInBaseName: null, advanced: false,
+      }),
+    });
+    await unchanged.controller.renameTreeNode(binaryNode);
+    expect(unchanged.dependencies.flushPendingNoteSaves).not.toHaveBeenCalled();
+    expect(unchanged.dependencies.rename).not.toHaveBeenCalled();
+  });
+
+  it('rejects a sibling collision and a normal-mode extension change before link scanning', async () => {
+    const collision = createHarness({
+      requestRename: vi.fn().mockResolvedValue({
+        name: 'Note.md', extensionChanged: true, removedTypedSuffix: false,
+        typedSuffixKeptInBaseName: null, advanced: true,
+      }),
+    });
+    await collision.controller.renameTreeNode(binaryNode);
+    expect(collision.dependencies.prepareRemoteMarkdownLinkRewrite).not.toHaveBeenCalled();
+    expect(collision.dependencies.rename).not.toHaveBeenCalled();
+    expect(collision.dependencies.setStorageError).toHaveBeenCalledWith('У цій папці вже є елемент «Note.md». Виберіть іншу назву.');
+
+    const unsafe = createHarness({
+      requestRename: vi.fn().mockResolvedValue({
+        name: 'Sheet', extensionChanged: true, removedTypedSuffix: false,
+        typedSuffixKeptInBaseName: null, advanced: false,
+      }),
+    });
+    await unsafe.controller.renameTreeNode(binaryNode);
+    expect(unsafe.dependencies.rename).not.toHaveBeenCalled();
+    expect(unsafe.dependencies.setStorageError).toHaveBeenCalledWith(expect.stringContaining('увімкніть «Змінити розширення»'));
   });
 
   it('confirms, scans and applies remote Markdown link rewrites before completing a rename', async () => {

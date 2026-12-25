@@ -128,8 +128,11 @@ test('moves, renames and deletes remote-only files in one atomic commit while re
   await page.getByRole('button', { name: 'Дії: rename.bin' }).click();
   const renameMenu = page.getByRole('menu', { name: 'Дії для rename.bin' });
   await renameMenu.getByRole('menuitem', { name: 'Перейменувати' }).click();
-  const renameDialog = page.getByRole('dialog', { name: 'Перейменувати елемент' });
-  await renameDialog.getByLabel('Нова назва').fill('renamed.bin');
+  const renameDialog = page.getByRole('dialog', { name: 'Перейменувати файл' });
+  await expect(renameDialog.getByLabel('Нова назва')).toHaveValue('rename');
+  await expect(renameDialog.getByLabel('Розширення .bin не змінюється')).toBeVisible();
+  await renameDialog.getByLabel('Нова назва').fill('renamed');
+  await expect(renameDialog).toContainText('Буде: renamed.bin');
   await renameDialog.getByRole('button', { name: 'Зберегти' }).click();
   await expect(page.getByRole('button', { name: 'renamed.bin', exact: true })).toBeVisible();
 

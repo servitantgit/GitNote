@@ -223,7 +223,7 @@ export function WorkspaceFileTree({
             onClick={event => event.stopPropagation()}
             onKeyDown={handleMenuKeyDown}
           >
-            <button type="button" role="menuitem" disabled={disabled} onClick={() => { closeMenu(); onRename(node); }}>
+            <button type="button" role="menuitem" disabled={disabled} onClick={() => { closeMenu(true); onRename(node); }}>
               <Pencil size={14} />Перейменувати
             </button>
             {node.kind === 'file' && (
