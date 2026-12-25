@@ -21,9 +21,9 @@ const AUDITED_OCCURRENCES: Record<string, number> = {
   // index in the same transaction.
   '/src/infrastructure/storage/local-document-source.ts': 5,
   // VFS operations with index maintenance; deletion-snapshot restore re-indexes restored Markdown.
-  // Targeted remote-change apply marks conflicts, updates clean notes (re-indexed after),
+  // Targeted remote-change apply marks conflicts, updates/moves clean notes (re-indexed after),
   // and deletes clean remote-deleted notes (index entry removed after).
-  '/src/infrastructure/storage/local-workspace-file-system.ts': 15,
+  '/src/infrastructure/storage/local-workspace-file-system.ts': 16,
   // Conflict resolution re-indexes after applying the chosen version.
   '/src/infrastructure/storage/remote-workspace-conflicts.ts': 6,
   // Discard unpublished change: reverts/restores a note to its base blob and re-indexes it.

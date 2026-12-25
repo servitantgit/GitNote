@@ -63,7 +63,7 @@ export interface RemoteWorkspaceSyncDependencies {
   ): Promise<RemoteRepositoryInspection>;
   downloadSnapshot(client: GitHubClient, branch: string): Promise<DownloadedSnapshot>;
   inspectSnapshot(snapshot: DownloadedSnapshot['tree'], repositoryId: string, branch: string, expectedHead: string, localChanges: WorkingTreeChange[]): Promise<RemoteRepositoryInspection>;
-  readMaterializedPaths(repositoryId: string): Promise<Set<string>>;
+  readMaterializedBaselines(repositoryId: string): Promise<Map<string, { sha: string; kind: 'note' | 'binary'; documentId: string }>>;
   applyChanges(repositoryId: string, changes: RemoteWorkspaceChangeSet): Promise<RefreshResult>;
   downloadFile(client: GitHubClient, snapshot: { headSha: string; files: DownloadedSnapshot['tree']['files'] }, path: string): ReturnType<typeof downloadGitHubRepositoryFile>;
   applyRefresh(repositoryId: string, files: DownloadedSnapshot['files'], conflictingPaths: Set<string>): Promise<RefreshResult>;
@@ -146,6 +146,7 @@ export function createRemoteWorkspaceSyncController(dependencies: RemoteWorkspac
       || saveState === 'saving'
       || context.workingTreeCommitting
       || context.logoutInProgress
+      || activeRepository.id !== activeRepositoryId
     ) return;
     const token = dependencies.getAccessToken();
     if (!token) return;
@@ -186,7 +187,8 @@ export function createRemoteWorkspaceSyncController(dependencies: RemoteWorkspac
       );
       const manifest = dependencies.createManifest(activeRepositoryId, branch, snapshot);
       const manifestByPath = new Map(manifest.files.map(file => [file.path, file]));
-      const materializedPaths = await dependencies.readMaterializedPaths(activeRepositoryId);
+      const materializedBaselines = await dependencies.readMaterializedBaselines(activeRepositoryId);
+      const materializedPaths = new Set(materializedBaselines.keys());
       const updated = [];
       for (const change of inspection.changes) {
         if (change.kind !== 'modified' || change.conflictsWithLocal || !materializedPaths.has(change.path)) continue;
@@ -194,6 +196,38 @@ export function createRemoteWorkspaceSyncController(dependencies: RemoteWorkspac
         if (!downloaded) throw new Error(`Не вдалося завантажити оновлений файл «${change.path}».`);
         updated.push(downloaded);
       }
+
+      // A remote rename/move arrives as delete+add. Preserve the materialized
+      // document identity (tab, attachments) when the destination is the
+      // unique same-basename or same-blob candidate, mirroring the active
+      // document refresh path.
+      const addedChanges = inspection.changes.filter(change => change.kind === 'added' && !change.conflictsWithLocal);
+      const deletedChanges = inspection.changes.filter(change => change.kind === 'deleted' && !change.conflictsWithLocal);
+      const claimedAddedPaths = new Set<string>();
+      const moves: Array<{ previousPath: string; file: NonNullable<ReturnType<typeof manifestByPath.get>>; downloaded?: Awaited<ReturnType<typeof dependencies.downloadFile>> }> = [];
+      for (const deleted of deletedChanges) {
+        const baseline = materializedBaselines.get(deleted.path);
+        if (!baseline) continue;
+        const basename = deleted.path.split('/').at(-1);
+        const candidates = addedChanges.filter(change => !claimedAddedPaths.has(change.path)
+          && manifestByPath.get(change.path)?.kind === baseline.kind
+          && (change.path.split('/').at(-1) === basename || change.remoteSha === baseline.sha));
+        const sameName = candidates.filter(change => change.path.split('/').at(-1) === basename);
+        const sameSha = candidates.filter(change => change.remoteSha === baseline.sha);
+        const chosen = sameName.length === 1 ? sameName[0] : sameSha.length === 1 ? sameSha[0] : undefined;
+        if (!chosen) continue;
+        const file = manifestByPath.get(chosen.path)!;
+        claimedAddedPaths.add(chosen.path);
+        moves.push({
+          previousPath: deleted.path,
+          file,
+          downloaded: file.sha === baseline.sha ? undefined : await dependencies.downloadFile(client, snapshot, chosen.path) ?? undefined,
+        });
+        if (file.sha !== baseline.sha && !moves.at(-1)!.downloaded) {
+          throw new Error(`Не вдалося завантажити переміщений файл «${chosen.path}».`);
+        }
+      }
+      const movedPreviousPaths = new Set(moves.map(move => move.previousPath));
       const beforeApply = dependencies.getContext();
       if (
         beforeApply.activeRepositoryId !== activeRepositoryId
@@ -214,14 +248,15 @@ export function createRemoteWorkspaceSyncController(dependencies: RemoteWorkspac
       }
       const applied = await dependencies.applyChanges(activeRepositoryId, {
         added: manifestPersisted
-          ? inspection.changes
-            .filter(change => change.kind === 'added' && !change.conflictsWithLocal)
+          ? addedChanges
+            .filter(change => !claimedAddedPaths.has(change.path))
             .map(change => manifestByPath.get(change.path))
             .filter((file): file is NonNullable<typeof file> => Boolean(file))
           : [],
+        moves: manifestPersisted ? moves : [],
         updated,
-        deletedPaths: inspection.changes
-          .filter(change => change.kind === 'deleted' && !change.conflictsWithLocal)
+        deletedPaths: deletedChanges
+          .filter(change => !movedPreviousPaths.has(change.path))
           .map(change => change.path),
         conflictingPaths,
       });
@@ -515,14 +550,14 @@ export function createRemoteWorkspaceSyncController(dependencies: RemoteWorkspac
 
 export function createDefaultRemoteWorkspaceSyncDependencies(): Pick<
   RemoteWorkspaceSyncDependencies,
-  'createClient' | 'readWorkingTree' | 'inspect' | 'inspectSnapshot' | 'readMaterializedPaths' | 'applyChanges' | 'downloadSnapshot' | 'downloadFile' | 'applyRefresh' | 'persistManifest' | 'createManifest' | 'resolveConflict'
+  'createClient' | 'readWorkingTree' | 'inspect' | 'inspectSnapshot' | 'readMaterializedBaselines' | 'applyChanges' | 'downloadSnapshot' | 'downloadFile' | 'applyRefresh' | 'persistManifest' | 'createManifest' | 'resolveConflict'
 > {
   return {
     createClient: (token, owner, repository) => new DefaultGitHubClient(token, owner, repository),
     readWorkingTree,
     inspect: inspectRemoteRepository,
     inspectSnapshot: inspectRemoteRepositorySnapshot,
-    readMaterializedPaths: async repositoryId => new Set((await database.remoteFiles.where('repositoryId').equals(repositoryId).toArray()).map(file => file.path)),
+    readMaterializedBaselines: async repositoryId => new Map((await database.remoteFiles.where('repositoryId').equals(repositoryId).toArray()).map(file => [file.path, { sha: file.sha, kind: file.kind, documentId: file.documentId }])),
     applyChanges: applyRemoteWorkspaceChanges,
     downloadSnapshot: downloadGitHubRepositoryFiles,
     downloadFile: downloadGitHubRepositoryFile,

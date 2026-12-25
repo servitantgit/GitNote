@@ -1522,7 +1522,7 @@ export function App() {
   // visible. The controller dedupes via remoteChecking and reads the tree
   // only when the head moved; local dirty work is preserved/conflicted.
   useEffect(() => {
-    if (!workspace || saveState === 'loading') return;
+    if (!workspace || saveState === 'loading' || activeRepository.id !== activeRepositoryId) return;
     if (activeRepositoryId === LOCAL_REPOSITORY_ID || !readGitHubAccessToken()) {
       autoCheckRepositoryRef.current = null;
       repositoryPickerWasOpenRef.current = githubConnectionOpen;
@@ -1544,7 +1544,7 @@ export function App() {
       autoRemoteCheckInFlightRef.current = (autoRefreshRemoteRepositoryRef.current?.() ?? Promise.resolve())
         .finally(() => { autoRemoteCheckInFlightRef.current = null; });
     }
-  }, [activeRepositoryId, githubConnectionOpen, saveState, workspace]);
+  }, [activeRepository, activeRepositoryId, githubConnectionOpen, saveState, workspace]);
 
   useEffect(() => {
     const checkOnReturn = (force = false) => {

@@ -1054,6 +1054,8 @@ export interface RemoteWorkspaceChangeSet {
   updated: RemoteWorkspaceImportFile[];
   /** Remote deletions that do not overlap local changes. */
   deletedPaths: string[];
+  /** Remote renames/moves of materialized documents; identity is preserved. */
+  moves?: Array<{ previousPath: string; file: RemoteManifestFile; downloaded?: RemoteWorkspaceImportFile | null }>;
   conflictingPaths: ReadonlySet<string>;
 }
 
@@ -1079,6 +1081,7 @@ export async function applyRemoteWorkspaceChanges(
     if (!file.sha.trim()) throw new Error(`Missing remote blob SHA for "${file.path}".`);
   }
   for (const path of changes.deletedPaths) validatePath(path);
+  for (const move of changes.moves ?? []) { validatePath(move.previousPath); validatePath(move.file.path); }
 
   const result: RemoteWorkspaceRefreshResult = {
     added: 0, updated: 0, deleted: 0, conflicts: 0, updatedDocumentIds: [], removedDocumentIds: [],
@@ -1198,6 +1201,70 @@ export async function applyRemoteWorkspaceChanges(
           await database.binaryDocuments.put(binary);
         }
         await database.remoteFiles.put({ ...original, sha: remote.sha, mode: remote.mode });
+        result.updated += 1;
+        result.updatedDocumentIds.push(original.documentId);
+      }
+
+
+      for (const move of changes.moves ?? []) {
+        const original = baselineByPath.get(move.previousPath);
+        const note = original ? noteById.get(original.documentId) : undefined;
+        const binary = original ? binaryById.get(original.documentId) : undefined;
+        const document = note ?? binary;
+        if (!original || !document || document.path !== move.previousPath) {
+          await markConflict(original?.documentId ?? nodeByPath.get(move.previousPath)?.documentId);
+          continue;
+        }
+        const parentPath = await ensureParentFolders(move.file.path);
+        const destinationNode = nodeByPath.get(move.file.path);
+        if (destinationNode && destinationNode.documentId !== original.documentId) {
+          // Manifest projection created a remote-only node at the destination.
+          await database.fileNodes.delete(destinationNode.id);
+          nodeByPath.delete(move.file.path);
+        }
+        const node = nodeByDocumentId.get(original.documentId);
+        if (node) {
+          nodeByPath.delete(node.path);
+          node.path = move.file.path;
+          node.parentPath = parentPath;
+          node.name = workspacePathName(move.file.path);
+          node.updatedAt = now;
+          await database.fileNodes.put(node);
+          nodeByPath.set(node.path, node);
+        }
+        if (note) {
+          removedMarkdownPaths.push(move.previousPath);
+          note.path = move.file.path;
+          note.title = workspacePathName(move.file.path).replace(/\.(md|markdown|mdown|mkd)$/i, '') || workspacePathName(move.file.path);
+          if (move.downloaded?.kind === 'note') note.content = move.downloaded.content;
+          note.baseSha = move.file.sha;
+          note.baseMode = move.file.mode;
+          note.syncState = 'clean';
+          note.updatedAt = now;
+          await database.notes.put(note);
+        } else if (binary) {
+          binary.path = move.file.path;
+          binary.title = workspacePathName(move.file.path);
+          if (move.downloaded?.kind === 'binary') {
+            binary.content = move.downloaded.content;
+            binary.mediaType = move.downloaded.content.type || move.downloaded.mediaType;
+            binary.size = move.downloaded.content.size;
+          }
+          binary.baseSha = move.file.sha;
+          binary.baseMode = move.file.mode;
+          binary.syncState = 'clean';
+          binary.updatedAt = now;
+          await database.binaryDocuments.put(binary);
+        }
+        await database.remoteFiles.delete(original.id);
+        await database.remoteFiles.put({
+          ...original,
+          id: `${repositoryId}:${move.file.path}`,
+          path: move.file.path,
+          sha: move.file.sha,
+          mode: move.file.mode,
+        });
+        baselineByPath.delete(move.previousPath);
         result.updated += 1;
         result.updatedDocumentIds.push(original.documentId);
       }

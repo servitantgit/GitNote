@@ -54,7 +54,7 @@ test('sensitive import into a public GitHub workspace is quarantined and re-warn
   await expect(page.getByRole('button', { name: '.env', exact: true })).toBeVisible();
 
   await page.getByRole('tab', { name: /Git/ }).click();
-  await expect(page.getByText('Схоже на секрети')).toBeVisible();
+  await expect(page.getByTestId('working-tree-panel').getByText('Схоже на секрети', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Зберегти всі зміни на GitHub' }).click();
   const commitDialog = page.getByRole('dialog', { name: 'Схоже на секрети' });
   await expect(commitDialog).toBeVisible();
