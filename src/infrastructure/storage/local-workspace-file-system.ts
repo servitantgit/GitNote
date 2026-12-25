@@ -1046,3 +1046,214 @@ export async function applyRemoteWorkspaceRefresh(
   }
   return result;
 }
+
+export interface RemoteWorkspaceChangeSet {
+  /** New remote files projected as remote-only nodes; bodies stay lazy. */
+  added: RemoteManifestFile[];
+  /** Downloaded bodies only for clean materialized files changed remotely. */
+  updated: RemoteWorkspaceImportFile[];
+  /** Remote deletions that do not overlap local changes. */
+  deletedPaths: string[];
+  conflictingPaths: ReadonlySet<string>;
+}
+
+/**
+ * Applies one inspected remote change set without downloading or materializing
+ * the whole repository. Added files remain remote-only; conflicting local
+ * documents are marked and left untouched.
+ */
+export async function applyRemoteWorkspaceChanges(
+  repositoryId: string,
+  changes: RemoteWorkspaceChangeSet,
+): Promise<RemoteWorkspaceRefreshResult> {
+  if (!repositoryId.trim()) throw new Error('A repository ID is required.');
+  const validatePath = (path: string) => {
+    const normalized = normalizeWorkspacePath(path);
+    if (!normalized || normalized !== path || normalized.split('/').some(segment => validateWorkspaceName(segment) !== segment)) {
+      throw new Error(`Unsafe repository path: ${path}`);
+    }
+    return normalized;
+  };
+  for (const file of [...changes.added, ...changes.updated]) {
+    validatePath(file.path);
+    if (!file.sha.trim()) throw new Error(`Missing remote blob SHA for "${file.path}".`);
+  }
+  for (const path of changes.deletedPaths) validatePath(path);
+
+  const result: RemoteWorkspaceRefreshResult = {
+    added: 0, updated: 0, deleted: 0, conflicts: 0, updatedDocumentIds: [], removedDocumentIds: [],
+  };
+  const removedMarkdownPaths: string[] = [];
+  const now = Date.now();
+  await database.transaction(
+    'rw', database.fileNodes, database.notes, database.binaryDocuments, database.remoteFiles, database.noteAttachments,
+    async () => {
+      const [nodes, notes, binaries, baseline] = await Promise.all([
+        database.fileNodes.where('repositoryId').equals(repositoryId).toArray(),
+        database.notes.where('repositoryId').equals(repositoryId).toArray(),
+        database.binaryDocuments.where('repositoryId').equals(repositoryId).toArray(),
+        database.remoteFiles.where('repositoryId').equals(repositoryId).toArray(),
+      ]);
+      const baselineByPath = new Map(baseline.map(file => [file.path, file]));
+      const nodeByPath = new Map(nodes.map(node => [node.path, node]));
+      const nodeByDocumentId = new Map(nodes.filter(node => node.documentId).map(node => [node.documentId!, node]));
+      const noteById = new Map(notes.map(note => [note.id, note]));
+      const binaryById = new Map(binaries.map(document => [document.id, document]));
+
+      const ensureParentFolders = async (path: string) => {
+        const segments = path.split('/');
+        let parentPath = '';
+        for (const segment of segments.slice(0, -1)) {
+          const folderPath = parentPath ? `${parentPath}/${segment}` : segment;
+          const existing = nodeByPath.get(folderPath);
+          if (existing && existing.kind !== 'folder') {
+            throw new Error(`Remote file path conflicts with a local file: ${folderPath}`);
+          }
+          if (!existing) {
+            const folder: WorkspaceFileNode = {
+              id: makeId(), repositoryId, path: folderPath, parentPath, name: segment,
+              kind: 'folder', createdAt: now, updatedAt: now,
+            };
+            await database.fileNodes.add(folder);
+            nodeByPath.set(folderPath, folder);
+          }
+          parentPath = folderPath;
+        }
+        return parentPath;
+      };
+      const markConflict = async (documentId: string | undefined) => {
+        result.conflicts += 1;
+        if (!documentId) return;
+        const note = noteById.get(documentId);
+        if (note) {
+          if (note.syncState !== 'conflict') {
+            note.syncState = 'conflict';
+            note.updatedAt = now;
+            await database.notes.put(note);
+          }
+          result.updatedDocumentIds.push(note.id);
+          return;
+        }
+        const binary = binaryById.get(documentId);
+        if (binary) {
+          if (binary.syncState !== 'conflict') {
+            binary.syncState = 'conflict';
+            binary.updatedAt = now;
+            await database.binaryDocuments.put(binary);
+          }
+          result.updatedDocumentIds.push(binary.id);
+        }
+      };
+      const removeDocument = async (documentId: string) => {
+        result.removedDocumentIds.push(documentId);
+        const note = noteById.get(documentId);
+        if (note) {
+          if (note.path) removedMarkdownPaths.push(note.path);
+          await database.notes.delete(documentId);
+          const attachmentIds = await database.noteAttachments.where('noteId').equals(documentId).primaryKeys();
+          if (attachmentIds.length) await database.noteAttachments.bulkDelete(attachmentIds);
+          noteById.delete(documentId);
+        }
+        if (binaryById.has(documentId)) {
+          await database.binaryDocuments.delete(documentId);
+          binaryById.delete(documentId);
+        }
+        const node = nodeByDocumentId.get(documentId);
+        if (node) {
+          await database.fileNodes.delete(node.id);
+          nodeByPath.delete(node.path);
+          nodeByDocumentId.delete(documentId);
+        }
+      };
+
+      for (const path of changes.conflictingPaths) {
+        const documentId = baselineByPath.get(path)?.documentId ?? nodeByPath.get(path)?.documentId;
+        await markConflict(documentId);
+      }
+
+      for (const remote of changes.updated) {
+        const original = baselineByPath.get(remote.path);
+        const note = original ? noteById.get(original.documentId) : undefined;
+        const binary = original ? binaryById.get(original.documentId) : undefined;
+        const document = note ?? binary;
+        if (!original || !document || document.path !== remote.path || (remote.kind === 'note') !== Boolean(note)) {
+          await markConflict(original?.documentId ?? nodeByPath.get(remote.path)?.documentId);
+          continue;
+        }
+        if (note && remote.kind === 'note') {
+          note.content = remote.content;
+          note.baseSha = remote.sha;
+          note.baseMode = remote.mode;
+          note.syncState = 'clean';
+          note.updatedAt = now;
+          await database.notes.put(note);
+        } else if (binary && remote.kind === 'binary') {
+          binary.content = remote.content;
+          binary.mediaType = remote.content.type || remote.mediaType;
+          binary.size = remote.content.size;
+          binary.baseSha = remote.sha;
+          binary.baseMode = remote.mode;
+          binary.syncState = 'clean';
+          binary.updatedAt = now;
+          await database.binaryDocuments.put(binary);
+        }
+        await database.remoteFiles.put({ ...original, sha: remote.sha, mode: remote.mode });
+        result.updated += 1;
+        result.updatedDocumentIds.push(original.documentId);
+      }
+
+      for (const path of changes.deletedPaths) {
+        const original = baselineByPath.get(path);
+        if (original) {
+          const document = noteById.get(original.documentId) ?? binaryById.get(original.documentId);
+          if (document && document.path !== path) {
+            await markConflict(original.documentId);
+            continue;
+          }
+          if (document) await removeDocument(original.documentId);
+          await database.remoteFiles.delete(original.id);
+          result.deleted += 1;
+          continue;
+        }
+        const node = nodeByPath.get(path);
+        if (node?.kind === 'file' && !node.documentId) {
+          await database.fileNodes.delete(node.id);
+          nodeByPath.delete(path);
+          result.deleted += 1;
+        } else if (node?.documentId) {
+          await markConflict(node.documentId);
+        } else {
+          // Manifest projection may already have removed the remote-only node.
+          result.deleted += 1;
+        }
+      }
+
+      for (const remote of changes.added) {
+        const existing = nodeByPath.get(remote.path);
+        if (existing) {
+          if (existing.kind === 'file' && !existing.documentId) {
+            // Manifest projection may already have created this remote-only node.
+            result.added += 1;
+            continue;
+          }
+          await markConflict(existing.documentId);
+          continue;
+        }
+        const parentPath = await ensureParentFolders(remote.path);
+        const node: WorkspaceFileNode = {
+          id: makeId(), repositoryId, path: remote.path, parentPath,
+          name: workspacePathName(remote.path), kind: 'file', createdAt: now, updatedAt: now,
+        };
+        await database.fileNodes.add(node);
+        nodeByPath.set(remote.path, node);
+        result.added += 1;
+      }
+    },
+  );
+  for (const path of removedMarkdownPaths) await removeWorkspaceMarkdownIndexNote(repositoryId, path);
+  for (const documentId of result.updatedDocumentIds) {
+    const note = await database.notes.get(documentId);
+    if (note) await indexWorkspaceMarkdownNote(note);
+  }
+  return result;
+}

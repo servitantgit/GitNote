@@ -4,18 +4,16 @@ import type { GitHubClient } from './github-client';
 import { database } from '../storage/database';
 import { remoteManifestStore } from '../storage/remote-manifest-store';
 
-/** Reads GitHub's current tree metadata without downloading blobs or changing local state. */
-export async function inspectRemoteRepository(
-  client: Pick<GitHubClient, 'getRepositorySnapshot'>,
+/** Compares one already-read GitHub tree snapshot with the local baseline. */
+export async function inspectRemoteRepositorySnapshot(
+  snapshot: Awaited<ReturnType<GitHubClient['getRepositorySnapshot']>>,
   repositoryId: string,
   branch: string,
   expectedHead: string,
   localChanges: WorkingTreeChange[],
 ): Promise<RemoteRepositoryInspection> {
   if (!branch.trim()) throw new Error('A Git branch must be selected before checking remote changes.');
-  if (!expectedHead) throw new Error('The imported Git branch head is unknown. Re-import the repository before checking remote changes.');
-  const [snapshot, manifest, cachedBaseline, nodes] = await Promise.all([
-    client.getRepositorySnapshot(branch),
+  const [manifest, cachedBaseline, nodes] = await Promise.all([
     remoteManifestStore.get(repositoryId, branch),
     database.remoteFiles.where('repositoryId').equals(repositoryId).toArray(),
     database.fileNodes.where('repositoryId').equals(repositoryId).toArray(),
@@ -37,4 +35,18 @@ export async function inspectRemoteRepository(
     hasNewCommits: snapshot.headSha !== expectedHead,
     changes: compareRemoteRepository([...baselineByPath.values()], snapshot.files, localChanges),
   };
+}
+
+/** Reads GitHub's current tree metadata without downloading blobs or changing local state. */
+export async function inspectRemoteRepository(
+  client: Pick<GitHubClient, 'getRepositorySnapshot'>,
+  repositoryId: string,
+  branch: string,
+  expectedHead: string,
+  localChanges: WorkingTreeChange[],
+): Promise<RemoteRepositoryInspection> {
+  if (!branch.trim()) throw new Error('A Git branch must be selected before checking remote changes.');
+  if (!expectedHead) throw new Error('The imported Git branch head is unknown. Re-import the repository before checking remote changes.');
+  const snapshot = await client.getRepositorySnapshot(branch);
+  return inspectRemoteRepositorySnapshot(snapshot, repositoryId, branch, expectedHead, localChanges);
 }
