@@ -40,6 +40,7 @@ describe('preference defaults and migration', () => {
       restoreTabs: false,
       rememberSidebarState: true,
       sidebarOpen: false,
+      fileTreeSort: 'default',
     });
   });
 

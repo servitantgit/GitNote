@@ -3,6 +3,7 @@ import type { EditorMode } from '../editor/types';
 export type AppTheme = 'system' | 'light' | 'dark' | 'black';
 export type UiDensity = 'comfortable' | 'compact';
 export type IndentationStyle = 'tabs' | 'spaces';
+export type FileTreeSort = 'default' | 'name' | 'type';
 
 export interface AppPreferences {
   theme: AppTheme;
@@ -20,6 +21,7 @@ export interface AppPreferences {
   restoreTabs: boolean;
   rememberSidebarState: boolean;
   sidebarOpen: boolean;
+  fileTreeSort: FileTreeSort;
 }
 
 export const DEFAULT_PREFERENCES: AppPreferences = {
@@ -30,13 +32,14 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   spellcheck: false,
   backgroundSearchIndexing: true,
   outlineOpenByDefault: false, minimapOpenByDefault: false,
-  restoreTabs: true, rememberSidebarState: false, sidebarOpen: true,
+  restoreTabs: true, rememberSidebarState: false, sidebarOpen: true, fileTreeSort: 'default',
 };
 
 const THEMES = new Set<AppTheme>(['system', 'light', 'dark', 'black']);
 const DENSITIES = new Set<UiDensity>(['comfortable', 'compact']);
 const MODES = new Set<EditorMode>(['source', 'live', 'preview']);
 const TAB_WIDTHS = new Set([2, 3, 4, 8]);
+const FILE_TREE_SORTS = new Set<FileTreeSort>(['default', 'name', 'type']);
 
 function booleanOr(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback;
@@ -74,6 +77,7 @@ export function normalizePreferences(value: unknown): AppPreferences {
     restoreTabs: booleanOr(stored.restoreTabs, DEFAULT_PREFERENCES.restoreTabs),
     rememberSidebarState: booleanOr(stored.rememberSidebarState, DEFAULT_PREFERENCES.rememberSidebarState),
     sidebarOpen: booleanOr(stored.sidebarOpen, DEFAULT_PREFERENCES.sidebarOpen),
+    fileTreeSort: FILE_TREE_SORTS.has(stored.fileTreeSort as FileTreeSort) ? stored.fileTreeSort as FileTreeSort : DEFAULT_PREFERENCES.fileTreeSort,
   };
 }
 

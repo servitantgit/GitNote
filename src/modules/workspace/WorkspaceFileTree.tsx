@@ -6,7 +6,9 @@ import { MoveDestinationDialog, type MoveDestinationFolder } from './MoveDestina
 import { WorkspaceFileIcon } from './WorkspaceFileIcon';
 import { isWorkspaceSystemFile, type WorkspaceFileNode } from '../../core/domain/workspace-file-system';
 import { collectExternalDropFiles, type ExternalDropFile } from './external-drop';
+import type { FileTreeSort } from '../settings/preferences';
 import './remote-file-loading.css';
+import './file-tree-selection.css';
 
 interface Props {
   nodes: WorkspaceFileNode[];
@@ -17,6 +19,10 @@ interface Props {
   onRename: (node: WorkspaceFileNode) => void;
   onMove: (node: WorkspaceFileNode, targetParentPath: string) => void;
   onDelete: (node: WorkspaceFileNode) => void;
+  onMoveMany: (nodes: WorkspaceFileNode[], targetParentPath: string) => void;
+  onDeleteMany: (nodes: WorkspaceFileNode[]) => void;
+  sort: FileTreeSort;
+  onSortChange: (sort: FileTreeSort) => void;
   onDropExternalFiles?: (files: ExternalDropFile[], targetFolderPath: string) => void;
   disabled?: boolean;
   loadingPaths?: ReadonlySet<string>;
@@ -32,6 +38,10 @@ export function WorkspaceFileTree({
   onRename,
   onMove,
   onDelete,
+  onMoveMany,
+  onDeleteMany,
+  sort,
+  onSortChange,
   onDropExternalFiles,
   disabled = false,
   loadingPaths,
@@ -46,6 +56,9 @@ export function WorkspaceFileTree({
   const [moveNode, setMoveNode] = useState<WorkspaceFileNode | null>(null);
   const [moveReturnFocus, setMoveReturnFocus] = useState<HTMLElement | null>(null);
   const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set());
+  const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
 
   const visibleNodes = useMemo(() => nodes.filter(node => !(node.kind === 'file' && isWorkspaceSystemFile(node.name))), [nodes]);
 
@@ -121,10 +134,15 @@ export function WorkspaceFileTree({
       groups.set(node.parentPath, siblings);
     }
     for (const siblings of groups.values()) {
-      siblings.sort((a, b) => a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'folder' ? -1 : 1);
+      const extension = (node: WorkspaceFileNode) => node.kind === 'folder' ? '' : (node.name.split('.').pop() ?? '').toLocaleLowerCase();
+      siblings.sort((a, b) => {
+        if (sort === 'name') return a.name.localeCompare(b.name, 'uk') || (a.kind === b.kind ? 0 : a.kind === 'folder' ? -1 : 1);
+        if (sort === 'type') return extension(a).localeCompare(extension(b)) || a.name.localeCompare(b.name, 'uk');
+        return a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'folder' ? -1 : 1;
+      });
     }
     return groups;
-  }, [visibleNodes]);
+  }, [visibleNodes, sort]);
 
   const folderOptions = useMemo<MoveDestinationFolder[]>(() => {
     const folders: MoveDestinationFolder[] = [];
@@ -185,6 +203,19 @@ export function WorkspaceFileTree({
         : items[(index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length];
     next?.focus({ preventScroll: true });
   };
+
+  const selectedNodes = visibleNodes.filter(node => selectedPaths.has(node.path));
+  const toggleSelected = (node: WorkspaceFileNode) => setSelectedPaths(current => {
+    const next = new Set(current);
+    if (next.has(node.path)) next.delete(node.path); else next.add(node.path);
+    return next;
+  });
+  const exitSelection = () => { setSelectionMode(false); setSelectedPaths(new Set()); };
+  const selectionCheckbox = (node: WorkspaceFileNode) => selectionMode ? (
+    <label className="file-tree-select" onClick={event => event.stopPropagation()}>
+      <input type="checkbox" aria-label={`Вибрати ${node.name}`} checked={selectedPaths.has(node.path)} onChange={() => toggleSelected(node)} />
+    </label>
+  ) : null;
 
   const renderActions = (node: WorkspaceFileNode): ReactNode => {
     const menuOpen = openMenuPath === node.path;
@@ -268,6 +299,7 @@ export function WorkspaceFileTree({
         return (
           <div className="file-tree-branch" key={node.id}>
             <div className={`file-tree-entry${isDropTarget ? ' drop-target' : ''}`}>
+              {selectionCheckbox(node)}
               <button
                 type="button"
                 className={`file-tree-row folder-row${selected ? ' selected' : ''}`}
@@ -279,7 +311,7 @@ export function WorkspaceFileTree({
                 onDragOver={event => { if (!disabled) { event.preventDefault(); event.dataTransfer.dropEffect = Array.from(event.dataTransfer.types ?? []).includes('Files') ? 'copy' : 'move'; setDropTargetPath(node.path); } }}
                 onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTargetPath(null); }}
                 onDrop={event => !disabled && handleDrop(event, node.path)}
-                onClick={() => toggleFolder(node.path)}
+                onClick={() => selectionMode ? toggleSelected(node) : toggleFolder(node.path)}
                 title={node.path}
               >
                 {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -298,6 +330,7 @@ export function WorkspaceFileTree({
       const changeLabel = changeStatus === 'M' ? 'Змінено' : changeStatus === 'A' ? 'Додано' : changeStatus === 'R' ? 'Перейменовано' : '';
       return (
         <div className="file-tree-entry" key={node.id}>
+          {selectionCheckbox(node)}
           <button
             type="button"
             className={`file-tree-row file-row${selectedPath === node.parentPath ? ' in-selected-folder' : ''}${activeDocumentId === node.documentId ? ' active-file' : ''}${isLoading ? ' is-loading' : ''}${changeStatus ? ' has-change' : ''}`}
@@ -308,7 +341,7 @@ export function WorkspaceFileTree({
             draggable={!disabled && !isLoading}
             onDragStart={event => { if (isLoading) return; event.dataTransfer.setData('text/plain', node.path); event.dataTransfer.effectAllowed = 'move'; }}
             onDragEnd={() => setDropTargetPath(null)}
-            onClick={() => { closeMenu(); onOpenFile(node); }}
+            onClick={() => { closeMenu(); if (selectionMode) toggleSelected(node); else onOpenFile(node); }}
             title={isLoading ? `Завантаження ${node.path}…` : changeLabel ? `${node.path} · ${changeLabel}` : node.path}
           >
             {isLoading ? <LoaderCircle className="file-tree-loading-icon" size={15} aria-hidden="true" /> : <WorkspaceFileIcon name={node.name} />}
@@ -321,6 +354,25 @@ export function WorkspaceFileTree({
     });
 
   return <div ref={treeRef} className="workspace-file-tree" role="tree" aria-label="Файли та папки" data-testid="workspace-file-tree">
+    <div className="file-tree-toolbar">
+      <label>Сортування
+        <select aria-label="Сортування файлів" value={sort} onChange={event => onSortChange(event.target.value as FileTreeSort)}>
+          <option value="default">Папки спочатку</option>
+          <option value="name">За назвою</option>
+          <option value="type">За типом</option>
+        </select>
+      </label>
+      {!selectionMode
+        ? <button type="button" onClick={() => setSelectionMode(true)} disabled={disabled}>Вибрати</button>
+        : <button type="button" onClick={exitSelection}>Скасувати вибір</button>}
+    </div>
+    {selectionMode && (
+      <div className="file-tree-selection-bar" role="group" aria-label="Дії з вибраними елементами">
+        <span>Вибрано: {selectedNodes.length}</span>
+        <button type="button" disabled={disabled || selectedNodes.length === 0} onClick={() => setBulkMoveOpen(true)}>Перемістити</button>
+        <button type="button" className="danger" disabled={disabled || selectedNodes.length === 0} onClick={() => { const nodes = selectedNodes; exitSelection(); onDeleteMany(nodes); }}>Видалити</button>
+      </div>
+    )}
     <div className={`file-tree-entry root-entry${dropTargetPath === '' ? ' drop-target' : ''}`}>
       <button
         type="button"
@@ -337,6 +389,21 @@ export function WorkspaceFileTree({
     </div>
     {renderLevel('', 0)}
     {visibleNodes.length === 0 && <div className="file-tree-empty">Папка порожня</div>}
+    {bulkMoveOpen && selectedNodes.length > 0 && (
+      <MoveDestinationDialog
+        node={selectedNodes[0]}
+        nodes={selectedNodes}
+        folders={folderOptions}
+        returnFocusTo={null}
+        onCancel={() => setBulkMoveOpen(false)}
+        onConfirm={targetParentPath => {
+          const nodes = selectedNodes;
+          setBulkMoveOpen(false);
+          exitSelection();
+          onMoveMany(nodes, targetParentPath);
+        }}
+      />
+    )}
     {moveNode && (
       <MoveDestinationDialog
         node={moveNode}
