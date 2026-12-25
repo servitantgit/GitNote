@@ -108,4 +108,14 @@ describe('Working Tree commit plan', () => {
       { path: 'docs/readme.md', action: 'write', contentBase64: 'bmV3IGxvY2FsIGNvbnRlbnQ=', mode: '100644' },
     ]);
   });
+  it('refuses .git destinations but allows deleting them', async () => {
+    await expect(buildWorkingTreeCommitPlan([
+      { id: 'added:git', kind: 'added', documentId: 'gitdoc', documentKind: 'binary', path: '.git/config' },
+    ], baseline, [])).rejects.toThrow('.git/config');
+    const plan = await buildWorkingTreeCommitPlan([
+      { id: 'deleted:git', kind: 'deleted', documentId: 'gitdoc', documentKind: 'binary', path: '.git/config', baseSha: 'git-blob' },
+    ], baseline, []);
+    expect(plan.changes).toEqual([{ path: '.git/config', action: 'delete' }]);
+  });
+
 });

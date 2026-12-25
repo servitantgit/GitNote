@@ -468,6 +468,11 @@ export function App() {
     setWorkspaceDialog({ ...options, id: ++workspaceDialogSequenceRef.current, type: 'version-choice' });
   }), []);
 
+  const requestWorkspaceChoice = useCallback((options: Omit<Extract<WorkspaceActionDialogRequest, { type: 'choice' }>, 'id' | 'type'>) => new Promise<string | null>(resolve => {
+    workspaceDialogResolverRef.current = result => resolve(typeof result === 'string' ? result : null);
+    setWorkspaceDialog({ ...options, id: ++workspaceDialogSequenceRef.current, type: 'choice' });
+  }), []);
+
   type StaleConflict = (typeof staleConflicts)[number];
 
   const removeStaleConflict = useCallback((documentId: string) => {
@@ -1062,6 +1067,7 @@ export function App() {
   ]);
 
   const treeOperationsDependencies = useMemo(() => ({
+    localRepositoryId: LOCAL_REPOSITORY_ID,
     getContext: () => ({
       activeRepositoryId,
       fileNodes,
@@ -1279,6 +1285,7 @@ export function App() {
     removeBinaryDocument: (id: string) => binaryDocumentSource.remove(id),
     refreshFileNodes,
     requestConfirmation: requestWorkspaceConfirmation,
+    requestChoice: requestWorkspaceChoice,
     openTab: workspaceSession.commands.openTab,
     closeTab: workspaceSession.commands.closeTab,
     persistWorkspace: () => { void persistWorkspace(); },
@@ -1288,7 +1295,7 @@ export function App() {
   }), [
     saveState, activeRepositoryId, activeRepository, selectedFolderPath, binaryDocumentRecords,
     activeBinaryDocument, workingTreeCommitting, refreshFileNodes, requestWorkspaceConfirmation,
-    workspaceSession.commands, persistWorkspace,
+    requestWorkspaceChoice, workspaceSession.commands, persistWorkspace,
   ]);
 
   const githubCommitWorkflowsDependencies = useMemo(() => ({
@@ -1316,6 +1323,8 @@ export function App() {
     refreshWorkingTree,
     readWorkingTree,
     requestCommitMessage: requestWorkspacePrompt,
+    listAttachmentsByIds: (ids: string[]) => noteAttachmentStore.listByIds(ids),
+    requestConfirmation: requestWorkspaceConfirmation,
     runCommit: workingTree.runCommit,
     registerRepository: workspaceSession.commands.registerRepository,
     persistWorkspace: () => { void persistWorkspace(); },
@@ -1334,7 +1343,7 @@ export function App() {
   }), [
     workspace, activeRepositoryId, activeRepository, binaryDocumentRecords, binaryUiState, saveState,
     workingTreeCommitting, flushPendingNoteSaves, refreshWorkingTree, requestWorkspacePrompt,
-    workingTree.runCommit, workspaceSession.commands.registerRepository, persistWorkspace,
+    requestWorkspaceConfirmation, workingTree.runCommit, workspaceSession.commands.registerRepository, persistWorkspace,
     setNotes, setBinaryDocumentRecords, setBinaryUiState, setStorageError, setWorkingTreeNotice, setWorkingTreeError,
   ]);
 
@@ -2053,6 +2062,7 @@ export function App() {
         attachments={{
           note: activeNote,
           open: Boolean(activeNote && attachmentsNoteId === activeNote.id),
+          isGitHubWorkspace: Boolean(activeNote && activeNote.repositoryId !== LOCAL_REPOSITORY_ID),
           onClose: () => setAttachmentsNoteId(null),
         }}
         search={{

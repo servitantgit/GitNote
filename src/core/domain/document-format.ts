@@ -1,3 +1,4 @@
+import { classifySensitiveWorkspacePath } from './sensitive-path';
 export type DocumentFormatId =
   | 'markdown' | 'html' | 'docx' | 'xlsx' | 'pptx' | 'pdf' | 'text'
   | 'csv' | 'image' | 'audio' | 'video' | 'archive' | 'unknown';
@@ -54,7 +55,7 @@ export const PLAIN_TEXT_FILE_NAMES = [
   '.dockerignore', '.containerignore', '.npmignore', '.prettierignore',
   '.eslintignore', '.helmignore', '.gcloudignore', '.vercelignore',
   '.stylelintignore', '.markdownlintignore', '.bazelignore',
-  '.editorconfig', '.npmrc', '.nvmrc', '.node-version', '.python-version',
+  '.editorconfig', '.npmrc', '.netrc', '.envrc', '.pypirc', '.git-credentials', '.nvmrc', '.node-version', '.python-version',
   '.ruby-version', '.tool-versions', '.env', '.env.example', '.env.sample',
   '.env.template', '.env.dist',
   '.prettierrc', '.eslintrc', '.babelrc', '.stylelintrc', '.browserslistrc',
@@ -116,11 +117,7 @@ function baseNameOf(fileName: string): string {
  * the workspace, but their contents must not be copied into the search index.
  */
 export function isSensitivePlainTextFileName(fileName: string): boolean {
-  const name = baseNameOf(fileName);
-  if (name === '.npmrc' || name === '.pypirc' || name === '.netrc' || name === '.envrc') return true;
-  if (name === '.env') return true;
-  return name.startsWith('.env.')
-    && !['.env.example', '.env.sample', '.env.template', '.env.dist'].includes(name);
+  return classifySensitiveWorkspacePath(fileName) !== null;
 }
 
 /** Formats whose bytes are plain text in the dedicated editor (CSV/TSV included). */

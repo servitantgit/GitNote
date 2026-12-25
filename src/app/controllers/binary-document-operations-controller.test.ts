@@ -55,6 +55,7 @@ function createHarness(overrides: Partial<BinaryDocumentOperationsDependencies> 
     removeBinaryDocument: vi.fn().mockResolvedValue(undefined),
     refreshFileNodes: vi.fn().mockResolvedValue(undefined),
     requestConfirmation: vi.fn().mockResolvedValue(true),
+    requestChoice: vi.fn().mockResolvedValue('skip'),
     openTab: vi.fn(),
     closeTab: vi.fn(),
     persistWorkspace: vi.fn(),
@@ -198,4 +199,101 @@ describe('binary document operations controller', () => {
     expect(harness.dependencies.setStorageNotice).toHaveBeenCalledWith(expect.stringContaining('Імпортовано файлів: 2'));
     expect(harness.dependencies.setStorageNotice).toHaveBeenCalledWith(expect.stringContaining('Пропущено: 1'));
   });
+  const githubContext = {
+    saveState: 'saved' as const,
+    activeRepositoryId: 'owner/repo',
+    activeRepository: { id: 'owner/repo', owner: 'owner', name: 'repo', defaultBranch: 'main', selectedBranch: 'main', isPrivate: false },
+    selectedBranch: 'main',
+    defaultBranch: 'main',
+    selectedFolderPath: '',
+    binaryDocuments: {},
+    activeDocument: null,
+    workingTreeCommitting: false,
+  };
+  const dropFiles = [
+    { file: new File(['a'], 'a.md'), relativePath: 'a.md' },
+    { file: new File(['s'], '.env'), relativePath: '.env' },
+    { file: new File(['g'], 'config'), relativePath: '.git/config' },
+    { file: new File(['k'], 'key.pem'), relativePath: 'key.pem' },
+  ];
+
+  it('quarantines sensitive drop files in a GitHub workspace: skip imports the rest only', async () => {
+    const harness = createHarness({
+      getContext: vi.fn(() => githubContext),
+      canImport: vi.fn(name => name.endsWith('.md') || name === '.env' || name === 'config'),
+      requestChoice: vi.fn().mockResolvedValue('skip'),
+    });
+    await harness.controller.importExternalFiles(dropFiles, '');
+    const choice = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(choice.details).toContain('.env');
+    expect(choice.details).toContain('.git/config');
+    expect(choice.details).toContain('key.pem');
+    expect(choice.message).toContain('публічний');
+    expect(harness.dependencies.createBinaryDocument).toHaveBeenCalledTimes(1);
+    expect(harness.dependencies.createFolder).not.toHaveBeenCalled();
+    expect(harness.dependencies.setStorageNotice).toHaveBeenCalledWith(
+      expect.stringContaining('Пропущено схоже на секрети'),
+    );
+  });
+
+  it('imports confirmable sensitive files only after explicit include, never .git or keys', async () => {
+    const harness = createHarness({
+      getContext: vi.fn(() => githubContext),
+      canImport: vi.fn(name => name.endsWith('.md') || name === '.env' || name === 'config'),
+      requestChoice: vi.fn().mockResolvedValue('include'),
+    });
+    await harness.controller.importExternalFiles(dropFiles, '');
+    const created = (harness.dependencies.createBinaryDocument as ReturnType<typeof vi.fn>).mock.calls
+      .map(call => call[1]);
+    expect(created).toEqual(['a.md', '.env']);
+  });
+
+  it('cancel creates nothing at all, including folders', async () => {
+    const harness = createHarness({
+      getContext: vi.fn(() => githubContext),
+      canImport: vi.fn(() => true),
+      requestChoice: vi.fn().mockResolvedValue(null),
+    });
+    await harness.controller.importExternalFiles(dropFiles, 'Docs');
+    expect(harness.dependencies.createBinaryDocument).not.toHaveBeenCalled();
+    expect(harness.dependencies.createFolder).not.toHaveBeenCalled();
+  });
+
+  it('local workspace imports confirmable files with a named notice and no dialog', async () => {
+    const harness = createHarness({
+      canImport: vi.fn(name => name.endsWith('.md') || name === '.env' || name === 'config'),
+    });
+    await harness.controller.importExternalFiles(dropFiles, 'Documents');
+    expect(harness.dependencies.requestChoice).not.toHaveBeenCalled();
+    const created = (harness.dependencies.createBinaryDocument as ReturnType<typeof vi.fn>).mock.calls
+      .map(call => call[1]);
+    expect(created).toEqual(['Documents/a.md', 'Documents/.env']);
+    expect(harness.dependencies.setStorageNotice).toHaveBeenCalledWith(
+      expect.stringContaining('Схоже на секрети'),
+    );
+  });
+
+  it('.env.example imports without any dialog in a GitHub workspace', async () => {
+    const harness = createHarness({
+      getContext: vi.fn(() => githubContext),
+      canImport: vi.fn(() => true),
+    });
+    await harness.controller.importExternalFiles(
+      [{ file: new File(['x'], '.env.example'), relativePath: '.env.example' }], '',
+    );
+    expect(harness.dependencies.requestChoice).not.toHaveBeenCalled();
+    expect(harness.dependencies.createBinaryDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it('single-file picker .env in a GitHub workspace goes through the same choice', async () => {
+    const harness = createHarness({
+      getContext: vi.fn(() => ({ ...githubContext, selectedFolderPath: '' })),
+      canImport: vi.fn(() => true),
+      requestChoice: vi.fn().mockResolvedValue('skip'),
+    });
+    await harness.controller.importBinaryDocument(new File(['s'], '.env'));
+    expect(harness.dependencies.requestChoice).toHaveBeenCalledOnce();
+    expect(harness.dependencies.createBinaryDocument).not.toHaveBeenCalled();
+  });
+
 });
