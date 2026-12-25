@@ -300,3 +300,20 @@ test('background indexing off does not fetch unopened GitHub files until explici
   await expect(page.getByRole('dialog', { name: 'Пошук у робочому просторі' })).toContainText('README.md');
   expect(blobRequests).toEqual(['/repos/owner/notes/git/blobs/readme-blob']);
 });
+
+test('downloads a ZIP backup of the local workspace from Settings', async ({ page }) => {
+  await openSettings(page);
+  const dialog = page.getByRole('dialog', { name: 'Налаштування' });
+  await expect(dialog.getByText(/GitHub-робочі простори, налаштування й токени до архіву не входять/)).toBeVisible();
+  const downloadPromise = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Завантажити резервну копію (.zip)' }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/^gitnotes-local-backup-\d{4}-\d{2}-\d{2}-\d{4}\.zip$/);
+  const stream = await download.createReadStream();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  const bytes = Buffer.concat(chunks);
+  expect(bytes.subarray(0, 2).toString()).toBe('PK');
+  expect(bytes.toString('utf8')).toContain('backup-manifest.json');
+  await expect(dialog.getByRole('status')).toContainText('Архів завантажено');
+});
