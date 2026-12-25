@@ -34,6 +34,7 @@ export interface AppOverlaysProps {
     preferences: AppPreferences;
     onChange: (next: AppPreferences) => void;
     onReset: () => void;
+    onDownloadLocalBackup: () => Promise<string>;
     onClose: () => void;
   };
   attachments: {
@@ -60,7 +61,7 @@ export function AppOverlays({ repository, workspaceAction, linkRewriteProgress, 
       {workspaceAction.request && <WorkspaceActionDialog key={workspaceAction.request.id} request={workspaceAction.request} onResolve={workspaceAction.onResolve} />}
       {linkRewriteProgress && <WorkspaceActionDialog key={linkRewriteProgress.id} request={linkRewriteProgress} onResolve={() => undefined} />}
       {help.open && <HelpDialog onClose={help.onClose} />}
-      {settings.open && <SettingsDialog preferences={settings.preferences} onChange={settings.onChange} onReset={settings.onReset} onClose={settings.onClose} />}
+      {settings.open && <SettingsDialog preferences={settings.preferences} onChange={settings.onChange} onReset={settings.onReset} onDownloadLocalBackup={settings.onDownloadLocalBackup} onClose={settings.onClose} />}
       {attachments.open && attachments.note && <NoteAttachmentsDialog key={attachments.note.id} noteId={attachments.note.id} noteTitle={attachments.note.title} localOnlyWarning={attachments.isGitHubWorkspace} onClose={attachments.onClose} />}
       {search.open && (
         <Suspense fallback={<div className="workspace-search-loading" role="status">Завантаження пошуку…</div>}>

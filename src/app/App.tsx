@@ -2085,7 +2085,29 @@ export function App() {
         workspaceAction={{ request: workspaceDialog, onResolve: resolveWorkspaceDialog }}
         linkRewriteProgress={linkRewriteProgress}
         help={{ open: helpOpen, onClose: () => setHelpOpen(false) }}
-        settings={{ open: settingsOpen, preferences, onChange: updatePreferences, onReset: resetPreferences, onClose: () => setSettingsOpen(false) }}
+        settings={{
+          open: settingsOpen, preferences, onChange: updatePreferences, onReset: resetPreferences,
+          onDownloadLocalBackup: async () => {
+            await flushPendingNoteSaves();
+            const dirtyLocalBinary = Object.values(binaryDocumentRecordsRef.current)
+              .filter(document => document.repositoryId === LOCAL_REPOSITORY_ID && binaryUiStateRef.current[document.id]?.dirty);
+            const results = await Promise.allSettled(dirtyLocalBinary.map(document => requestBinarySave(document.id, false)));
+            const failure = results.find(result => result.status === 'rejected');
+            if (failure?.status === 'rejected') throw new Error('Не вдалося зберегти відкритий локальний документ перед архівуванням. Резервну копію не створено.');
+            const backup = await import('../modules/backup/local-workspace-backup');
+            const snapshot = await backup.loadLocalWorkspaceBackupSnapshot();
+            const { blob, summary } = await backup.buildLocalWorkspaceBackup(snapshot);
+            const { downloadDocument } = await import('../modules/documents/document-download');
+            downloadDocument(blob, backup.localBackupFileName());
+            const warnings = [
+              summary.renamedCount ? `перейменовано через конфлікти назв: ${summary.renamedCount}` : '',
+              summary.missingAttachmentCount ? `посилань на відсутні вкладення: ${summary.missingAttachmentCount}` : '',
+              summary.missingDocumentCount ? `записів дерева без документа: ${summary.missingDocumentCount}` : '',
+            ].filter(Boolean).join('; ');
+            return `Архів завантажено: файлів ${summary.fileCount}, вкладень ${summary.attachmentCount}, папок ${summary.folderCount}, розмір ${Math.max(1, Math.round(summary.archiveSize / 1024))} КБ.${warnings ? ` Увага: ${warnings}. Деталі — у manifest всередині ZIP.` : ''}`;
+          },
+          onClose: () => setSettingsOpen(false),
+        }}
         attachments={{
           note: activeNote,
           open: Boolean(activeNote && attachmentsNoteId === activeNote.id),

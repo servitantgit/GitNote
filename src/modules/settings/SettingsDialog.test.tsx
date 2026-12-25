@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PREFERENCES } from './preferences';
 import { SettingsDialog } from './SettingsDialog';
@@ -10,6 +10,7 @@ function renderDialog(overrides: Partial<Parameters<typeof SettingsDialog>[0]> =
     preferences: { ...DEFAULT_PREFERENCES },
     onChange: vi.fn(),
     onReset: vi.fn(),
+    onDownloadLocalBackup: vi.fn(async () => 'Архів завантажено'),
     onClose: vi.fn(),
     ...overrides,
   };
@@ -59,5 +60,16 @@ describe('SettingsDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Скинути налаштування' }));
     fireEvent.click(screen.getByRole('button', { name: 'Так, скинути' }));
     expect(props.onReset).toHaveBeenCalledOnce();
+  });
+});
+
+describe('SettingsDialog local backup', () => {
+  it('shows scope, secret warning and completion summary', async () => {
+    const props = renderDialog();
+    expect(screen.getByText(/GitHub-робочі простори, налаштування й токени до архіву не входять/)).toBeTruthy();
+    expect(screen.getByText(/\.env чи інші секрети/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Завантажити резервну копію (.zip)' }));
+    expect(await screen.findByText('Архів завантажено')).toBeTruthy();
+    expect(props.onDownloadLocalBackup).toHaveBeenCalledOnce();
   });
 });

@@ -1,5 +1,5 @@
 import { useState, type KeyboardEvent, type MouseEvent } from 'react';
-import { RotateCcw, Settings, X } from 'lucide-react';
+import { Download, RotateCcw, Settings, X } from 'lucide-react';
 import { useModalDialog } from '../../shared/ui/use-modal-dialog';
 import type { AppPreferences } from './preferences';
 import './settings.css';
@@ -8,6 +8,7 @@ interface Props {
   preferences: AppPreferences;
   onChange: (preferences: AppPreferences) => void;
   onReset: () => void;
+  onDownloadLocalBackup: () => Promise<string>;
   onClose: () => void;
 }
 
@@ -21,9 +22,12 @@ type BooleanPreference =
   | 'restoreTabs'
   | 'rememberSidebarState';
 
-export function SettingsDialog({ preferences, onChange, onReset, onClose }: Props) {
+export function SettingsDialog({ preferences, onChange, onReset, onDownloadLocalBackup, onClose }: Props) {
   const dialogRef = useModalDialog<HTMLElement>();
   const [confirmingReset, setConfirmingReset] = useState(false);
+  const [backupState, setBackupState] = useState<'idle' | 'working'>('idle');
+  const [backupMessage, setBackupMessage] = useState('');
+  const [backupError, setBackupError] = useState('');
 
   function update<K extends keyof AppPreferences>(key: K, value: AppPreferences[K]) {
     onChange({ ...preferences, [key]: value });
@@ -111,6 +115,19 @@ export function SettingsDialog({ preferences, onChange, onReset, onClose }: Prop
             {checkbox('restoreTabs', 'Відновлювати відкриті вкладки після запуску')}
             {checkbox('rememberSidebarState', 'Запам’ятовувати стан бічної панелі')}
             <p className="settings-note">Якщо відновлення вкладок вимкнене, документи залишаються у сховищі, але попередні вкладки не відкриваються автоматично.</p>
+          </section>
+
+          <section className="settings-section" aria-labelledby="settings-local-backup">
+            <h3 id="settings-local-backup">Локальний робочий простір</h3>
+            <p className="settings-note">Завантажте всі локальні файли, папки й вкладення одним ZIP-архівом. GitHub-робочі простори, налаштування й токени до архіву не входять. Якщо в локальному просторі є .env чи інші секрети, вони теж потраплять до ZIP — зберігайте архів обережно.</p>
+            <button type="button" className="settings-reset-button" disabled={backupState === 'working'} onClick={async () => {
+              setBackupState('working'); setBackupMessage(''); setBackupError('');
+              try { setBackupMessage(await onDownloadLocalBackup()); }
+              catch (error) { setBackupError(error instanceof Error ? error.message : 'Не вдалося створити резервну копію.'); }
+              finally { setBackupState('idle'); }
+            }}><Download size={15} />{backupState === 'working' ? 'Створення архіву…' : 'Завантажити резервну копію (.zip)'}</button>
+            {backupMessage && <p className="settings-note" role="status">{backupMessage}</p>}
+            {backupError && <p className="settings-note" role="alert">{backupError}</p>}
           </section>
 
           <section className="settings-section settings-reset" aria-labelledby="settings-reset">
