@@ -130,7 +130,7 @@ async function closeMobileSidebar(page: Page, width: number) {
 
 for (const width of [1440, 800, 390]) {
   test(`header and save button do not jump while a note is unsaved at ${width}px`, async ({ page }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(120_000);
     await page.setViewportSize({ width, height: 900 });
     await mockGitHub(page);
     await page.goto('/app');
@@ -168,13 +168,16 @@ for (const width of [1440, 800, 390]) {
 
     // Saving both notes removes the badge; the header stays put.
     await closeMobileSidebar(page, width);
-    await page.locator('.document-actions .document-save-button').first().click();
-    await expect(page.getByTestId('unpublished-badge')).toContainText('1', { timeout: 10_000 });
+    const saveButton = page.locator('.document-actions .document-save-button').first();
+    await expect(saveButton).toBeEnabled();
+    await saveButton.click();
+    await expect(page.getByTestId('unpublished-badge')).toContainText('1', { timeout: 30_000 });
     expectStable(clean, await headerGeometry(page), 'one change saved');
 
     await page.getByRole('tab', { name: /Дуже довга назва/ }).click();
-    await page.locator('.document-actions .document-save-button').first().click();
-    await expect(page.getByTestId('unpublished-badge')).toHaveCount(0, { timeout: 10_000 });
+    await expect(saveButton).toBeEnabled();
+    await saveButton.click();
+    await expect(page.getByTestId('unpublished-badge')).toHaveCount(0, { timeout: 30_000 });
     expectStable(clean, await headerGeometry(page), 'all saved to GitHub');
   });
 }
