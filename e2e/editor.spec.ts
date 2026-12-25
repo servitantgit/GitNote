@@ -1406,7 +1406,7 @@ test('stores binary workspace documents as Blobs and updates their VFS lifecycle
     const stored = await binaryDocumentSource.read(id);
     const originalText = await stored.content.text();
     const replacement = new Blob(['edited office bytes'], { type: original.type });
-    await binaryDocumentSource.write(id, replacement);
+    await binaryDocumentSource.write(id, replacement, { updatedAt: stored.updatedAt, baseSha: stored.baseSha, syncState: stored.syncState, path: stored.path });
     await workspaceFileSystem.rename(repositoryId, `${folder}/Quarterly report.docx`, 'Final report.docx');
     const renamed = await binaryDocumentSource.read(id);
     const nodeAfterRename = await database.fileNodes.where('[repositoryId+path]')

@@ -77,6 +77,7 @@ export interface WorkspaceTreeOperationsDependencies {
   setLinkRewriteProgress(progress: RemoteMarkdownLinkRewriteProgress | null): void;
   setStorageNotice(value: string | null): void;
   readNotes(paths?: string[]): Promise<DocumentRecord[]>;
+  readBinaryDocument?(id: string): Promise<BinaryDocumentRecord>;
   commands: WorkspaceTreeCommands;
   deleteEditorState(documentId: string): void;
   deleteScrollPosition(documentId: string): void;
@@ -107,7 +108,13 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
     updatedNotePaths: string[],
   ): Promise<void> => {
     const context = dependencies.getContext();
-    const paths = [...new Set(updatedNotePaths)];
+    // Relocation bumps updatedAt in storage; refresh every moved note, not
+    // only link-rewritten ones, or the next edit looks like a stale window.
+    const movedNotePaths = context.notes.flatMap(note => {
+      const nextPath = note.path ? pathChanges.get(note.path) : undefined;
+      return nextPath ? [nextPath] : [];
+    });
+    const paths = [...new Set([...updatedNotePaths, ...movedNotePaths])];
     const refreshedNotes = paths.length ? await dependencies.readNotes(paths) : [];
     const refreshedByPath = new Map(refreshedNotes.flatMap(note =>
       note.path ? [[note.path, note] as const] : [],
@@ -127,7 +134,17 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
         dependencies.commands.updateTab(`binary:${document.id}`, { title: workspacePathName(nextPath) });
       }
     }
+    const movedBinary = Object.values(context.binaryDocuments).filter(document =>
+      document.path && pathChanges.has(document.path));
+    const refreshedBinary = dependencies.readBinaryDocument
+      ? await Promise.all(movedBinary.map(document =>
+        dependencies.readBinaryDocument!(document.id).catch(() => null)))
+      : [];
+    const refreshedById = new Map(refreshedBinary.flatMap(document =>
+      document ? [[document.id, document] as const] : []));
     dependencies.setBinaryDocuments(current => Object.fromEntries(Object.entries(current).map(([id, document]) => {
+      const refreshed = refreshedById.get(id);
+      if (refreshed) return [id, refreshed];
       const nextPath = document.path ? pathChanges.get(document.path) : undefined;
       return nextPath
         ? [id, { ...document, path: nextPath, title: workspacePathName(nextPath) }]

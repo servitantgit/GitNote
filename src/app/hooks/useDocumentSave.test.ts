@@ -257,4 +257,57 @@ describe('useDocumentSave', () => {
     expect(result.current.documentStatuses[item.id]).toBe('error');
   });
 
+  it('fixes the expected stored version on the first edit only', () => {
+    const { result } = renderHook(() => useDocumentSave());
+    const opened = { updatedAt: 10, baseSha: 'sha-a', syncState: 'clean' as const, path: 'a.md' };
+    const editedSnapshot = { updatedAt: 11, baseSha: 'sha-a', syncState: 'dirty' as const, path: 'a.md' };
+    act(() => {
+      result.current.markContentDirty('note-a', opened);
+      result.current.markContentDirty('note-a', editedSnapshot);
+      result.current.markTitleDirty('note-a', editedSnapshot);
+    });
+    expect(result.current.getPersistedVersion('note-a')).toEqual(opened);
+
+    const saved = { updatedAt: 12, baseSha: 'sha-a', syncState: 'dirty' as const, path: 'a.md' };
+    act(() => result.current.rememberPersistedVersion('note-a', saved));
+    // Still dirty: a background refresh must not move the expected version.
+    expect(result.current.getPersistedVersion('note-a')).toEqual(opened);
+    act(() => result.current.rememberPersistedVersion('note-a', saved, true));
+    expect(result.current.getPersistedVersion('note-a')).toEqual(saved);
+  });
+
+  it('pauses and resumes one note without touching the others', () => {
+    const { result } = renderHook(() => useDocumentSave());
+    act(() => result.current.pauseNoteSave('note-a'));
+    expect(result.current.pausedNoteIds.has('note-a')).toBe(true);
+    expect(result.current.pausedNoteIdsRef.current.has('note-a')).toBe(true);
+    act(() => result.current.resumeNoteSave('note-a'));
+    expect(result.current.pausedNoteIds.has('note-a')).toBe(false);
+  });
+
+  it('saves the healthy notes when one autosave fails', async () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useDocumentSave());
+    const stale = { id: 'note-stale' };
+    const healthy = { id: 'note-healthy' };
+    const onSaved = vi.fn((item: { id: string }) => result.current.clearDirty(item.id));
+    const onError = vi.fn();
+    act(() => {
+      result.current.markContentDirty(stale.id);
+      result.current.markContentDirty(healthy.id);
+      result.current.scheduleAutosave(
+        [stale, healthy],
+        async item => { if (item.id === stale.id) throw new Error('stale'); },
+        onSaved,
+        onError,
+      );
+    });
+    await act(async () => { await vi.runAllTimersAsync(); });
+    expect(onSaved).toHaveBeenCalledWith(healthy);
+    expect(result.current.dirtyNoteIds.current.has(healthy.id)).toBe(false);
+    expect(result.current.dirtyNoteIds.current.has(stale.id)).toBe(true);
+    expect(onError).toHaveBeenCalledOnce();
+    vi.useRealTimers();
+  });
+
 });

@@ -7,6 +7,7 @@ import {
   type WorkspaceRenameResult,
 } from '../../core/domain/workspace-rename';
 import type { WorkspaceNodeKind } from '../../core/domain/workspace-file-system';
+import { unifiedDiff } from './text-diff';
 import './workspace-action-dialog.css';
 
 type PromptRequest = {
@@ -44,6 +45,9 @@ type VersionChoiceRequest = {
   details?: string;
   localLabel: string;
   remoteLabel: string;
+  cancelLabel?: string;
+  autofocus?: 'local' | 'remote' | 'cancel';
+  diff?: { beforeLabel: string; afterLabel: string; before: string; after: string };
 };
 
 type ConfirmRequest = {
@@ -289,10 +293,22 @@ export function WorkspaceActionDialog({ request, onResolve }: Props) {
           <div className="workspace-action-content">
             <p>{request.message}</p>
             {request.details && <p className="workspace-action-details">{request.details}</p>}
+            {request.diff && (request.diff.before === request.diff.after
+              ? <p className="workspace-action-details">Текст обох версій однаковий; різняться назва, шлях або стан збереження.</p>
+              : <div className="workspace-action-diff" role="region" aria-label="Порівняння версій">
+                  <div className="workspace-action-diff-line hunk"><code>--- {request.diff.beforeLabel}</code></div>
+                  <div className="workspace-action-diff-line hunk"><code>+++ {request.diff.afterLabel}</code></div>
+                  {unifiedDiff(request.diff.before, request.diff.after).slice(0, 300).map((line, index) => (
+                    <div key={index} className={`workspace-action-diff-line ${line.kind}`}><code>{line.text}</code></div>
+                  ))}
+                  {unifiedDiff(request.diff.before, request.diff.after).length > 300 && (
+                    <p className="workspace-action-details">Показано перші 300 рядків порівняння.</p>
+                  )}
+                </div>)}
             <footer className="workspace-action-footer">
-              <button type="button" className="secondary" data-modal-autofocus onClick={() => onResolve('local')}>{request.localLabel}</button>
-              <button type="button" className="primary" onClick={() => onResolve('remote')}>{request.remoteLabel}</button>
-              <button type="button" className="secondary" onClick={() => onResolve(null)}>Скасувати</button>
+              <button type="button" className="secondary" data-modal-autofocus={!request.autofocus || request.autofocus === 'local' ? true : undefined} onClick={() => onResolve('local')}>{request.localLabel}</button>
+              <button type="button" className="primary" data-modal-autofocus={request.autofocus === 'remote' ? true : undefined} onClick={() => onResolve('remote')}>{request.remoteLabel}</button>
+              <button type="button" className="secondary" data-modal-autofocus={request.autofocus === 'cancel' ? true : undefined} onClick={() => onResolve(null)}>{request.cancelLabel ?? 'Скасувати'}</button>
             </footer>
           </div>
         ) : (

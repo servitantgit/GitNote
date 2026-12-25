@@ -1,4 +1,14 @@
-import type { BinaryDocumentRecord, BinaryDocumentSource, DocumentMeta, MutableDocumentSource } from '../../core/domain/document-source';
+import {
+  documentVersionOf,
+  sameDocumentVersion,
+  StaleDocumentWriteError,
+  type BinaryDocumentRecord,
+  type BinaryDocumentSource,
+  type DocumentMeta,
+  type DocumentVersion,
+  type DocumentWriteResult,
+  type MutableDocumentSource,
+} from '../../core/domain/document-source';
 import { database, type GitNotesDatabase } from './database';
 import { indexWorkspaceMarkdownNote, removeWorkspaceMarkdownIndexNote } from './workspace-link-index-store';
 
@@ -17,28 +27,34 @@ export class LocalIndexedDbDocumentSource implements MutableDocumentSource {
     return { content: note.content, baseSha: note.baseSha };
   }
 
-  async write(id: string, content: string, baseSha?: string): Promise<{ sha?: string }> {
-    const note = await this.database.notes.get(id);
-    if (!note) throw new Error(`Document not found: ${id}`);
-    note.content = content;
-    if (baseSha !== undefined) note.baseSha = baseSha;
-    // This adapter represents local storage, not a remote Git working tree.
-    note.syncState = note.syncState === 'conflict' ? 'conflict' : note.baseSha ? 'dirty' : 'local';
-    note.updatedAt = Math.max(Date.now(), note.updatedAt + 1);
-    if (this.database === database) {
-      await database.transaction(
-        'rw', database.notes, database.workspaceLinkIndex,
-        database.workspaceLinkDependencies, database.workspaceLinkIndexVersions,
-        database.remoteManifests,
-        async () => {
-          await database.notes.put(note);
-          await indexWorkspaceMarkdownNote(note);
-        },
-      );
-    } else {
-      await this.database.notes.put(note);
-    }
-    return {};
+  async write(id: string, content: string, expected: DocumentVersion): Promise<DocumentWriteResult> {
+    return this.writeNote(id, { content }, expected);
+  }
+
+  async writeNote(
+    id: string,
+    updates: { content?: string; title?: string },
+    expected: DocumentVersion,
+  ): Promise<DocumentWriteResult> {
+    const db = this.database;
+    const tables = db === database
+      ? [db.notes, db.workspaceLinkIndex, db.workspaceLinkDependencies, db.workspaceLinkIndexVersions, db.remoteManifests]
+      : [db.notes];
+    return db.transaction('rw', tables, async () => {
+      const note = await db.notes.get(id);
+      if (!note || !sameDocumentVersion(documentVersionOf(note), expected)) {
+        throw new StaleDocumentWriteError(id, expected, note ?? null);
+      }
+      if (updates.content !== undefined) note.content = updates.content;
+      if (updates.title !== undefined) note.title = updates.title;
+      // baseSha belongs to the stored record: a stale window must never roll
+      // back the baseline another window committed.
+      note.syncState = note.syncState === 'conflict' ? 'conflict' : note.baseSha ? 'dirty' : 'local';
+      note.updatedAt = Math.max(Date.now(), note.updatedAt + 1);
+      await db.notes.put(note);
+      if (db === database) await indexWorkspaceMarkdownNote(note);
+      return { version: documentVersionOf(note) };
+    });
   }
 
   async remove(id: string): Promise<void> {
@@ -81,13 +97,6 @@ export class LocalIndexedDbDocumentSource implements MutableDocumentSource {
     }
   }
 
-  async rename(id: string, title: string): Promise<void> {
-    const note = await this.database.notes.get(id);
-    if (!note) throw new Error(`Document not found: ${id}`);
-    note.title = title;
-    note.updatedAt = Math.max(Date.now(), note.updatedAt + 1);
-    await this.database.notes.put(note);
-  }
 }
 
 /** The single active workspace uses one shared local document database. */
@@ -108,17 +117,21 @@ export class LocalIndexedDbBinaryDocumentSource implements BinaryDocumentSource 
     return document;
   }
 
-  async write(id: string, content: Blob, baseSha?: string): Promise<{ sha?: string }> {
-    const document = await this.database.binaryDocuments.get(id);
-    if (!document) throw new Error(`Binary document not found: ${id}`);
-    document.content = content;
-    document.size = content.size;
-    document.mediaType = content.type || document.mediaType;
-    if (baseSha !== undefined) document.baseSha = baseSha;
-    document.syncState = document.syncState === 'conflict' ? 'conflict' : document.baseSha ? 'dirty' : 'local';
-    document.updatedAt = Math.max(Date.now(), document.updatedAt + 1);
-    await this.database.binaryDocuments.put(document);
-    return {};
+  async write(id: string, content: Blob, expected: DocumentVersion): Promise<DocumentWriteResult> {
+    const db = this.database;
+    return db.transaction('rw', db.binaryDocuments, async () => {
+      const document = await db.binaryDocuments.get(id);
+      if (!document || !sameDocumentVersion(documentVersionOf(document), expected)) {
+        throw new StaleDocumentWriteError(id, expected, document ?? null);
+      }
+      document.content = content;
+      document.size = content.size;
+      document.mediaType = content.type || document.mediaType;
+      document.syncState = document.syncState === 'conflict' ? 'conflict' : document.baseSha ? 'dirty' : 'local';
+      document.updatedAt = Math.max(Date.now(), document.updatedAt + 1);
+      await db.binaryDocuments.put(document);
+      return { version: documentVersionOf(document) };
+    });
   }
 
   async remove(id: string): Promise<void> {

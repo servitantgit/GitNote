@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { BinaryDocumentRecord } from '../../core/domain/document-source';
+import { documentVersionOf, StaleDocumentWriteError, type BinaryDocumentRecord } from '../../core/domain/document-source';
 import {
   createBinaryDocumentOperationsController,
   type BinaryDocumentOperationsContext,
@@ -35,7 +35,7 @@ function createHarness(overrides: Partial<BinaryDocumentOperationsDependencies> 
     selectedBranch: 'main',
     defaultBranch: 'main',
     selectedFolderPath: 'Documents',
-    binaryDocuments: {},
+    binaryDocuments: { 'binary-1': binaryDocument },
     activeDocument: binaryDocument,
     workingTreeCommitting: false,
   };
@@ -139,7 +139,7 @@ describe('binary document operations controller', () => {
     const content = new Blob(['updated']);
     await harness.controller.saveBinaryDocument('binary-1', content);
 
-    expect(harness.dependencies.writeBinaryDocument).toHaveBeenCalledWith('binary-1', content);
+    expect(harness.dependencies.writeBinaryDocument).toHaveBeenCalledWith('binary-1', content, documentVersionOf(binaryDocument));
     expect(harness.dependencies.readBinaryDocument).toHaveBeenCalledWith('binary-1');
     expect(harness.dependencies.setBinaryUiState).toHaveBeenCalledWith(expect.any(Function));
     expect(harness.dependencies.setStorageError).toHaveBeenLastCalledWith(null);
@@ -151,6 +151,19 @@ describe('binary document operations controller', () => {
 
     await expect(harness.controller.saveBinaryDocument('binary-1', new Blob(['updated']))).rejects.toBe(error);
     expect(harness.dependencies.setStorageError).toHaveBeenCalledWith('disk full');
+  });
+
+  it('passes a forced expected version after a stale-window conflict and stays quiet about it', async () => {
+    const stale = new StaleDocumentWriteError('binary-1', documentVersionOf(binaryDocument), binaryDocument);
+    const harness = createHarness({ writeBinaryDocument: vi.fn().mockRejectedValue(stale) });
+    await expect(harness.controller.saveBinaryDocument('binary-1', new Blob(['mine']))).rejects.toBe(stale);
+    // App shows the recovery dialog; no generic storage error on top of it.
+    expect(harness.dependencies.setStorageError).not.toHaveBeenCalledWith(stale.message);
+
+    const forced = { ...documentVersionOf(binaryDocument), updatedAt: 99 };
+    const ok = createHarness();
+    await ok.controller.saveBinaryDocument('binary-1', new Blob(['mine']), forced);
+    expect(ok.dependencies.writeBinaryDocument).toHaveBeenCalledWith('binary-1', expect.any(Blob), forced);
   });
 
   it('confirms deletion before removing the file, tab and binary state', async () => {

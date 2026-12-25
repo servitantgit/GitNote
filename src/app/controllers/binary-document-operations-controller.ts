@@ -1,5 +1,5 @@
 import type { SetStateAction } from 'react';
-import type { BinaryDocumentRecord } from '../../core/domain/document-source';
+import { documentVersionOf, StaleDocumentWriteError, type BinaryDocumentRecord, type DocumentVersion } from '../../core/domain/document-source';
 import type { WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { OfficeDocumentKind } from '../../modules/documents/create-office-document';
 
@@ -36,7 +36,7 @@ export interface BinaryDocumentOperationsDependencies {
   createFolder(repositoryId: string, parentPath: string, name: string): Promise<unknown>;
   setStorageNotice(value: string | null): void;
   readBinaryDocument(id: string): Promise<BinaryDocumentRecord>;
-  writeBinaryDocument(id: string, content: Blob): Promise<unknown>;
+  writeBinaryDocument(id: string, content: Blob, expected: DocumentVersion): Promise<unknown>;
   removeWorkspaceFile(repositoryId: string, path: string): Promise<void>;
   removeBinaryDocument(id: string): Promise<void>;
   refreshFileNodes(): Promise<void>;
@@ -162,13 +162,16 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
     }
   };
 
-  const saveBinaryDocument = async (documentId: string, content: Blob): Promise<void> => {
+  const saveBinaryDocument = async (documentId: string, content: Blob, expectedOverride?: DocumentVersion): Promise<void> => {
     dependencies.setBinaryUiState(current => ({
       ...current,
       [documentId]: { ...(current[documentId] ?? initialBinaryUiState()), saveState: 'saving' },
     }));
     try {
-      await dependencies.writeBinaryDocument(documentId, content);
+      const known = dependencies.getContext().binaryDocuments[documentId];
+      const expected = expectedOverride ?? (known ? documentVersionOf(known) : undefined);
+      if (!expected) throw new Error('Документ не знайдено у відкритому робочому просторі.');
+      await dependencies.writeBinaryDocument(documentId, content, expected);
       const refreshed = await dependencies.readBinaryDocument(documentId);
       dependencies.setBinaryDocuments(current => ({ ...current, [documentId]: refreshed }));
       dependencies.setBinaryUiState(current => ({
@@ -181,7 +184,10 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
         ...current,
         [documentId]: { ...(current[documentId] ?? { ...initialBinaryUiState(), dirty: true }), saveState: 'error' },
       }));
-      dependencies.setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти документ.');
+      // Stale-window conflicts get their own recovery dialog in App.
+      if (!(error instanceof StaleDocumentWriteError)) {
+        dependencies.setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти документ.');
+      }
       throw error;
     }
   };

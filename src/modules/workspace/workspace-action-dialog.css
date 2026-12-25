@@ -176,3 +176,10 @@
 @media (max-width: 600px) {
   .workspace-rename-extension-field input { width: 82px; }
 }
+
+.workspace-action-diff { max-height: 320px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; padding: 6px 0; background: var(--surface, transparent); }
+.workspace-action-diff-line { font: 11px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; }
+.workspace-action-diff-line > code { display: block; padding: 0 10px; white-space: pre; color: var(--text); }
+.workspace-action-diff-line.added { background: color-mix(in srgb, var(--success, #36865b) 13%, transparent); }
+.workspace-action-diff-line.removed { background: color-mix(in srgb, var(--danger) 11%, transparent); }
+.workspace-action-diff-line.hunk > code { color: var(--accent); }

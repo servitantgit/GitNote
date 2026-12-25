@@ -24,7 +24,7 @@ import {
 import { DEFAULT_PREFERENCES, type AppPreferences } from '../modules/settings/preferences';
 import type { WorkspaceActionDialogRequest, WorkspaceActionDialogResult, WorkspaceActionDialogProgressRequest, WorkspaceRenameDialogResult } from '../modules/workspace/WorkspaceActionDialog';
 import type { GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
-import type { BinaryDocumentRecord, DocumentRecord } from '../core/domain/document-source';
+import { documentVersionOf, StaleDocumentWriteError, type BinaryDocumentRecord, type DocumentRecord, type DocumentVersion } from '../core/domain/document-source';
 import type { WorkspaceSnapshot } from '../core/domain/workspace';
 import type { ApplicationStartupResult } from './controllers/application-startup';
 import { createRemoteRepositoryManifest } from '../core/domain/remote-manifest';
@@ -169,7 +169,28 @@ export function App() {
     clearDirty,
     scheduleAutosave,
     flushSave,
+    getPersistedVersion,
+    rememberPersistedVersion,
+    forgetPersistedVersion,
+    pausedNoteIds,
+    pausedNoteIdsRef,
+    pauseNoteSave,
+    resumeNoteSave,
   } = documentSave;
+  const [staleConflicts, setStaleConflicts] = useState<Array<{
+    documentId: string;
+    kind: 'note' | 'binary';
+    current: DocumentRecord | BinaryDocumentRecord | null;
+    localTitle: string;
+    localPath?: string;
+    localContent?: Blob;
+  }>>([]);
+  const staleQueueRef = useRef<typeof staleConflicts>([]);
+  const staleProcessingRef = useRef(false);
+  const processStaleQueueRef = useRef<(() => Promise<void>) | null>(null);
+  const workspaceDialogRef = useRef<WorkspaceActionDialogRequest | null>(null);
+  workspaceDialogRef.current = workspaceDialog;
+  const pendingForceBinarySaveRef = useRef(new Map<string, DocumentVersion>());
   const [storageError, setStorageErrorState] = useState<string | null>(null);
   const setStorageError = useCallback((message: string | null) => setStorageErrorState(humanizeUserErrorMessage(message)), []);
   const [storageNotice, setStorageNotice] = useState<string | null>(null);
@@ -437,6 +458,219 @@ export function App() {
     setWorkspaceDialog({ ...options, id: ++workspaceDialogSequenceRef.current, type: 'version-choice' });
   }), []);
 
+  type StaleConflict = (typeof staleConflicts)[number];
+
+  const removeStaleConflict = useCallback((documentId: string) => {
+    setStaleConflicts(current => current.filter(item => item.documentId !== documentId));
+  }, []);
+
+  const enqueueStaleConflict = useCallback((conflict: StaleConflict) => {
+    setStaleConflicts(current => [
+      ...current.filter(item => item.documentId !== conflict.documentId),
+      conflict,
+    ]);
+    if (!staleQueueRef.current.some(item => item.documentId === conflict.documentId)) {
+      staleQueueRef.current.push(conflict);
+    } else {
+      staleQueueRef.current = staleQueueRef.current.map(item =>
+        item.documentId === conflict.documentId ? conflict : item);
+    }
+    void processStaleQueueRef.current?.();
+  }, []);
+
+  const resolveStaleConflict = async (conflict: StaleConflict): Promise<void> => {
+    const { documentId, kind } = conflict;
+    // Re-read storage: the other window may have moved again since the
+    // failed write, and the choice must be about the newest stored version.
+    const current = kind === 'note'
+      ? await database.notes.get(documentId).catch(() => undefined) ?? null
+      : await binaryDocumentSource.read(documentId).catch(() => null);
+    const localNote = kind === 'note' ? notesRef.current.find(note => note.id === documentId) : undefined;
+    const localBinary = kind === 'binary' ? binaryDocumentRecords[documentId] : undefined;
+    if (kind === 'note' && !localNote) { removeStaleConflict(documentId); resumeNoteSave(documentId); return; }
+    const localTitle = localNote?.title ?? localBinary?.title ?? conflict.localTitle;
+    const localPath = localNote?.path ?? localBinary?.path ?? conflict.localPath;
+    const deleted = current === null;
+
+    let diff: { beforeLabel: string; afterLabel: string; before: string; after: string } | undefined;
+    if (!deleted && kind === 'note' && localNote) {
+      diff = {
+        beforeLabel: 'Версія з іншого вікна',
+        afterLabel: 'Ваша версія в цьому вікні',
+        before: (current as DocumentRecord).content,
+        after: localNote.content,
+      };
+    } else if (!deleted && kind === 'binary' && conflict.localContent) {
+      const target = resolveDocumentOpenTarget(localTitle, localBinary?.mediaType ?? conflict.localContent.type);
+      if (isPlainTextFormatId(target.format.id) || target.format.id === 'html') {
+        try {
+          const [before, after] = await Promise.all([
+            decodePlainTextBlob((current as BinaryDocumentRecord).content),
+            decodePlainTextBlob(conflict.localContent),
+          ]);
+          diff = { beforeLabel: 'Версія з іншого вікна', afterLabel: 'Ваша версія в цьому вікні', before: before.text, after: after.text };
+        } catch { diff = undefined; }
+      }
+    }
+    const sizeNote = !deleted && kind === 'binary'
+      ? ` Розмір у сховищі: ${(current as BinaryDocumentRecord).size} байт; вашої версії: ${conflict.localContent?.size ?? 0} байт.`
+      : '';
+    const choice = await requestWorkspaceVersionChoice({
+      title: deleted ? 'Документ видалено в іншому вікні' : 'Документ змінено в іншому вікні',
+      message: deleted
+        ? `«${localPath ?? localTitle}» уже немає у сховищі. Ваша версія існує тільки в цьому вікні й ще не збережена.`
+        : `«${localPath ?? localTitle}» змінено в іншому вікні, тому вашу версію ще не збережено: вона існує тільки в цьому вікні. Нічого не перезаписано.${sizeNote}`,
+      details: deleted
+        ? 'Завантажте свою версію, щоб не втратити її, або закрийте документ без збереження.'
+        : '«Залишити мою версію» запише ваш текст поверх версії з іншого вікна. «Взяти версію з іншого вікна» відкине ваші незбережені зміни в цьому вікні.',
+      localLabel: deleted ? 'Завантажити мою версію' : 'Залишити мою версію',
+      remoteLabel: deleted ? 'Закрити без збереження' : 'Взяти версію з іншого вікна',
+      cancelLabel: 'Вирішити пізніше',
+      autofocus: 'cancel',
+      diff,
+    });
+    if (choice === null) {
+      // Paused: autosave stays off for this document and the banner remains.
+      setStaleConflicts(items => items.map(item => item.documentId === documentId
+        ? { ...item, current, localTitle, localPath }
+        : item));
+      return;
+    }
+    if (deleted) {
+      if (choice === 'local') {
+        if (kind === 'note' && localNote) {
+          downloadDocument(new Blob([localNote.content], { type: 'text/markdown;charset=utf-8' }), `${localNote.title || 'Без назви'}.md`);
+        } else if (conflict.localContent) {
+          downloadDocument(conflict.localContent, localTitle);
+        }
+        setStorageNotice('Вашу версію завантажено. Документ досі відкритий тільки в цьому вікні.');
+        return; // banner stays until the user closes it explicitly
+      }
+      if (kind === 'note') {
+        dirtyNoteIds.current.delete(documentId);
+        dirtyTitleNoteIds.current.delete(documentId);
+        resumeNoteSave(documentId);
+        forgetPersistedVersion(documentId);
+        editorStatesRef.current.delete(documentId);
+        scrollPositionsRef.current.delete(documentId);
+        setNotes(items => items.filter(note => note.id !== documentId));
+        workspaceSession.commands.closeTab(`note:${documentId}`);
+      } else {
+        setBinaryDocumentRecords(items => { const next = { ...items }; delete next[documentId]; return next; });
+        setBinaryUiState(items => { const next = { ...items }; delete next[documentId]; return next; });
+        workspaceSession.commands.closeTab(`binary:${documentId}`);
+      }
+      persistWorkspace();
+      removeStaleConflict(documentId);
+      await refreshFileNodes().catch(() => undefined);
+      return;
+    }
+    const stored = current as DocumentRecord | BinaryDocumentRecord;
+    if (choice === 'remote') {
+      if (kind === 'note') {
+        const record = stored as DocumentRecord;
+        dirtyNoteIds.current.delete(documentId);
+        dirtyTitleNoteIds.current.delete(documentId);
+        resumeNoteSave(documentId);
+        rememberPersistedVersion(documentId, documentVersionOf(record), true);
+        editorStatesRef.current.delete(documentId);
+        scrollPositionsRef.current.delete(documentId);
+        setNotes(items => items.map(note => note.id === documentId ? record : note));
+      } else {
+        const record = stored as BinaryDocumentRecord;
+        setBinaryDocumentRecords(items => ({ ...items, [documentId]: record }));
+        setBinaryUiState(items => ({
+          ...items,
+          [documentId]: { ...(items[documentId] ?? { dirty: false, saveState: 'saved' as SaveState, printRequest: 0, downloadRequest: 0 }), dirty: false, saveState: 'saved' },
+        }));
+      }
+      removeStaleConflict(documentId);
+      setStorageError(null);
+      return;
+    }
+    // Keep mine: force-write against the newest stored version, preserving
+    // its baseSha baseline.
+    try {
+      if (kind === 'note' && localNote) {
+        const latest = notesRef.current.find(note => note.id === documentId) ?? localNote;
+        const result = await documentSource.writeNote(documentId, {
+          content: latest.content,
+          title: latest.title,
+        }, documentVersionOf(stored));
+        rememberPersistedVersion(documentId, result.version, true);
+        resumeNoteSave(documentId);
+        clearDirty(documentId);
+        setNotes(items => items.map(note => note.id === documentId
+          ? { ...note, baseSha: stored.baseSha, baseMode: stored.baseMode, path: stored.path, syncState: stored.baseSha ? 'dirty' : 'local', updatedAt: result.version.updatedAt }
+          : note));
+        removeStaleConflict(documentId);
+        setStorageError(null);
+        setSaveState('saved');
+      } else if (kind === 'binary') {
+        if (localBinary) {
+          // Ask the viewer for its newest bytes; onSaveBinaryContent consumes
+          // the forced expected version.
+          pendingForceBinarySaveRef.current.set(documentId, documentVersionOf(stored));
+          setBinaryUiState(items => ({
+            ...items,
+            [documentId]: { ...(items[documentId] ?? { dirty: true, saveState: 'error' as SaveState, printRequest: 0, downloadRequest: 0 }), saveState: 'saving' },
+          }));
+          setBinarySaveRequests(items => ({ ...items, [documentId]: (items[documentId] ?? 0) + 1 }));
+          removeStaleConflict(documentId);
+        } else if (conflict.localContent) {
+          await binaryDocumentSource.write(documentId, conflict.localContent, documentVersionOf(stored));
+          removeStaleConflict(documentId);
+        }
+      }
+    } catch (error) {
+      if (error instanceof StaleDocumentWriteError) {
+        enqueueStaleConflict({ ...conflict, current: error.current });
+      } else {
+        setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти вашу версію.');
+      }
+    }
+  };
+
+  processStaleQueueRef.current = async () => {
+    if (staleProcessingRef.current) return;
+    staleProcessingRef.current = true;
+    try {
+      while (staleQueueRef.current.length > 0) {
+        // Never steal another dialog's resolver.
+        while (workspaceDialogRef.current) {
+          await new Promise(resolve => window.setTimeout(resolve, 250));
+        }
+        const conflict = staleQueueRef.current.shift()!;
+        await resolveStaleConflict(conflict);
+      }
+    } finally {
+      staleProcessingRef.current = false;
+    }
+  };
+
+  const writeNoteWithCas = useCallback(async (note: DocumentRecord): Promise<void> => {
+    const expected = getPersistedVersion(note.id) ?? documentVersionOf(note);
+    try {
+      const result = await documentSource.writeNote(note.id, {
+        content: dirtyNoteIds.current.has(note.id) ? note.content : undefined,
+        title: dirtyTitleNoteIds.current.has(note.id) ? note.title : undefined,
+      }, expected);
+      rememberPersistedVersion(note.id, result.version, true);
+    } catch (error) {
+      if (error instanceof StaleDocumentWriteError) {
+        pauseNoteSave(note.id);
+        enqueueStaleConflict({
+          documentId: note.id,
+          kind: 'note',
+          current: error.current,
+          localTitle: note.title,
+          localPath: note.path,
+        });
+      }
+      throw error;
+    }
+  }, [dirtyNoteIds, dirtyTitleNoteIds, enqueueStaleConflict, getPersistedVersion, pauseNoteSave, rememberPersistedVersion]);
+
   const setLinkRewriteProgress = useCallback((progress: RemoteMarkdownLinkRewriteProgress | null) => {
     if (!progress) {
       setLinkRewriteProgressState(null);
@@ -560,28 +794,31 @@ export function App() {
 
   useEffect(() => {
     if (saveState === 'loading') return;
-    const pendingNotes = notes.filter(note => dirtyNoteIds.current.has(note.id) || dirtyTitleNoteIds.current.has(note.id));
+    const pendingNotes = notes.filter(note =>
+      (dirtyNoteIds.current.has(note.id) || dirtyTitleNoteIds.current.has(note.id))
+      && !pausedNoteIdsRef.current.has(note.id));
     if (pendingNotes.length === 0) return;
 
     return scheduleAutosave(
       pendingNotes,
-      async note => {
-        if (dirtyNoteIds.current.has(note.id)) await documentSource.write(note.id, note.content, note.baseSha);
-        if (dirtyTitleNoteIds.current.has(note.id)) await documentSource.rename(note.id, note.title);
-      },
+      writeNoteWithCas,
       savedNote => {
         const currentNote = notes.find(note => note.id === savedNote.id);
         if (currentNote?.updatedAt === savedNote.updatedAt) clearDirty(savedNote.id);
         setStorageError(null);
       },
-      error => setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти нотатку.'),
+      error => {
+        if (!(error instanceof StaleDocumentWriteError)) {
+          setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти нотатку.');
+        }
+      },
     );
-  }, [clearDirty, dirtyNoteIds, dirtyTitleNoteIds, notes, saveState, scheduleAutosave]);
+  }, [clearDirty, dirtyNoteIds, dirtyTitleNoteIds, notes, pausedNoteIds, pausedNoteIdsRef, saveState, scheduleAutosave, writeNoteWithCas]);
 
   const updateActiveNote = useCallback((updates: Partial<Pick<DocumentRecord, 'title' | 'content'>>) => {
     if (!activeNote) return;
-    if (updates.content !== undefined) markContentDirty(activeNote.id);
-    if (updates.title !== undefined) markTitleDirty(activeNote.id);
+    if (updates.content !== undefined) markContentDirty(activeNote.id, documentVersionOf(activeNote));
+    if (updates.title !== undefined) markTitleDirty(activeNote.id, documentVersionOf(activeNote));
     setNotes(current => current.map(note => note.id === activeNote.id
       ? { ...note, ...updates, syncState: note.syncState === 'conflict' ? 'conflict' : note.path ? 'dirty' : 'local', updatedAt: Date.now() }
       : note));
@@ -609,26 +846,25 @@ export function App() {
       const path = selectedFolderPath ? `${selectedFolderPath}/${fileName}` : fileName;
       const note = { ...makeNote(title, '', selectedFolderPath, activeRepositoryId), path };
       await workspaceFileSystem.createDocument(note, path);
-      setNotes(current => [note, ...current]);
+      const stored = await database.notes.get(note.id).catch(() => undefined) ?? note;
+      rememberPersistedVersion(stored.id, documentVersionOf(stored), true);
+      setNotes(current => [stored, ...current]);
       await refreshFileNodes();
-      openNote(note);
+      openNote(stored);
       setMode('source');
     } catch (error) {
       setStorageError(error instanceof Error ? error.message : 'Не вдалося створити нотатку.');
     }
-  }, [activeRepositoryId, openNote, refreshFileNodes, requestWorkspacePrompt, saveState, selectedFolderPath]);
+  }, [activeRepositoryId, openNote, refreshFileNodes, rememberPersistedVersion, requestWorkspacePrompt, saveState, selectedFolderPath]);
 
   const flushPendingNoteSaves = useCallback(async () => {
-    const pending = notesRef.current.filter(note => dirtyNoteIds.current.has(note.id) || dirtyTitleNoteIds.current.has(note.id));
-    await flushSave(
-      pending,
-      async note => {
-        if (dirtyNoteIds.current.has(note.id)) await documentSource.write(note.id, note.content, note.baseSha);
-        if (dirtyTitleNoteIds.current.has(note.id)) await documentSource.rename(note.id, note.title);
-      },
-      note => clearDirty(note.id),
-    );
-  }, [clearDirty, dirtyNoteIds, dirtyTitleNoteIds, flushSave]);
+    const dirty = notesRef.current.filter(note => dirtyNoteIds.current.has(note.id) || dirtyTitleNoteIds.current.has(note.id));
+    const pending = dirty.filter(note => !pausedNoteIdsRef.current.has(note.id));
+    await flushSave(pending, writeNoteWithCas, note => clearDirty(note.id));
+    if (dirty.some(note => pausedNoteIdsRef.current.has(note.id))) {
+      throw new Error('Є документ, змінений в іншому вікні. Спочатку виберіть, яку версію залишити.');
+    }
+  }, [clearDirty, dirtyNoteIds, dirtyTitleNoteIds, flushSave, pausedNoteIdsRef, writeNoteWithCas]);
 
   const repositoryControllerDependencies = useMemo(() => ({
     getWorkspace: () => workspace,
@@ -977,6 +1213,7 @@ export function App() {
       const metadata = await documentSource.list();
       return Promise.all(metadata.map(async meta => ({ ...meta, ...await documentSource.read(meta.id) })));
     },
+    readBinaryDocument: (id: string) => binaryDocumentSource.read(id),
     commands: workspaceSession.commands,
     deleteEditorState: (id: string) => { editorStatesRef.current.delete(id); },
     deleteScrollPosition: (id: string) => { scrollPositionsRef.current.delete(id); },
@@ -1018,7 +1255,7 @@ export function App() {
     createFolder: (repositoryId: string, parentPath: string, name: string) => workspaceFileSystem.createFolder(repositoryId, parentPath, name),
     setStorageNotice,
     readBinaryDocument: (id: string) => binaryDocumentSource.read(id),
-    writeBinaryDocument: (id: string, content: Blob) => binaryDocumentSource.write(id, content),
+    writeBinaryDocument: (id: string, content: Blob, expected: DocumentVersion) => binaryDocumentSource.write(id, content, expected),
     removeWorkspaceFile: (repositoryId: string, path: string) => workspaceFileSystem.remove(repositoryId, path),
     removeBinaryDocument: (id: string) => binaryDocumentSource.remove(id),
     refreshFileNodes,
@@ -1139,7 +1376,10 @@ export function App() {
       for (let suffix = 2; taken.has(`Notes/${name}.md`); suffix += 1) name = `Без назви ${suffix}`;
       return { ...makeNote(name, '', 'Notes', LOCAL_REPOSITORY_ID), path: `Notes/${name}.md` };
     },
-    createWorkspaceDocument: (note: DocumentRecord, path: string) => workspaceFileSystem.createDocument(note, path),
+    createWorkspaceDocument: async (note: DocumentRecord, path: string) => {
+      await workspaceFileSystem.createDocument(note, path);
+      return await database.notes.get(note.id).catch(() => undefined) ?? note;
+    },
     setNotes,
     openTab: workspaceSession.commands.openTab,
     getWorkspaceSnapshot: workspaceSession.commands.getSnapshot,
@@ -1299,11 +1539,12 @@ export function App() {
   const handleEditorContentChange = useCallback((content: string) => {
     const noteId = activeNoteIdRef.current;
     if (!noteId) return;
-    markContentDirty(noteId);
+    const before = notesRef.current.find(note => note.id === noteId);
+    markContentDirty(noteId, before ? documentVersionOf(before) : undefined);
     setNotes(current => current.map(note => note.id === noteId
       ? { ...note, content, syncState: note.path ? (note.syncState === 'conflict' ? 'conflict' : 'dirty') : 'local', updatedAt: Date.now() }
       : note));
-  }, []);
+  }, [markContentDirty]);
 
   const handleScrollPositionChange = useCallback((documentId: string, position: DocumentScrollPosition) => {
     if (!notes.some(note => note.id === documentId)) return;
@@ -1413,7 +1654,16 @@ export function App() {
       />
     ),
     notice: (
-      storageError ? <div className="storage-error" role="alert"><pre>{storageError}</pre><button type="button" className="storage-error-copy" aria-label="Копіювати діагностику" onClick={() => { if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(storageError); }}><Copy size={14} />Копіювати</button></div> : undoNotice ? (
+      staleConflicts.length > 0 ? (
+        <div className="storage-notice undo-notice" role="alert">
+          <span>
+            {staleConflicts.length === 1
+              ? `«${staleConflicts[0].localPath ?? staleConflicts[0].localTitle}» змінено або видалено в іншому вікні. Ваша версія ще не збережена й існує тільки тут.`
+              : `${staleConflicts.length} документи змінено або видалено в іншому вікні. Ваші версії ще не збережені й існують тільки тут.`}
+          </span>
+          <button type="button" onClick={() => enqueueStaleConflict(staleConflicts[0])}>Вибрати версію</button>
+        </div>
+      ) : storageError ? <div className="storage-error" role="alert"><pre>{storageError}</pre><button type="button" className="storage-error-copy" aria-label="Копіювати діагностику" onClick={() => { if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(storageError); }}><Copy size={14} />Копіювати</button></div> : undoNotice ? (
         <div className="storage-notice undo-notice" role="status">
           <span>{undoNotice.message}</span>
           <button type="button" onClick={() => { const { undo } = undoNotice; setUndoNotice(null); void undo().catch(error => setStorageError(error instanceof Error ? error.message : 'Не вдалося скасувати видалення.')); }}>Скасувати</button>
@@ -1628,9 +1878,22 @@ export function App() {
           onBinarySaveRequestHandled: documentId => setBinarySaveRequests(current => ({ ...current, [documentId]: 0 })),
           onSaveBinaryContent: async (documentId, content) => {
             try {
-              await saveBinaryDocument(documentId, content);
+              const forced = pendingForceBinarySaveRef.current.get(documentId);
+              pendingForceBinarySaveRef.current.delete(documentId);
+              await saveBinaryDocument(documentId, content, forced);
             } catch (error) {
               pendingBinaryGitHubSaveRef.current.delete(documentId);
+              if (error instanceof StaleDocumentWriteError) {
+                const known = binaryDocumentRecords[documentId];
+                enqueueStaleConflict({
+                  documentId,
+                  kind: 'binary',
+                  current: error.current,
+                  localTitle: known?.title ?? 'Документ',
+                  localPath: known?.path,
+                  localContent: content,
+                });
+              }
               throw error;
             }
             if (pendingBinaryGitHubSaveRef.current.delete(documentId)) {
