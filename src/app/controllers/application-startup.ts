@@ -26,7 +26,7 @@ export interface ApplicationStartupDependencies {
   loadPreferences(): Promise<AppPreferences>;
   createWelcomeNote(): DocumentRecord;
   updateWelcomeNote(note: DocumentRecord, title: string, content: string): Promise<DocumentRecord>;
-  createDocument(note: DocumentRecord): Promise<void>;
+  createDocument(note: DocumentRecord): Promise<DocumentRecord | void>;
   /** Rename the untouched generated demo note from its legacy UUID file name. Optional for tests/legacy wiring. */
   renameDemonstrationNoteFile?(note: DocumentRecord): Promise<DocumentRecord>;
   listWorkspaceTree(repositoryId: string): Promise<WorkspaceFileNode[]>;
@@ -88,8 +88,8 @@ export async function initializeApplicationWorkspace(
   }
   if (notes.length === 0) {
     const welcomeNote = dependencies.createWelcomeNote();
-    await dependencies.createDocument(welcomeNote);
-    notes = [welcomeNote];
+    const created = await dependencies.createDocument(welcomeNote);
+    notes = [created ?? welcomeNote];
   }
 
   const workspaceToRestore = preferences.restoreTabs

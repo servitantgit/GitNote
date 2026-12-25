@@ -310,4 +310,39 @@ describe('useDocumentSave', () => {
     vi.useRealTimers();
   });
 
+  it('does not roll the remembered stored version back to the pre-save edit timestamp', () => {
+    const { result } = renderHook(() => useDocumentSave());
+    const stored = { updatedAt: 450, syncState: 'local' as const, path: 'Notes/a.md' };
+    act(() => {
+      result.current.rememberPersistedVersion('note-a', stored, true);
+      // Next edit burst: the in-memory note still has the edit timestamp.
+      result.current.markContentDirty('note-a', { updatedAt: 100, syncState: 'dirty', path: 'Notes/a.md' });
+    });
+    expect(result.current.getPersistedVersion('note-a')).toEqual(stored);
+  });
+
+  it('keeps an edit made during an autosave dirty instead of clearing it', async () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useDocumentSave());
+    const item = { id: 'note-edited-during-autosave', updatedAt: 1 };
+    let resolveOperation!: () => void;
+    const operation = vi.fn(() => new Promise<void>(resolve => { resolveOperation = resolve; }));
+    const onSaved = vi.fn(() => result.current.clearDirty(item.id));
+
+    act(() => {
+      result.current.markContentDirty(item.id);
+      result.current.scheduleAutosave([item], operation, onSaved, vi.fn());
+    });
+    await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+    expect(operation).toHaveBeenCalledTimes(1);
+
+    act(() => { result.current.markContentDirty(item.id); });
+    await act(async () => { resolveOperation(); });
+
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(result.current.dirtyNoteIds.current.has(item.id)).toBe(true);
+    expect(result.current.saveState).toBe('pending');
+    vi.useRealTimers();
+  });
+
 });

@@ -730,7 +730,10 @@ export function App() {
     createWelcomeNote: () => ({ ...makeNote(DEMONSTRATION_NOTE_TITLE, DEMONSTRATION_NOTE_CONTENT), path: DEMONSTRATION_NOTE_PATH }),
     renameDemonstrationNoteFile: async (note: DocumentRecord) => {
       await workspaceFileSystem.rename(LOCAL_REPOSITORY_ID, note.path!, DEMONSTRATION_NOTE_PATH);
-      return { ...note, path: DEMONSTRATION_NOTE_PATH };
+      // Relocation bumps updatedAt in storage; return the stored record so
+      // the first edit does not false-stale against our own rename.
+      const metadata = (await documentSource.list()).find(item => item.id === note.id);
+      return metadata ? { ...metadata, ...await documentSource.read(note.id) } : { ...note, path: DEMONSTRATION_NOTE_PATH };
     },
     updateWelcomeNote: async (note: DocumentRecord, title: string, content: string) => {
       const updatedAt = Math.max(Date.now(), note.updatedAt + 1);
@@ -747,7 +750,13 @@ export function App() {
       );
       return next;
     },
-    createDocument: async (note: DocumentRecord) => { await workspaceFileSystem.createDocument(note, note.path!); },
+    createDocument: async (note: DocumentRecord) => {
+      await workspaceFileSystem.createDocument(note, note.path!);
+      // Creation stamps the stored record; hand back what is actually
+      // stored so the first edit expects the real version.
+      const metadata = (await documentSource.list()).find(item => item.id === note.id);
+      return metadata ? { ...metadata, ...await documentSource.read(note.id) } : note;
+    },
     listWorkspaceTree,
     readBinaryDocument: (documentId: string) => binaryDocumentSource.read(documentId),
     persistWorkspace: () => workspaceSession.persistCurrentWorkspace({
