@@ -49,20 +49,27 @@ function createHarness(overrides: Partial<RemoteWorkspaceSyncDependencies> = {})
   const deleteScrollPosition = vi.fn();
   const resolveConflict = vi.fn().mockResolvedValue({ updatedDocumentIds: ['note-1'], removedDocumentIds: [], createdDocumentIds: [] });
   const inspect = vi.fn().mockResolvedValue({ headSha: 'head-2', hasNewCommits: false, changes: [] });
+  const inspectSnapshot = vi.fn().mockResolvedValue({ headSha: 'head-2', hasNewCommits: true, changes: [] });
+  const applyChanges = vi.fn().mockResolvedValue({ added: 0, updated: 0, deleted: 0, conflicts: 0, removedDocumentIds: [], updatedDocumentIds: [] });
+  const getBranchHead = vi.fn().mockResolvedValue('head-2');
+  const getRepositorySnapshot = vi.fn().mockResolvedValue({ headSha: 'head-2', files: [] });
   const downloadSnapshot = vi.fn().mockResolvedValue({
     headSha: 'head-2', files: [], tree: { headSha: 'head-2', files: [] },
   });
   const dependencies: RemoteWorkspaceSyncDependencies = {
     getContext: () => context,
     getAccessToken: () => 'token',
-    createClient: vi.fn(() => ({ getRepositorySnapshot: vi.fn().mockResolvedValue({ headSha: 'head-2', files: [] }) }) as unknown as GitHubClient),
+    createClient: vi.fn(() => ({ getBranchHead, getRepositorySnapshot }) as unknown as GitHubClient),
     readWorkingTree: vi.fn().mockResolvedValue([]),
     inspect,
+    inspectSnapshot,
+    readMaterializedBaselines: vi.fn().mockResolvedValue(new Map()),
+    applyChanges,
     downloadSnapshot,
     downloadFile: vi.fn().mockResolvedValue({ path: 'note.md', sha: 'sha-2', mode: '100644', kind: 'note', content: 'remote' }),
     applyRefresh: vi.fn().mockResolvedValue({ added: 0, updated: 1, deleted: 0, conflicts: 0, removedDocumentIds: [] }),
     persistManifest: vi.fn().mockResolvedValue(undefined),
-    createManifest: vi.fn(() => ({}) as never),
+    createManifest: vi.fn((repositoryId: string, branch: string, snapshot: { headSha: string; files: unknown[] }) => ({ repositoryId, branch, headSha: snapshot.headSha, files: snapshot.files, capturedAt: 1 }) as never),
     resolveConflict,
     readNotes: vi.fn().mockResolvedValue([note]),
     readBinaryDocuments: vi.fn().mockResolvedValue([]),
@@ -95,7 +102,7 @@ function createHarness(overrides: Partial<RemoteWorkspaceSyncDependencies> = {})
   return {
     context, dependencies, setRemoteChecking, setRemoteCheckError, setWorkingTreeNotice,
     setRemoteInspection, closeTab, registerRepository, deleteEditorState, deleteScrollPosition,
-    resolveConflict, inspect, downloadSnapshot,
+    resolveConflict, inspect, inspectSnapshot, applyChanges, getBranchHead, getRepositorySnapshot, downloadSnapshot,
   };
 }
 
@@ -214,5 +221,97 @@ describe('createRemoteWorkspaceSyncController', () => {
     expect(harness.deleteScrollPosition).toHaveBeenCalledWith('note-1');
     expect(harness.closeTab).toHaveBeenCalledWith('note:note-1');
     expect(harness.closeTab).toHaveBeenCalledWith('binary:note-1');
+  });
+
+  it('auto-check does not read the tree when the branch head is unchanged', async () => {
+    const harness = createHarness();
+    harness.getBranchHead.mockResolvedValue('head-1');
+
+    await createRemoteWorkspaceSyncController(harness.dependencies).autoRefreshRemoteRepository();
+
+    expect(harness.getBranchHead).toHaveBeenCalledWith('main');
+    expect(harness.getRepositorySnapshot).not.toHaveBeenCalled();
+    expect(harness.applyChanges).not.toHaveBeenCalled();
+    expect(harness.setRemoteChecking).toHaveBeenLastCalledWith(false);
+  });
+
+  it('auto-check projects added remote files without downloading their bodies', async () => {
+    const added = { path: 'Нова папка/файл-1.md', sha: 'added-1', size: 10, mode: '100644', kind: 'note' };
+    const harness = createHarness();
+    harness.getRepositorySnapshot.mockResolvedValue({ headSha: 'head-2', files: [added] });
+    harness.inspectSnapshot
+      .mockResolvedValueOnce({ headSha: 'head-2', hasNewCommits: true, changes: [{ id: 'added:Нова папка/файл-1.md', kind: 'added', path: added.path, remoteSha: added.sha, conflictsWithLocal: false }] })
+      .mockResolvedValueOnce({ headSha: 'head-2', hasNewCommits: false, changes: [] });
+    harness.applyChanges.mockResolvedValue({ added: 1, updated: 0, deleted: 0, conflicts: 0, removedDocumentIds: [], updatedDocumentIds: [] });
+
+    await createRemoteWorkspaceSyncController(harness.dependencies).autoRefreshRemoteRepository();
+
+    expect(harness.dependencies.downloadFile).not.toHaveBeenCalled();
+    expect(harness.applyChanges).toHaveBeenCalledWith(repository.id, expect.objectContaining({ added: [added], updated: [], deletedPaths: [] }));
+    expect(harness.registerRepository).toHaveBeenCalledWith({ ...repository, lastKnownHead: 'head-2' });
+    expect(harness.dependencies.refreshFileNodes).toHaveBeenCalledWith(repository.id);
+  });
+
+  it('auto-check preserves a dirty local file and surfaces the remote conflict', async () => {
+    const harness = createHarness({
+      readWorkingTree: vi.fn().mockResolvedValue([{ id: 'modified:note-1', kind: 'modified', documentId: 'note-1', documentKind: 'note', path: 'note.md', baseSha: 'sha-1' }]),
+      readMaterializedBaselines: vi.fn().mockResolvedValue(new Map([['note.md', { sha: 'sha-1', kind: 'note' as const, documentId: 'note-1' }]])),
+    });
+    harness.inspectSnapshot
+      .mockResolvedValueOnce({ headSha: 'head-2', hasNewCommits: true, changes: [conflict] })
+      .mockResolvedValueOnce({ headSha: 'head-2', hasNewCommits: false, changes: [conflict] });
+    harness.applyChanges.mockResolvedValue({ added: 0, updated: 0, deleted: 0, conflicts: 1, removedDocumentIds: [], updatedDocumentIds: ['note-1'] });
+
+    await createRemoteWorkspaceSyncController(harness.dependencies).autoRefreshRemoteRepository();
+
+    expect(harness.dependencies.downloadFile).not.toHaveBeenCalled();
+    expect(harness.applyChanges).toHaveBeenCalledWith(repository.id, expect.objectContaining({
+      updated: [], conflictingPaths: new Set(['note.md']),
+    }));
+    expect(harness.setRemoteInspection).toHaveBeenLastCalledWith(expect.objectContaining({ changes: [conflict] }));
+  });
+
+  it('auto-check failure keeps the cached workspace usable and clears checking', async () => {
+    const harness = createHarness();
+    harness.getBranchHead.mockRejectedValue(new Error('offline'));
+
+    await expect(createRemoteWorkspaceSyncController(harness.dependencies).autoRefreshRemoteRepository()).resolves.toBeUndefined();
+
+    expect(harness.applyChanges).not.toHaveBeenCalled();
+    expect(harness.setRemoteCheckError).toHaveBeenCalledWith('offline');
+    expect(harness.setRemoteChecking).toHaveBeenLastCalledWith(false);
+  });
+
+  it('auto-check does not race a Working Tree commit', async () => {
+    const harness = createHarness({
+      getContext: () => ({ ...createHarness().dependencies.getContext(), workingTreeCommitting: true }),
+    });
+
+    await createRemoteWorkspaceSyncController(harness.dependencies).autoRefreshRemoteRepository();
+
+    expect(harness.getBranchHead).not.toHaveBeenCalled();
+    expect(harness.setRemoteChecking).not.toHaveBeenCalled();
+  });
+
+  it('auto-check treats a unique remote rename as a move, not delete plus add', async () => {
+    const moved = { path: 'Work Notes/note.md', sha: 'sha-2', size: 10, mode: '100644', kind: 'note' };
+    const harness = createHarness({
+      readMaterializedBaselines: vi.fn().mockResolvedValue(new Map([['note.md', { sha: 'sha-1', kind: 'note' as const, documentId: 'note-1' }]])),
+    });
+    harness.getRepositorySnapshot.mockResolvedValue({ headSha: 'head-2', files: [moved] });
+    harness.inspectSnapshot
+      .mockResolvedValueOnce({ headSha: 'head-2', hasNewCommits: true, changes: [
+        { id: 'deleted:note.md', kind: 'deleted', path: 'note.md', baseSha: 'sha-1', conflictsWithLocal: false },
+        { id: 'added:Work Notes/note.md', kind: 'added', path: moved.path, remoteSha: 'sha-2', conflictsWithLocal: false },
+      ] })
+      .mockResolvedValueOnce({ headSha: 'head-2', hasNewCommits: false, changes: [] });
+    harness.applyChanges.mockResolvedValue({ added: 0, updated: 1, deleted: 0, conflicts: 0, removedDocumentIds: [], updatedDocumentIds: ['note-1'] });
+
+    await createRemoteWorkspaceSyncController(harness.dependencies).autoRefreshRemoteRepository();
+
+    expect(harness.applyChanges).toHaveBeenCalledWith(repository.id, expect.objectContaining({
+      added: [], deletedPaths: [],
+      moves: [expect.objectContaining({ previousPath: 'note.md', file: moved })],
+    }));
   });
 });

@@ -231,6 +231,12 @@ export function App() {
   const workspaceDialogSequenceRef = useRef(0);
   const refreshRemoteDocumentRef = useRef<((documentId: string, documentType: 'note' | 'binary', repositoryId: string, branch: string, sequence: number, preferredChoice?: 'local' | 'remote') => Promise<void>) | null>(null);
   const inspectRemoteRepositoryRef = useRef<(() => Promise<void>) | null>(null);
+  const autoRefreshRemoteRepositoryRef = useRef<(() => Promise<void>) | null>(null);
+  const autoRemoteCheckInFlightRef = useRef<Promise<void> | null>(null);
+  const lastAutoRemoteCheckRef = useRef(0);
+  const autoCheckRepositoryRef = useRef<string | null>(null);
+  const repositoryPickerWasOpenRef = useRef(false);
+  const wasOfflineRef = useRef(false);
   const remoteOpen = useRemoteOpen();
   const startupRemoteTabRef = useRef<string | null>(null);
   const notesRef = useRef<DocumentRecord[]>([]);
@@ -1091,6 +1097,8 @@ export function App() {
       remoteInspection,
       remoteChecking,
       saveState,
+      workingTreeCommitting,
+      logoutInProgress: logoutInProgressRef.current,
     }),
     getAccessToken: readGitHubAccessToken,
     readNotes: async (paths?: string[]) => {
@@ -1126,7 +1134,7 @@ export function App() {
     setStorageError,
   }), [
     activeRepositoryId, activeRepository, workspace, binaryDocumentRecords, binaryUiState,
-    remoteInspection, remoteChecking, saveState, flushPendingNoteSaves, workspaceSession.commands,
+    remoteInspection, remoteChecking, saveState, workingTreeCommitting, flushPendingNoteSaves, workspaceSession.commands,
     persistWorkspace, refreshFileNodes, requestWorkspaceConfirmation,
   ]);
 
@@ -1504,7 +1512,74 @@ export function App() {
 
   const refreshRemoteDocument = applicationController.remote.refreshDocument;
   inspectRemoteRepositoryRef.current = applicationController.remote.inspectRemoteRepository;
+  autoRefreshRemoteRepositoryRef.current = applicationController.remote.autoRefreshRemoteRepository;
   refreshRemoteDocumentRef.current = refreshRemoteDocument;
+
+
+  // A cached GitHub workspace must not stay stale until logout. Check the
+  // branch head on load/repository switch, when the app becomes visible or
+  // regains focus, when connectivity returns, and once a minute while
+  // visible. The controller dedupes via remoteChecking and reads the tree
+  // only when the head moved; local dirty work is preserved/conflicted.
+  useEffect(() => {
+    if (!workspace || saveState === 'loading' || activeRepository.id !== activeRepositoryId) return;
+    if (activeRepositoryId === LOCAL_REPOSITORY_ID || !readGitHubAccessToken()) {
+      autoCheckRepositoryRef.current = null;
+      repositoryPickerWasOpenRef.current = githubConnectionOpen;
+      return;
+    }
+    if (githubConnectionOpen) {
+      repositoryPickerWasOpenRef.current = true;
+      return;
+    }
+    const pickerJustClosed = repositoryPickerWasOpenRef.current;
+    repositoryPickerWasOpenRef.current = false;
+    // Workspace identity changes on ordinary tab/edit commands; those are not
+    // a reason to hit GitHub. Only load, repository switch, and closing the
+    // repository picker (reconnecting the same repository) check here.
+    if (autoCheckRepositoryRef.current === activeRepositoryId && !pickerJustClosed) return;
+    autoCheckRepositoryRef.current = activeRepositoryId;
+    lastAutoRemoteCheckRef.current = Date.now();
+    if (!autoRemoteCheckInFlightRef.current) {
+      autoRemoteCheckInFlightRef.current = (autoRefreshRemoteRepositoryRef.current?.() ?? Promise.resolve())
+        .finally(() => { autoRemoteCheckInFlightRef.current = null; });
+    }
+  }, [activeRepository, activeRepositoryId, githubConnectionOpen, saveState, workspace]);
+
+  useEffect(() => {
+    const checkOnReturn = (force = false) => {
+      if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+      const now = Date.now();
+      if (!force && now - lastAutoRemoteCheckRef.current < 15_000) return;
+      lastAutoRemoteCheckRef.current = now;
+      if (!autoRemoteCheckInFlightRef.current) {
+        autoRemoteCheckInFlightRef.current = (autoRefreshRemoteRepositoryRef.current?.() ?? Promise.resolve())
+          .finally(() => { autoRemoteCheckInFlightRef.current = null; });
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') checkOnReturn();
+    };
+    const onOffline = () => { wasOfflineRef.current = true; };
+    const onOnline = () => {
+      const force = wasOfflineRef.current;
+      wasOfflineRef.current = false;
+      checkOnReturn(force);
+    };
+    const onFocus = () => checkOnReturn();
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    const interval = window.setInterval(() => checkOnReturn(), 60_000);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.clearInterval(interval);
+    };
+  }, []);
 
   const discardActiveDocument = useCallback(async (documentId: string, documentType: 'note' | 'binary') => {
     const snapshot = workspace;

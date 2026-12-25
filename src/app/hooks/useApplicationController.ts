@@ -64,6 +64,7 @@ export function useApplicationController({
   remote: {
     refreshDocument: ReturnType<typeof createRemoteDocumentRefreshController>;
     inspectRemoteRepository: ReturnType<typeof createRemoteWorkspaceSyncController>['inspectRemoteRepository'];
+    autoRefreshRemoteRepository: ReturnType<typeof createRemoteWorkspaceSyncController>['autoRefreshRemoteRepository'];
     refreshRemoteRepository: ReturnType<typeof createRemoteWorkspaceSyncController>['refreshRemoteRepository'];
     resolveRemoteConflict: ReturnType<typeof createRemoteWorkspaceSyncController>['resolveRemoteConflict'];
   };
