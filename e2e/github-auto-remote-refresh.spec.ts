@@ -66,7 +66,7 @@ test('reload shows a folder and files added on another device without logout', a
       path: `Нова папка/файл-${index + 1}.md`,
       type: 'blob',
       sha: `added-${index + 1}`,
-      size: 10,
+      size: Buffer.byteLength(`# added-${index + 1}`),
       mode: '100644',
     })),
   ];
@@ -94,6 +94,9 @@ test('reload shows a folder and files added on another device without logout', a
 
   await page.reload();
 
+  // The active tab is still the local demonstration note. Freshness must not
+  // depend on a GitHub document tab being active after reload.
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
   const folder = page.getByRole('button', { name: 'Нова папка', exact: true });
   await expect(folder).toBeVisible();
   await folder.click();
@@ -111,6 +114,18 @@ test('reload shows a folder and files added on another device without logout', a
   await expect.poll(() => headRequests.length).toBeGreaterThan(headRequestsBeforeReturn);
   await page.waitForTimeout(250);
   expect(treeRequests).toHaveLength(treeRequestsBeforeReturn);
+
+  // Explicit search can find and open a newly projected remote-only file;
+  // only then is its body downloaded.
+  await page.getByRole('button', { name: 'Пошук у робочому просторі' }).click();
+  const searchDialog = page.getByRole('dialog', { name: 'Пошук у робочому просторі' });
+  await searchDialog.getByLabel('Пошуковий запит').fill('added-1');
+  await searchDialog.getByRole('button', { name: 'Знайти' }).click();
+  const searchResult = searchDialog.locator('.workspace-search-results button').filter({ hasText: 'файл-1.md' });
+  await expect(searchResult).toContainText('added-1');
+  await searchResult.click();
+  await expect(page.locator('.cm-content')).toContainText('# added-1');
+  expect(blobRequests).toContain('added-1');
 });
 
 test('reload applies clean remote changes and preserves a dirty conflict', async ({ page }) => {
@@ -214,4 +229,148 @@ test('reload applies clean remote changes and preserves a dirty conflict', async
   await page.getByRole('tab', { name: /Git/ }).click();
   await expect(page.getByRole('region', { name: 'Зміни на GitHub' })).toContainText('README.md');
   await expect(page.getByRole('region', { name: 'Зміни на GitHub' })).toContainText('Конфлікт із локальними змінами');
+});
+
+test('focus, visibility and periodic return checks refresh without reload and dedupe concurrent triggers', async ({ page }) => {
+  let head = 'head-1';
+  let tree = 'tree-1';
+  let files = [{ path: 'README.md', type: 'blob', sha: 'readme-1', size: 8, mode: '100644' }];
+  let gateHead = false;
+  let releaseHead: (() => void) | null = null;
+  const headRequests: string[] = [];
+
+  await page.addInitScript(() => {
+    sessionStorage.setItem('gitnotes.github.access-token', 'test-token');
+    const state = window as typeof window & {
+      __autoCheckIntervals: Array<() => void>;
+      __autoCheckNowOffset: number;
+      __autoCheckVisibility: string;
+    };
+    state.__autoCheckIntervals = [];
+    state.__autoCheckNowOffset = 0;
+    state.__autoCheckVisibility = 'visible';
+    const originalSetInterval = window.setInterval.bind(window);
+    window.setInterval = ((callback: TimerHandler, delay?: number, ...args: unknown[]) => {
+      const id = originalSetInterval(callback, delay, ...args);
+      if (delay === 60_000 && typeof callback === 'function') {
+        state.__autoCheckIntervals.push(() => (callback as (...values: unknown[]) => void)(...args));
+      }
+      return id;
+    }) as typeof window.setInterval;
+    const originalNow = Date.now.bind(Date);
+    Date.now = () => originalNow() + state.__autoCheckNowOffset;
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => state.__autoCheckVisibility,
+    });
+  });
+  await page.route('https://api.github.com/**', async route => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS',
+        'access-control-allow-headers': 'authorization, x-github-api-version, accept, content-type',
+      }});
+      return;
+    }
+    const url = new URL(route.request().url());
+    const json = (value: unknown, status = 200) => route.fulfill({
+      status, json: value, headers: { 'access-control-allow-origin': '*' },
+    });
+    if (url.pathname === '/user') {
+      await json({ id: 12345, login: 'owner', name: 'Test Owner', avatar_url: 'https://avatars.githubusercontent.com/u/12345' });
+    } else if (url.pathname === '/user/repos') {
+      await json([{ id: 7, name: 'notes', full_name: 'owner/notes', private: true, description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' } }]);
+    } else if (url.pathname === '/repos/owner/notes/branches') {
+      await json([{ name: 'main', commit: { sha: head } }]);
+    } else if (url.pathname === '/repos/owner/notes/git/ref/heads/main') {
+      headRequests.push(head);
+      if (gateHead) await new Promise<void>(resolve => { releaseHead = resolve; });
+      await json({ object: { sha: head } });
+    } else if (url.pathname === `/repos/owner/notes/git/commits/${head}`) {
+      await json({ tree: { sha: tree } });
+    } else if (url.pathname === `/repos/owner/notes/git/trees/${tree}`) {
+      await json({ tree: files });
+    } else if (url.pathname.startsWith('/repos/owner/notes/git/blobs/')) {
+      const sha = url.pathname.split('/').at(-1)!;
+      const content = `# ${sha}`;
+      await json({ encoding: 'base64', content: Buffer.from(content).toString('base64'), size: Buffer.byteLength(content) });
+    } else {
+      await json({ message: `Unexpected endpoint: ${url.pathname}` }, 404);
+    }
+  });
+
+  const advanceClock = (milliseconds: number) => page.evaluate(value => {
+    const state = window as typeof window & { __autoCheckNowOffset: number };
+    state.__autoCheckNowOffset += value;
+  }, milliseconds);
+  const addRemoteFile = (name: string, nextHead: string) => {
+    head = nextHead;
+    tree = `tree-${nextHead}`;
+    files = [...files, { path: name, type: 'blob', sha: name.replace('.md', ''), size: 10, mode: '100644' }];
+  };
+
+  await page.goto('/app');
+  await page.getByRole('button', { name: 'Активний репозиторій' }).click();
+  await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toHaveCount(0);
+
+  // An immediate focus return is throttled; after 15 seconds it checks.
+  addRemoteFile('focus.md', 'head-2');
+  const headRequestsBeforeFocus = headRequests.length;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+  expect(headRequests).toHaveLength(headRequestsBeforeFocus);
+  await advanceClock(16_000);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('button', { name: 'focus.md', exact: true })).toBeVisible();
+
+  // Hidden returns do not check; becoming visible after the throttle does.
+  addRemoteFile('visibility.md', 'head-3');
+  await page.evaluate(() => {
+    const state = window as typeof window & { __autoCheckVisibility: string };
+    state.__autoCheckVisibility = 'hidden';
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await advanceClock(16_000);
+  const headRequestsWhileHidden = headRequests.length;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+  expect(headRequests).toHaveLength(headRequestsWhileHidden);
+  await page.evaluate(() => {
+    const state = window as typeof window & { __autoCheckVisibility: string };
+    state.__autoCheckVisibility = 'visible';
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.getByRole('button', { name: 'visibility.md', exact: true })).toBeVisible();
+
+  // The one-minute visible interval uses the same return check.
+  addRemoteFile('periodic.md', 'head-4');
+  await advanceClock(61_000);
+  await page.evaluate(() => {
+    const state = window as typeof window & { __autoCheckIntervals: Array<() => void> };
+    state.__autoCheckIntervals.forEach(callback => callback());
+  });
+  await expect(page.getByRole('button', { name: 'periodic.md', exact: true })).toBeVisible();
+
+  // Focus + visibility + online during one in-flight head request still make
+  // only that one request.
+  addRemoteFile('dedupe.md', 'head-5');
+  await advanceClock(16_000);
+  gateHead = true;
+  const headRequestsBeforeDedupe = headRequests.length;
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('focus'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('offline'));
+    window.dispatchEvent(new Event('online'));
+  });
+  await expect.poll(() => headRequests.length).toBe(headRequestsBeforeDedupe + 1);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+  expect(headRequests).toHaveLength(headRequestsBeforeDedupe + 1);
+  gateHead = false;
+  releaseHead?.();
+  await expect(page.getByRole('button', { name: 'dedupe.md', exact: true })).toBeVisible();
 });

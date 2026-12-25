@@ -314,4 +314,229 @@ describe('createRemoteWorkspaceSyncController', () => {
       moves: [expect.objectContaining({ previousPath: 'note.md', file: moved })],
     }));
   });
+  it.each([
+    ['a local save is in progress', { saveState: 'saving' as const }],
+    ['logout is in progress', { logoutInProgress: true }],
+    ['another check is already running', { remoteChecking: true }],
+    ['the repository object is mid-switch', { activeRepository: { ...repository, id: 'github:owner/notes#feature' } }],
+  ])('auto-check does not start while %s', async (_label, contextOverride) => {
+    const harness = createHarness({
+      getContext: () => ({ ...createHarness().dependencies.getContext(), ...contextOverride }),
+    });
+
+    await createRemoteWorkspaceSyncController(harness.dependencies).autoRefreshRemoteRepository();
+
+    expect(harness.getBranchHead).not.toHaveBeenCalled();
+    expect(harness.setRemoteChecking).not.toHaveBeenCalled();
+  });
+
+  it('auto-check silently does nothing without a GitHub token', async () => {
+    const harness = createHarness({ getAccessToken: () => null });
+
+    await createRemoteWorkspaceSyncController(harness.dependencies).autoRefreshRemoteRepository();
+
+    expect(harness.getBranchHead).not.toHaveBeenCalled();
+    expect(harness.setRemoteChecking).not.toHaveBeenCalled();
+    expect(harness.setRemoteCheckError).not.toHaveBeenCalled();
+  });
+
+  it('auto-check abandons a snapshot when the user switches repository while it loads', async () => {
+    let currentContext = createHarness().dependencies.getContext();
+    const harness = createHarness({ getContext: () => currentContext });
+    harness.getRepositorySnapshot.mockImplementation(async () => {
+      currentContext = { ...currentContext, activeRepositoryId: 'github:owner/other#main' };
+      return { headSha: 'head-2', files: [] };
+    });
+
+    await createRemoteWorkspaceSyncController(harness.dependencies).autoRefreshRemoteRepository();
+
+    expect(harness.inspectSnapshot).not.toHaveBeenCalled();
+    expect(harness.applyChanges).not.toHaveBeenCalled();
+    expect(harness.registerRepository).not.toHaveBeenCalled();
+    expect(harness.setRemoteChecking).toHaveBeenLastCalledWith(false);
+  });
+
+  it('auto-check abandons a snapshot when another window already advanced the known head', async () => {
+    let currentContext = createHarness().dependencies.getContext();
+    const harness = createHarness({ getContext: () => currentContext });
+    harness.getRepositorySnapshot.mockImplementation(async () => {
+      currentContext = {
+        ...currentContext,
+        workspace: {
+          ...workspace,
+          repositories: [{ ...repository, lastKnownHead: 'head-2' }],
+        },
+      };
+      return { headSha: 'head-2', files: [] };
+    });
+
+    await createRemoteWorkspaceSyncController(harness.dependencies).autoRefreshRemoteRepository();
+
+    expect(harness.inspectSnapshot).not.toHaveBeenCalled();
+    expect(harness.applyChanges).not.toHaveBeenCalled();
+    expect(harness.registerRepository).not.toHaveBeenCalled();
+  });
+
+  it('auto-check preserves edits and a newly created note made while GitHub was being checked', async () => {
+    const editedNote = { ...note, content: 'typed during check', syncState: 'dirty' as const };
+    const createdNote = {
+      ...note, id: 'note-2', path: 'created.md', title: 'Created',
+      content: 'created during check', baseSha: undefined, syncState: 'dirty' as const,
+    };
+    let currentContext = createHarness().dependencies.getContext();
+    const setNotes = vi.fn();
+    const harness = createHarness({ getContext: () => currentContext, setNotes });
+    harness.inspectSnapshot
+      .mockResolvedValueOnce({ headSha: 'head-2', hasNewCommits: true, changes: [] })
+      .mockResolvedValueOnce({ headSha: 'head-2', hasNewCommits: false, changes: [] });
+    harness.applyChanges.mockImplementation(async () => {
+      currentContext = { ...currentContext, notes: [editedNote, createdNote] };
+      return { added: 0, updated: 0, deleted: 0, conflicts: 0, removedDocumentIds: [], updatedDocumentIds: [] };
+    });
+
+    await createRemoteWorkspaceSyncController(harness.dependencies).autoRefreshRemoteRepository();
+
+    expect(setNotes).toHaveBeenCalledWith(expect.arrayContaining([
+      expect.objectContaining({ id: 'note-1', content: 'typed during check' }),
+      expect.objectContaining({ id: 'note-2', content: 'created during check' }),
+    ]));
+  });
+
+  it('auto-check applies safe changes but does not advance the head when a local-added file blocks manifest projection', async () => {
+    const safeAdded = { path: 'safe/new.md', sha: 'safe-1', size: 10, mode: '100644', kind: 'note' };
+    const collidingAdded = { path: 'collision.md', sha: 'remote-collision', size: 10, mode: '100644', kind: 'note' };
+    const cleanUpdate = { path: 'clean.md', sha: 'clean-2', size: 10, mode: '100644', kind: 'note' };
+    const harness = createHarness({
+      persistManifest: vi.fn().mockRejectedValue(new Error('A local file already occupies remote path "collision.md".')),
+      readWorkingTree: vi.fn().mockResolvedValue([
+        { id: 'added:local-collision', kind: 'added', documentId: 'local-collision', documentKind: 'note', path: 'collision.md' },
+      ]),
+      readMaterializedBaselines: vi.fn().mockResolvedValue(new Map([
+        ['clean.md', { sha: 'clean-1', kind: 'note' as const, documentId: 'clean-note' }],
+        ['gone.md', { sha: 'gone-1', kind: 'note' as const, documentId: 'gone-note' }],
+      ])),
+      downloadFile: vi.fn().mockResolvedValue({
+        path: 'clean.md', sha: 'clean-2', mode: '100644', kind: 'note', content: 'clean remote',
+      }),
+    });
+    harness.getRepositorySnapshot.mockResolvedValue({
+      headSha: 'head-2', files: [safeAdded, collidingAdded, cleanUpdate],
+    });
+    harness.inspectSnapshot
+      .mockResolvedValueOnce({ headSha: 'head-2', hasNewCommits: true, changes: [
+        { id: 'added:collision.md', kind: 'added', path: 'collision.md', remoteSha: 'remote-collision', conflictsWithLocal: true },
+        { id: 'added:safe/new.md', kind: 'added', path: 'safe/new.md', remoteSha: 'safe-1', conflictsWithLocal: false },
+        { id: 'modified:clean.md', kind: 'modified', path: 'clean.md', baseSha: 'clean-1', remoteSha: 'clean-2', conflictsWithLocal: false },
+        { id: 'deleted:gone.md', kind: 'deleted', path: 'gone.md', baseSha: 'gone-1', conflictsWithLocal: false },
+      ] })
+      .mockResolvedValueOnce({ headSha: 'head-2', hasNewCommits: true, changes: [
+        { id: 'added:collision.md', kind: 'added', path: 'collision.md', remoteSha: 'remote-collision', conflictsWithLocal: true },
+      ] });
+    harness.applyChanges.mockResolvedValue({
+      added: 0, updated: 1, deleted: 1, conflicts: 1,
+      removedDocumentIds: ['gone-note'], updatedDocumentIds: ['clean-note'],
+    });
+
+    await createRemoteWorkspaceSyncController(harness.dependencies).autoRefreshRemoteRepository();
+
+    expect(harness.applyChanges).toHaveBeenCalledWith(repository.id, expect.objectContaining({
+      added: [],
+      moves: [],
+      updated: [expect.objectContaining({ path: 'clean.md', content: 'clean remote' })],
+      deletedPaths: ['gone.md'],
+      conflictingPaths: new Set(['collision.md']),
+    }));
+    expect(harness.registerRepository).not.toHaveBeenCalled();
+    expect(harness.setRemoteCheckError).toHaveBeenLastCalledWith(expect.stringContaining('collision.md'));
+    expect(harness.inspectSnapshot).toHaveBeenLastCalledWith(
+      expect.anything(), repository.id, 'main', 'head-1', expect.anything(),
+    );
+  });
+
+  it('auto-check downloads only the clean Office update and preserves a dirty plain-text conflict', async () => {
+    const office = { path: 'Reports/budget.xlsx', sha: 'office-2', size: 20, mode: '100644', kind: 'binary' };
+    const text = { path: 'notes.txt', sha: 'text-2', size: 20, mode: '100644', kind: 'binary' };
+    const downloadFile = vi.fn().mockResolvedValue({
+      path: office.path, sha: office.sha, mode: '100644', kind: 'binary',
+      content: new Blob(['office-v2']), mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    const harness = createHarness({
+      downloadFile,
+      readWorkingTree: vi.fn().mockResolvedValue([
+        { id: 'modified:text-1', kind: 'modified', documentId: 'text-1', documentKind: 'binary', path: 'notes.txt', baseSha: 'text-1' },
+      ]),
+      readMaterializedBaselines: vi.fn().mockResolvedValue(new Map([
+        [office.path, { sha: 'office-1', kind: 'binary' as const, documentId: 'office-1' }],
+        [text.path, { sha: 'text-1', kind: 'binary' as const, documentId: 'text-1' }],
+      ])),
+    });
+    harness.getRepositorySnapshot.mockResolvedValue({ headSha: 'head-2', files: [office, text] });
+    harness.inspectSnapshot
+      .mockResolvedValueOnce({ headSha: 'head-2', hasNewCommits: true, changes: [
+        { id: `modified:${office.path}`, kind: 'modified', path: office.path, baseSha: 'office-1', remoteSha: 'office-2', conflictsWithLocal: false },
+        { id: `modified:${text.path}`, kind: 'modified', path: text.path, baseSha: 'text-1', remoteSha: 'text-2', conflictsWithLocal: true },
+      ] })
+      .mockResolvedValueOnce({ headSha: 'head-2', hasNewCommits: false, changes: [
+        { id: `modified:${text.path}`, kind: 'modified', path: text.path, baseSha: 'text-1', remoteSha: 'text-2', conflictsWithLocal: true },
+      ] });
+    harness.applyChanges.mockResolvedValue({
+      added: 0, updated: 1, deleted: 0, conflicts: 1,
+      removedDocumentIds: [], updatedDocumentIds: ['office-1', 'text-1'],
+    });
+
+    await createRemoteWorkspaceSyncController(harness.dependencies).autoRefreshRemoteRepository();
+
+    expect(downloadFile).toHaveBeenCalledOnce();
+    expect(downloadFile).toHaveBeenCalledWith(expect.anything(), expect.anything(), office.path);
+    expect(harness.applyChanges).toHaveBeenCalledWith(repository.id, expect.objectContaining({
+      updated: [expect.objectContaining({ path: office.path, sha: 'office-2' })],
+      conflictingPaths: new Set([text.path]),
+    }));
+  });
+
+  it('auto-check treats a remote folder move as moves for materialized binary and plain-text files', async () => {
+    const movedOffice = { path: 'Archive/budget.xlsx', sha: 'office-1', size: 20, mode: '100644', kind: 'binary' };
+    const movedText = { path: 'Archive/notes.txt', sha: 'text-2', size: 20, mode: '100644', kind: 'binary' };
+    const downloadFile = vi.fn().mockResolvedValue({
+      path: movedText.path, sha: movedText.sha, mode: '100644', kind: 'binary',
+      content: new Blob(['text-v2']), mediaType: 'text/plain',
+    });
+    const harness = createHarness({
+      downloadFile,
+      readMaterializedBaselines: vi.fn().mockResolvedValue(new Map([
+        ['Reports/budget.xlsx', { sha: 'office-1', kind: 'binary' as const, documentId: 'office-1' }],
+        ['Reports/notes.txt', { sha: 'text-1', kind: 'binary' as const, documentId: 'text-1' }],
+      ])),
+    });
+    harness.getRepositorySnapshot.mockResolvedValue({ headSha: 'head-2', files: [movedOffice, movedText] });
+    harness.inspectSnapshot
+      .mockResolvedValueOnce({ headSha: 'head-2', hasNewCommits: true, changes: [
+        { id: 'deleted:Reports/budget.xlsx', kind: 'deleted', path: 'Reports/budget.xlsx', baseSha: 'office-1', conflictsWithLocal: false },
+        { id: 'deleted:Reports/notes.txt', kind: 'deleted', path: 'Reports/notes.txt', baseSha: 'text-1', conflictsWithLocal: false },
+        { id: 'added:Archive/budget.xlsx', kind: 'added', path: movedOffice.path, remoteSha: 'office-1', conflictsWithLocal: false },
+        { id: 'added:Archive/notes.txt', kind: 'added', path: movedText.path, remoteSha: 'text-2', conflictsWithLocal: false },
+      ] })
+      .mockResolvedValueOnce({ headSha: 'head-2', hasNewCommits: false, changes: [] });
+    harness.applyChanges.mockResolvedValue({
+      added: 0, updated: 2, deleted: 0, conflicts: 0,
+      removedDocumentIds: [], updatedDocumentIds: ['office-1', 'text-1'],
+    });
+
+    await createRemoteWorkspaceSyncController(harness.dependencies).autoRefreshRemoteRepository();
+
+    expect(downloadFile).toHaveBeenCalledOnce();
+    expect(downloadFile).toHaveBeenCalledWith(expect.anything(), expect.anything(), movedText.path);
+    expect(harness.applyChanges).toHaveBeenCalledWith(repository.id, expect.objectContaining({
+      added: [],
+      deletedPaths: [],
+      moves: [
+        expect.objectContaining({ previousPath: 'Reports/budget.xlsx', file: movedOffice, downloaded: undefined }),
+        expect.objectContaining({
+          previousPath: 'Reports/notes.txt', file: movedText,
+          downloaded: expect.objectContaining({ path: movedText.path, sha: 'text-2' }),
+        }),
+      ],
+    }));
+  });
+
 });
