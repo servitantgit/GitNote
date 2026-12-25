@@ -86,6 +86,7 @@ export interface AppWorkspaceProps {
     onUpdateNoteTitle: (title: string) => void;
     onOpenAttachments: (noteId: string) => void;
     onCreateNote: () => void;
+    onSaveAsTemplate: () => void;
   };
   status: {
     workingTreeCommitting: boolean;
@@ -179,6 +180,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                 </>}
             <DocumentActions onDownload={() => actions.onDownloadNote(activeNote)} onPrint={() => actions.onPrintNote(activeNote)} />
             <button className="icon-button delete-note-button" aria-label="Видалити нотатку" title="Видалити нотатку" onClick={actions.onDeleteNote}><Trash2 size={16} /></button>
+            <button className="attachment-button" type="button" onClick={actions.onSaveAsTemplate}>Зберегти як шаблон</button>
             <button className="attachment-button" type="button" aria-label="Вкладені файли" title="Керувати вкладеними файлами нотатки" onClick={() => actions.onOpenAttachments(activeNote.id)}><Paperclip size={16} />Вкладені файли</button>
           </div>
         </div>

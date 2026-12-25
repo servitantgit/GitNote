@@ -29,6 +29,7 @@ export interface AppSidebarProps {
   };
   create: {
     onCreateNote: () => void;
+    onCreateFromTemplate: () => void;
     onCreateOffice: ComponentProps<typeof WorkspaceCreateMenu>['onCreateOffice'];
     onCreateFolder: () => void;
     onImportClick: () => void;
@@ -78,7 +79,7 @@ export function AppSidebar(props: AppSidebarProps) {
               {isRemoteRepository && <WorkspaceBranchPicker {...branch} />}
             </div>
             <div className="sidebar-tree-actions">
-              <WorkspaceCreateMenu onCreateNote={create.onCreateNote} onCreateOffice={create.onCreateOffice} disabled={create.disabled} />
+              <WorkspaceCreateMenu onCreateNote={create.onCreateNote} onCreateFromTemplate={create.onCreateFromTemplate} onCreateOffice={create.onCreateOffice} disabled={create.disabled} />
               <button className="icon-button" aria-label="Створити папку" title="Створити вкладену папку" onClick={create.onCreateFolder} disabled={create.disabled}><FolderPlus size={16} /></button>
               <button className="icon-button" aria-label="Імпортувати документ" title="Імпортувати файл в обрану папку" onClick={create.onImportClick} disabled={create.disabled}><Upload size={16} /></button>
             </div>

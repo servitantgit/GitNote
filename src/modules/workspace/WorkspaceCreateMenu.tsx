@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { FileText, FileType, FileSpreadsheet, Presentation, Plus } from 'lucide-react';
+import { FilePlus2, FileText, FileType, FileSpreadsheet, Presentation, Plus } from 'lucide-react';
 import type { OfficeDocumentKind } from '../documents/create-office-document';
 
 interface Props {
   onCreateNote: () => void;
+  onCreateFromTemplate: () => void;
   onCreateOffice: (kind: OfficeDocumentKind) => void;
   disabled?: boolean;
 }
 
-export function WorkspaceCreateMenu({ onCreateNote, onCreateOffice, disabled = false }: Props) {
+export function WorkspaceCreateMenu({ onCreateNote, onCreateFromTemplate, onCreateOffice, disabled = false }: Props) {
   const [isOpen, setIsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -56,6 +57,9 @@ export function WorkspaceCreateMenu({ onCreateNote, onCreateOffice, disabled = f
         <div className="create-menu-popover" id="workspace-create-menu" role="menu" aria-label="Створити документ">
           <button type="button" role="menuitem" disabled={disabled} onClick={createNote}>
             <FileText size={16} color="#4385D1" />Створити нотатку
+          </button>
+          <button type="button" role="menuitem" disabled={disabled} onClick={() => { setIsOpen(false); onCreateFromTemplate(); }}>
+            <FilePlus2 size={16} color="#7A5CAA" />Створити з шаблону
           </button>
           <button type="button" role="menuitem" disabled={disabled} onClick={() => createOffice('docx')}>
             <FileType size={16} color="#3478C8" />Документ Word (.docx)
