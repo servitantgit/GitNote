@@ -75,7 +75,7 @@ const { records, tables, databaseMock } = vi.hoisted(() => {
 });
 vi.mock('./database', () => ({ database: databaseMock }));
 
-import { LocalWorkspaceFileSystem } from './local-workspace-file-system';
+import { applyRemoteWorkspaceChanges, LocalWorkspaceFileSystem } from './local-workspace-file-system';
 
 const repositoryId = 'github:owner/repo#main';
 const fileA = { path: 'docs/readme.md', sha: 'sha-a', size: 10, mode: '100644' as const, kind: 'note' as const };
@@ -512,4 +512,104 @@ describe('remote-only workspace path operations', () => {
     })]);
   });
 
+});
+
+
+describe('applyRemoteWorkspaceChanges from another device', () => {
+  beforeEach(() => {
+    Object.values(records).forEach(table => table.clear());
+    vi.clearAllMocks();
+  });
+
+  it('updates Office, moves plain text, deletes remote-only and projects additions without materializing them', async () => {
+    const officeNode = { ...remoteNode('office-node', 'Reports/budget.xlsx'), documentId: 'office-1' };
+    const textNode = { ...remoteNode('text-node', 'Reports/notes.txt'), parentPath: 'Reports', documentId: 'text-1' };
+    records.fileNodes.set('reports-folder', folder('reports-folder', 'Reports'));
+    records.fileNodes.set(officeNode.id, officeNode);
+    records.fileNodes.set(textNode.id, textNode);
+    records.fileNodes.set('remote-only-node', remoteNode('remote-only-node', 'old-only.md'));
+    records.binaryDocuments.set('office-1', {
+      id: 'office-1', repositoryId, path: 'Reports/budget.xlsx', title: 'budget.xlsx',
+      content: new Blob(['office-v1']), mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      size: 9, baseSha: 'office-1', baseMode: '100644', syncState: 'clean', createdAt: 1, updatedAt: 1,
+    });
+    records.binaryDocuments.set('text-1', {
+      id: 'text-1', repositoryId, path: 'Reports/notes.txt', title: 'notes.txt',
+      content: new Blob(['text-v1'], { type: 'text/plain' }), mediaType: 'text/plain',
+      size: 7, baseSha: 'text-1', baseMode: '100644', syncState: 'clean', createdAt: 1, updatedAt: 1,
+    });
+    records.remoteFiles.set('office-baseline', {
+      id: 'office-baseline', repositoryId, path: 'Reports/budget.xlsx', sha: 'office-1',
+      mode: '100644', documentId: 'office-1', kind: 'binary',
+    });
+    records.remoteFiles.set('text-baseline', {
+      id: 'text-baseline', repositoryId, path: 'Reports/notes.txt', sha: 'text-1',
+      mode: '100644', documentId: 'text-1', kind: 'binary',
+    });
+
+    const officeV2 = new Blob(['office-v2']);
+    const textV2 = new Blob(['text-v2'], { type: 'text/plain' });
+    const result = await applyRemoteWorkspaceChanges(repositoryId, {
+      added: [{ path: 'Inbox/from-phone.md', sha: 'added-1', size: 12, mode: '100644', kind: 'note' }],
+      updated: [{
+        path: 'Reports/budget.xlsx', sha: 'office-2', mode: '100644', kind: 'binary',
+        content: officeV2, mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }],
+      deletedPaths: ['old-only.md'],
+      moves: [{
+        previousPath: 'Reports/notes.txt',
+        file: { path: 'Archive/notes.txt', sha: 'text-2', size: 7, mode: '100644', kind: 'binary' },
+        downloaded: {
+          path: 'Archive/notes.txt', sha: 'text-2', mode: '100644', kind: 'binary',
+          content: textV2, mediaType: 'text/plain',
+        },
+      }],
+      conflictingPaths: new Set(),
+    });
+
+    expect(result).toMatchObject({ added: 1, updated: 2, deleted: 1, conflicts: 0 });
+    expect(records.binaryDocuments.get('office-1')!.content).toBe(officeV2);
+    expect(records.binaryDocuments.get('office-1')).toMatchObject({ baseSha: 'office-2', syncState: 'clean' });
+    expect(records.binaryDocuments.get('text-1')!.content).toBe(textV2);
+    expect(records.binaryDocuments.get('text-1')).toMatchObject({
+      path: 'Archive/notes.txt', title: 'notes.txt', baseSha: 'text-2', syncState: 'clean',
+    });
+    expect(records.fileNodes.get('text-node')).toMatchObject({ path: 'Archive/notes.txt', parentPath: 'Archive' });
+    expect([...records.fileNodes.values()].map(node => node.path)).toEqual(expect.arrayContaining([
+      'Archive', 'Archive/notes.txt', 'Inbox', 'Inbox/from-phone.md', 'Reports/budget.xlsx',
+    ]));
+    expect([...records.fileNodes.values()].some(node => node.path === 'old-only.md')).toBe(false);
+    expect([...records.fileNodes.values()].find(node => node.path === 'Inbox/from-phone.md'))
+      .not.toHaveProperty('documentId');
+    expect(records.notes.size).toBe(0);
+    expect([...records.remoteFiles.values()].map(file => [file.path, file.sha]).sort()).toEqual([
+      ['Archive/notes.txt', 'text-2'],
+      ['Reports/budget.xlsx', 'office-2'],
+    ]);
+  });
+
+  it('marks a local-added collision as conflict without replacing its content or node', async () => {
+    const localNode = { ...remoteNode('local-node', 'collision.md'), documentId: 'local-note' };
+    records.fileNodes.set(localNode.id, localNode);
+    records.notes.set('local-note', {
+      id: 'local-note', repositoryId, path: 'collision.md', title: 'collision',
+      content: 'local version', syncState: 'dirty', createdAt: 1, updatedAt: 1,
+    });
+
+    const result = await applyRemoteWorkspaceChanges(repositoryId, {
+      // The controller excludes a conflicting remote addition from `added`;
+      // it reaches storage only through conflictingPaths.
+      added: [],
+      updated: [],
+      deletedPaths: [],
+      conflictingPaths: new Set(['collision.md']),
+    });
+
+    expect(result).toMatchObject({ added: 0, updated: 0, deleted: 0, conflicts: 1 });
+    expect(records.notes.get('local-note')).toMatchObject({
+      content: 'local version', syncState: 'conflict',
+    });
+    expect(records.fileNodes.get('local-node')).toMatchObject({ documentId: 'local-note', path: 'collision.md' });
+    expect(records.remoteFiles.size).toBe(0);
+  });
 });
