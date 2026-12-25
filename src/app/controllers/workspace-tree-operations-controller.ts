@@ -3,6 +3,7 @@ import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/doc
 import { workspaceTabDocumentId } from '../../core/domain/workspace';
 import type { WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { RemoteMarkdownLinkRewrite, RemoteMarkdownLinkRewriteProgress } from '../services/scan-remote-markdown-link-rewrites';
+import { splitWorkspaceRenameName, type WorkspaceRenameResult } from '../../core/domain/workspace-rename';
 import {
   parentWorkspacePath,
   validateWorkspaceName,
@@ -48,6 +49,14 @@ export interface PreparedRemoteMarkdownLinkRewrite {
 export interface WorkspaceTreeOperationsDependencies {
   getContext(): WorkspaceTreeOperationsContext;
   requestPrompt(options: { title: string; label: string; initialValue: string; placeholder?: string; details?: string; confirmLabel: string }): Promise<string | null>;
+  requestRename(options: {
+    title: string;
+    originalName: string;
+    nodeKind: WorkspaceFileNode['kind'];
+    siblingNames: readonly string[];
+    preserveExtensionReason?: string;
+    confirmLabel: string;
+  }): Promise<(WorkspaceRenameResult & { advanced: boolean }) | null>;
   requestConfirmation(options: {
     title: string;
     message: string;
@@ -197,21 +206,43 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
   };
 
   const renameTreeNode = async (node: WorkspaceFileNode): Promise<void> => {
-    const entered = await dependencies.requestPrompt({
-      title: 'Перейменувати елемент',
-      label: 'Нова назва',
-      initialValue: node.name,
+    const contextBeforePrompt = dependencies.getContext();
+    const isMarkdownNote = Boolean(node.documentId && contextBeforePrompt.notes.some(note => note.id === node.documentId));
+    const originalParts = splitWorkspaceRenameName(node.name, node.kind);
+    const entered = await dependencies.requestRename({
+      title: node.kind === 'folder' ? 'Перейменувати папку' : 'Перейменувати файл',
+      originalName: node.name,
+      nodeKind: node.kind,
+      siblingNames: contextBeforePrompt.fileNodes
+        .filter(item => item.parentPath === node.parentPath && item.path !== node.path)
+        .map(item => item.name),
+      preserveExtensionReason: isMarkdownNote
+        ? `Розширення нотатки ${originalParts.suffix || '.md'} збережеться.`
+        : undefined,
       confirmLabel: 'Зберегти',
     });
     if (entered === null) return;
     try {
-      let name = validateWorkspaceName(entered);
+      let name = validateWorkspaceName(entered.name);
       const context = dependencies.getContext();
-      const isMarkdownNote = Boolean(node.documentId && context.notes.some(note => note.id === node.documentId));
+      if (!entered.advanced && node.kind === 'file') {
+        const nextParts = splitWorkspaceRenameName(name, node.kind);
+        if (originalParts.wholeNameProtected && name !== node.name) {
+          throw new Error('Ця назва сама визначає тип файла. Щоб змінити її, увімкніть «Змінити розширення».');
+        }
+        if (nextParts.suffix.toLowerCase() !== originalParts.suffix.toLowerCase()) {
+          throw new Error('Розширення не змінюється у звичайному перейменуванні. Щоб змінити тип файла, увімкніть «Змінити розширення».');
+        }
+      }
       if (isMarkdownNote) {
-        const extension = name.includes('.') ? name.slice(name.lastIndexOf('.')).toLowerCase() : '';
-        if (extension && extension !== '.md') throw new Error('Файл нотатки має залишатися у форматі .md.');
-        if (!extension) name += '.md';
+        const nextParts = splitWorkspaceRenameName(name, node.kind);
+        if (!nextParts.suffix) name += '.md';
+        else if (nextParts.suffix.toLowerCase() !== (originalParts.suffix || '.md').toLowerCase()) {
+          throw new Error(`Файл нотатки має залишатися у форматі ${originalParts.suffix || '.md'}.`);
+        }
+      }
+      if (name !== node.name && context.fileNodes.some(item => item.parentPath === node.parentPath && item.path !== node.path && item.name === name)) {
+        throw new Error(`У цій папці вже є елемент «${name}». Виберіть іншу назву.`);
       }
       const parentPath = parentWorkspacePath(node.path);
       const nextPath = parentPath ? `${parentPath}/${name}` : name;

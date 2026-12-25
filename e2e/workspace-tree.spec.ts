@@ -163,8 +163,11 @@ test('renames, moves by drag and drop, and recursively deletes workspace tree en
 
   await sampleEntry.locator('.file-tree-more').click();
   await page.getByRole('menuitem', { name: 'Перейменувати' }).click();
-  const renameDialog = page.getByRole('dialog', { name: 'Перейменувати елемент' });
-  await renameDialog.getByLabel('Нова назва').fill('renamed.png');
+  const renameDialog = page.getByRole('dialog', { name: 'Перейменувати файл' });
+  await expect(renameDialog.getByLabel('Нова назва')).toHaveValue('sample');
+  await expect(renameDialog.getByLabel('Розширення .png не змінюється')).toBeVisible();
+  await renameDialog.getByLabel('Нова назва').fill('renamed');
+  await expect(renameDialog).toContainText('Буде: renamed.png');
   await renameDialog.getByRole('button', { name: 'Зберегти' }).click();
   const renamed = page.getByRole('button', { name: 'renamed.png', exact: true });
   await expect(renamed).toBeVisible();
@@ -337,4 +340,50 @@ test('move destination dialog is a bottom sheet on mobile and Escape restores fo
   await reopened.getByRole('button', { name: 'Archive', exact: true }).click();
   await reopened.getByRole('button', { name: 'Перемістити', exact: true }).click();
   await expect(page.getByRole('button', { name: 'mobile-move.png', exact: true })).toBeVisible();
+});
+
+
+test('safe rename locks extensions and requires advanced mode to change file type', async ({ page }) => {
+  await page.goto('/app');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
+
+  await page.getByLabel('Файл для імпорту').setInputFiles({
+    name: 'data.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('name,value\nalpha,1\n'),
+  });
+  const csv = page.getByRole('button', { name: 'data.csv', exact: true });
+  await expect(csv).toBeVisible();
+  await page.getByRole('button', { name: 'Дії: data.csv' }).click();
+  await page.getByRole('menuitem', { name: 'Перейменувати' }).click();
+  const csvDialog = page.getByRole('dialog', { name: 'Перейменувати файл' });
+  await expect(csvDialog.getByLabel('Нова назва')).toHaveValue('data');
+  await expect(csvDialog.getByLabel('Розширення .csv не змінюється')).toBeVisible();
+  await csvDialog.getByLabel('Нова назва').fill('report');
+  await expect(csvDialog).toContainText('Буде: report.csv');
+  await csvDialog.getByRole('button', { name: 'Змінити розширення' }).click();
+  await csvDialog.getByLabel('Розширення').fill('tsv');
+  await expect(csvDialog.getByRole('alert')).toContainText('Тип файла зміниться');
+  await expect(csvDialog).toContainText('Буде: report.tsv');
+  await csvDialog.getByRole('button', { name: 'Зберегти' }).click();
+  await expect(page.getByRole('button', { name: 'report.tsv', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'report.tsv', exact: true })).toBeVisible();
+
+  await page.getByLabel('Файл для імпорту').setInputFiles({
+    name: '.gitignore',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('dist/\n'),
+  });
+  const gitignore = page.getByRole('button', { name: '.gitignore', exact: true });
+  await expect(gitignore).toBeVisible();
+  await page.getByRole('button', { name: 'Дії: .gitignore' }).click();
+  await page.getByRole('menuitem', { name: 'Перейменувати' }).click();
+  const gitignoreDialog = page.getByRole('dialog', { name: 'Перейменувати файл' });
+  await expect(gitignoreDialog.getByLabel('Нова назва')).toHaveValue('.gitignore');
+  await expect(gitignoreDialog.getByLabel('Нова назва')).toBeDisabled();
+  await gitignoreDialog.getByRole('button', { name: 'Змінити розширення' }).click();
+  await gitignoreDialog.getByLabel('Повна назва файла').fill('.dockerignore');
+  await expect(gitignoreDialog.getByRole('alert')).toContainText('може перестати відкриватися');
+  await gitignoreDialog.getByRole('button', { name: 'Зберегти' }).click();
+  await expect(page.getByRole('button', { name: '.dockerignore', exact: true })).toBeVisible();
 });

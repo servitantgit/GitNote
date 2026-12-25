@@ -294,8 +294,12 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
   await expect(readmeActions).toBeEnabled();
   await readmeActions.click();
   await page.getByRole('menuitem', { name: 'Перейменувати' }).click();
-  await page.getByLabel('Нова назва').fill('README-renamed.md');
-  await page.getByRole('button', { name: 'Зберегти' }).click();
+  const readmeRenameDialog = page.getByRole('dialog', { name: 'Перейменувати файл' });
+  await expect(readmeRenameDialog.getByLabel('Нова назва')).toHaveValue('README');
+  await expect(readmeRenameDialog.getByLabel('Розширення .md не змінюється')).toBeVisible();
+  await readmeRenameDialog.getByLabel('Нова назва').fill('README-renamed');
+  await expect(readmeRenameDialog).toContainText('Буде: README-renamed.md');
+  await readmeRenameDialog.getByRole('button', { name: 'Зберегти' }).click();
   await expect(page.getByRole('button', { name: 'README-renamed.md', exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Git' }).click();
   await expect(page.getByTestId('working-tree-panel')).toContainText('Переміщено та змінено');

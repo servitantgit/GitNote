@@ -1,6 +1,12 @@
-import { useState, type FormEvent, type MouseEvent, type KeyboardEvent } from 'react';
-import { AlertTriangle, FilePlus2, GitBranch, LoaderCircle, Pencil, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type KeyboardEvent } from 'react';
+import { AlertTriangle, FilePlus2, GitBranch, LoaderCircle, Lock, Pencil, Trash2, X } from 'lucide-react';
 import { useModalDialog } from '../../shared/ui/use-modal-dialog';
+import {
+  composeWorkspaceRenameName,
+  splitWorkspaceRenameName,
+  type WorkspaceRenameResult,
+} from '../../core/domain/workspace-rename';
+import type { WorkspaceNodeKind } from '../../core/domain/workspace-file-system';
 import './workspace-action-dialog.css';
 
 type PromptRequest = {
@@ -11,6 +17,22 @@ type PromptRequest = {
   initialValue: string;
   placeholder?: string;
   details?: string;
+  confirmLabel: string;
+};
+
+export interface WorkspaceRenameDialogResult extends WorkspaceRenameResult {
+  advanced: boolean;
+}
+
+type RenameRequest = {
+  id: number;
+  type: 'rename';
+  title: string;
+  originalName: string;
+  nodeKind: WorkspaceNodeKind;
+  siblingNames: readonly string[];
+  /** Markdown notes keep their exact suffix; no advanced extension mode is offered. */
+  preserveExtensionReason?: string;
   confirmLabel: string;
 };
 
@@ -45,31 +67,189 @@ export type WorkspaceActionDialogProgressRequest = {
   currentPath: string;
 };
 
-export type WorkspaceActionDialogRequest = PromptRequest | ConfirmRequest | VersionChoiceRequest | WorkspaceActionDialogProgressRequest;
-export type WorkspaceActionDialogResult = string | boolean | null;
+export type WorkspaceActionDialogRequest = PromptRequest | RenameRequest | ConfirmRequest | VersionChoiceRequest | WorkspaceActionDialogProgressRequest;
+export type WorkspaceActionDialogResult = string | boolean | WorkspaceRenameDialogResult | null;
 
 interface Props {
   request: WorkspaceActionDialogRequest;
   onResolve: (result: WorkspaceActionDialogResult) => void;
 }
 
+function RenameForm({ request, onResolve }: { request: RenameRequest; onResolve: Props['onResolve'] }) {
+  const parts = useMemo(
+    () => splitWorkspaceRenameName(request.originalName, request.nodeKind),
+    [request.nodeKind, request.originalName],
+  );
+  const initialExtension = parts.suffix === '.' ? '.' : parts.suffix.replace(/^\./u, '');
+  const [baseName, setBaseName] = useState(parts.baseName);
+  const [extension, setExtension] = useState(initialExtension);
+  const [fullName, setFullName] = useState(request.originalName);
+  const [advanced, setAdvanced] = useState(false);
+  const baseInputRef = useRef<HTMLInputElement>(null);
+  const advancedInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    baseInputRef.current?.focus();
+    baseInputRef.current?.select();
+  }, []);
+
+  useEffect(() => {
+    if (advanced) {
+      advancedInputRef.current?.focus();
+      advancedInputRef.current?.select();
+    }
+  }, [advanced]);
+
+  const composed = useMemo(() => {
+    try {
+      const result = composeWorkspaceRenameName({
+        originalName: request.originalName,
+        nodeKind: request.nodeKind,
+        baseName,
+        extension: advanced && extension !== initialExtension ? extension : undefined,
+        fullName,
+        advanced,
+      });
+      return { result, error: null as string | null };
+    } catch (error) {
+      return { result: null, error: error instanceof Error ? error.message : 'Назва неприпустима.' };
+    }
+  }, [advanced, baseName, extension, fullName, initialExtension, request.nodeKind, request.originalName]);
+
+  const finalName = composed.result?.name ?? '';
+  const unchanged = Boolean(finalName && finalName === request.originalName);
+  const collision = Boolean(finalName && !unchanged && request.siblingNames.includes(finalName));
+  const error = composed.error
+    ?? (collision ? `У цій папці вже є елемент «${finalName}». Виберіть іншу назву.` : null);
+  const extensionChanged = Boolean(advanced && composed.result?.extensionChanged);
+  const canSubmit = Boolean(composed.result && !error && !unchanged);
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!canSubmit || !composed.result) return;
+    onResolve({ ...composed.result, advanced });
+  };
+
+  return (
+    <form className="workspace-action-form workspace-rename-form" onSubmit={submit}>
+      <label htmlFor="workspace-rename-name">{advanced && parts.wholeNameProtected ? 'Повна назва файла' : 'Нова назва'}</label>
+      {advanced && parts.wholeNameProtected ? (
+        <input
+          id="workspace-rename-name"
+          ref={advancedInputRef}
+          value={fullName}
+          aria-invalid={Boolean(error)}
+          aria-describedby="workspace-rename-status"
+          onChange={event => setFullName(event.target.value)}
+        />
+      ) : (
+        <div className="workspace-rename-name-row">
+          <input
+            id="workspace-rename-name"
+            ref={baseInputRef}
+            data-modal-autofocus={parts.wholeNameProtected ? undefined : true}
+            value={baseName}
+            disabled={parts.wholeNameProtected}
+            aria-invalid={Boolean(error)}
+            aria-describedby="workspace-rename-status"
+            onChange={event => setBaseName(event.target.value)}
+          />
+          {parts.suffix && !advanced && (
+            <span className="workspace-rename-suffix" aria-label={`Розширення ${parts.suffix} не змінюється`} title="Розширення не змінюється">
+              <Lock size={12} aria-hidden="true" />{parts.suffix}
+            </span>
+          )}
+          {advanced && !parts.wholeNameProtected && (
+            <span className="workspace-rename-extension-field">
+              <span aria-hidden="true">.</span>
+              <input
+                ref={advancedInputRef}
+                aria-label="Розширення"
+                value={extension}
+                placeholder="без розширення"
+                aria-invalid={Boolean(error)}
+                aria-describedby="workspace-rename-status"
+                onChange={event => setExtension(event.target.value)}
+              />
+            </span>
+          )}
+        </div>
+      )}
+
+      {parts.wholeNameProtected && !advanced && (
+        <p className="workspace-action-details">Ця назва сама визначає тип файла, тому звичайне перейменування її не змінює.</p>
+      )}
+      {request.preserveExtensionReason && (
+        <p className="workspace-action-details">{request.preserveExtensionReason}</p>
+      )}
+
+      {request.nodeKind === 'file' && !request.preserveExtensionReason && (
+        <button
+          type="button"
+          className="workspace-rename-advanced-toggle"
+          data-modal-autofocus={parts.wholeNameProtected ? true : undefined}
+          aria-expanded={advanced}
+          onClick={() => setAdvanced(current => !current)}
+        >
+          {advanced ? 'Сховати зміну розширення' : 'Змінити розширення'}
+        </button>
+      )}
+
+      {extensionChanged && (
+        <p className="workspace-rename-warning" role="alert">
+          <AlertTriangle size={15} aria-hidden="true" />
+          <span>
+            {parts.wholeNameProtected
+              ? 'Повна назва визначає тип цього файла. Після зміни він може перестати відкриватися як раніше.'
+              : finalName && splitWorkspaceRenameName(finalName, 'file').suffix
+                ? 'Тип файла зміниться. Вміст не перетворюється, тому файл може перестати відкриватися.'
+                : 'Файл залишиться без розширення і може перестати відкриватися як раніше.'}
+          </span>
+        </p>
+      )}
+
+      <div id="workspace-rename-status" aria-live="polite">
+        {error
+          ? <p className="workspace-rename-error" role="alert">{error}</p>
+          : unchanged
+            ? <p className="workspace-action-details">Назва не змінилась.</p>
+            : finalName && <p className="workspace-rename-preview">Буде: <strong>{finalName}</strong></p>}
+        {composed.result?.removedTypedSuffix && !error && (
+          <p className="workspace-action-details">Розширення вже збережено окремо, тому вдруге воно не додається.</p>
+        )}
+        {composed.result?.typedSuffixKeptInBaseName && !error && (
+          <p className="workspace-action-details">
+            «{composed.result.typedSuffixKeptInBaseName}» залишиться частиною назви; тип файла {parts.suffix} не зміниться.
+          </p>
+        )}
+      </div>
+
+      <footer className="workspace-action-footer">
+        <button type="button" className="secondary" onClick={() => onResolve(null)}>Скасувати</button>
+        <button type="submit" className="primary" disabled={!canSubmit}>{request.confirmLabel}</button>
+      </footer>
+    </form>
+  );
+}
+
 export function WorkspaceActionDialog({ request, onResolve }: Props) {
   const dialogRef = useModalDialog<HTMLElement>();
   const [value, setValue] = useState(request.type === 'prompt' ? request.initialValue : '');
+  const cancelResult = request.type === 'prompt' || request.type === 'rename' || request.type === 'version-choice' ? null : false;
   const closeOnBackdrop = (event: MouseEvent<HTMLDivElement>) => {
     if (request.type === 'progress') return;
-    if (event.target === event.currentTarget) onResolve(request.type === 'prompt' ? null : request.type === 'version-choice' ? null : false);
+    if (event.target === event.currentTarget) onResolve(cancelResult);
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (request.type === 'progress') return;
-    if (event.key === 'Escape') onResolve(request.type === 'prompt' ? null : false);
+    if (event.key === 'Escape') onResolve(cancelResult);
   };
   const submitPrompt = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     onResolve(value);
   };
-  const Icon = request.type === 'progress' ? LoaderCircle : request.type === 'prompt'
-    ? request.title === 'Створити папку' ? FilePlus2 : Pencil
+  const Icon = request.type === 'progress' ? LoaderCircle : request.type === 'prompt' || request.type === 'rename'
+    ? request.type === 'prompt' && request.title === 'Створити папку' ? FilePlus2 : Pencil
     : request.type === 'version-choice' ? GitBranch
       : request.warning || request.danger ? AlertTriangle : Trash2;
 
@@ -81,9 +261,11 @@ export function WorkspaceActionDialog({ request, onResolve }: Props) {
             <Icon size={18} />
             <h2 id="workspace-action-title">{request.title}</h2>
           </div>
-          {request.type !== 'progress' && <button type="button" className="icon-button" aria-label="Закрити діалог" onClick={() => onResolve(request.type === 'prompt' ? null : false)}><X size={18} /></button>}
+          {request.type !== 'progress' && <button type="button" className="icon-button" aria-label="Закрити діалог" onClick={() => onResolve(cancelResult)}><X size={18} /></button>}
         </header>
-        {request.type === 'prompt' ? (
+        {request.type === 'rename' ? (
+          <RenameForm request={request} onResolve={onResolve} />
+        ) : request.type === 'prompt' ? (
           <form className="workspace-action-form" onSubmit={submitPrompt}>
             <label htmlFor="workspace-action-value">{request.label}</label>
             {request.details && <p className="workspace-action-details">{request.details}</p>}

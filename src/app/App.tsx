@@ -22,7 +22,7 @@ import {
   replaceWorkspaceMarkdownIndexEntry,
 } from '../infrastructure/storage/workspace-link-index-store';
 import { DEFAULT_PREFERENCES, type AppPreferences } from '../modules/settings/preferences';
-import type { WorkspaceActionDialogRequest, WorkspaceActionDialogResult, WorkspaceActionDialogProgressRequest } from '../modules/workspace/WorkspaceActionDialog';
+import type { WorkspaceActionDialogRequest, WorkspaceActionDialogResult, WorkspaceActionDialogProgressRequest, WorkspaceRenameDialogResult } from '../modules/workspace/WorkspaceActionDialog';
 import type { GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
 import type { BinaryDocumentRecord, DocumentRecord } from '../core/domain/document-source';
 import type { WorkspaceSnapshot } from '../core/domain/workspace';
@@ -420,6 +420,13 @@ export function App() {
     setWorkspaceDialog({ ...options, id: ++workspaceDialogSequenceRef.current, type: 'prompt' });
   }), []);
 
+  const requestWorkspaceRename = useCallback((options: Omit<Extract<WorkspaceActionDialogRequest, { type: 'rename' }>, 'id' | 'type'>) => new Promise<WorkspaceRenameDialogResult | null>(resolve => {
+    workspaceDialogResolverRef.current = result => resolve(
+      result && typeof result === 'object' ? result : null,
+    );
+    setWorkspaceDialog({ ...options, id: ++workspaceDialogSequenceRef.current, type: 'rename' });
+  }), []);
+
   const requestWorkspaceConfirmation = useCallback((options: Omit<Extract<WorkspaceActionDialogRequest, { type: 'confirm' }>, 'id' | 'type'>) => new Promise<boolean>(resolve => {
     workspaceDialogResolverRef.current = result => resolve(result === true);
     setWorkspaceDialog({ ...options, id: ++workspaceDialogSequenceRef.current, type: 'confirm' });
@@ -814,6 +821,7 @@ export function App() {
       selectedFolderPath,
     }),
     requestPrompt: requestWorkspacePrompt,
+    requestRename: requestWorkspaceRename,
     requestConfirmation: requestWorkspaceConfirmation,
     flushPendingNoteSaves,
     invalidatePendingSave: documentSave.invalidatePendingSave,
@@ -983,7 +991,7 @@ export function App() {
   }), [
     activeRepositoryId, activeRepository, fileNodes, notes, binaryDocumentRecords, binaryUiState,
     dirtyNoteIds, dirtyTitleNoteIds, saveState, workspace, attachmentsNoteId, selectedFolderPath,
-    requestWorkspacePrompt, requestWorkspaceConfirmation, flushPendingNoteSaves,
+    requestWorkspacePrompt, requestWorkspaceRename, requestWorkspaceConfirmation, flushPendingNoteSaves,
     documentSave.invalidatePendingSave, workspaceSession.commands, persistWorkspace, refreshFileNodes,
     setLinkRewriteProgress, setStorageNotice,
   ]);
