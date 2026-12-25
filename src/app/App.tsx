@@ -49,6 +49,13 @@ import { printMarkdownDocument } from '../modules/documents/markdown-print';
 import { workspaceTabDocumentId, workspaceTabDocumentType } from '../core/domain/workspace';
 import { DEMONSTRATION_NOTE_CONTENT, DEMONSTRATION_NOTE_PATH, DEMONSTRATION_NOTE_TITLE } from './welcome-note';
 import { humanizeUserErrorMessage } from '../shared/user-error';
+import {
+  allowUnloadOnce,
+  consumeAllowUnload,
+  onServiceWorkerUpdateDeferred,
+  onSessionFlushFailed,
+  registerUnsavedWork,
+} from '../shared/unsaved-work';
 
 import { base64ToBytes, GitHubClient, type GitHubUser } from '../infrastructure/github/github-client';
 import { commitWorkspaceDocument } from '../infrastructure/github/commit-working-tree';
@@ -142,6 +149,9 @@ export function App() {
   const [binaryUiState, setBinaryUiState] = useState<Record<string, { dirty: boolean; saveState: SaveState; printRequest: number; downloadRequest: number }>>({});
   const [binarySaveRequests, setBinarySaveRequests] = useState<Record<string, number>>({});
   const pendingBinaryGitHubSaveRef = useRef(new Set<string>());
+  const binarySaveWaitersRef = useRef(new Map<string, Array<{ resolve: () => void; reject: (error: unknown) => void }>>());
+  const [updateDeferred, setUpdateDeferred] = useState(false);
+  const [sessionFlushFailed, setSessionFlushFailed] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const workspaceSession = useWorkspaceSession();
   const { workspace, activeTab, activeRepositoryId, activeRepository } = workspaceSession;
@@ -944,7 +954,7 @@ export function App() {
       releaseActiveGitHubAccount();
     },
     closeDatabase: () => database.close(),
-    redirectToLogin: () => window.location.replace('/'),
+    redirectToLogin: () => { allowUnloadOnce(); window.location.replace('/'); },
   }), [
     saveState, binaryUiState, workingTreeCommitting, remoteChecking, remoteOpen.loadingPaths,
     githubConnectionOpen, workspace, notes, requestWorkspaceConfirmation,
@@ -1455,17 +1465,82 @@ export function App() {
 
   const saveActiveDocumentToGitHub = applicationController.githubCommits.saveActiveDocumentToGitHub;
 
-  const requestBinarySave = useCallback((documentId: string, publishToGitHub: boolean) => {
+  const requestBinarySave = useCallback((documentId: string, publishToGitHub: boolean): Promise<void> => {
     const document = binaryDocumentRecords[documentId];
-    if (!document || workingTreeCommitting) return;
+    if (!document || workingTreeCommitting) return Promise.resolve();
     if (publishToGitHub && !binaryUiState[documentId]?.dirty) {
-      void saveActiveDocumentToGitHub(documentId, 'binary');
-      return;
+      return saveActiveDocumentToGitHub(documentId, 'binary');
     }
+    if (!publishToGitHub && !binaryUiState[documentId]?.dirty) return Promise.resolve();
     if (publishToGitHub) pendingBinaryGitHubSaveRef.current.add(documentId);
+    const waiter = new Promise<void>((resolve, reject) => {
+      const waiters = binarySaveWaitersRef.current.get(documentId) ?? [];
+      waiters.push({ resolve, reject });
+      binarySaveWaitersRef.current.set(documentId, waiters);
+    });
     setBinaryUiState(current => ({ ...current, [documentId]: { ...(current[documentId] ?? { dirty: false, saveState: 'saved', printRequest: 0, downloadRequest: 0 }), saveState: 'saving' } }));
     setBinarySaveRequests(current => ({ ...current, [documentId]: (current[documentId] ?? 0) + 1 }));
+    return waiter;
   }, [binaryDocumentRecords, binaryUiState, saveActiveDocumentToGitHub, workingTreeCommitting]);
+
+  const binaryUiStateRef = useRef(binaryUiState);
+  binaryUiStateRef.current = binaryUiState;
+  const binaryDocumentRecordsRef = useRef(binaryDocumentRecords);
+  binaryDocumentRecordsRef.current = binaryDocumentRecords;
+  const saveStateRef = useRef(saveState);
+  saveStateRef.current = saveState;
+
+  const hasUnsavedWorkLocal = useCallback(() => (
+    dirtyNoteIds.current.size > 0
+    || dirtyTitleNoteIds.current.size > 0
+    || pausedNoteIdsRef.current.size > 0
+    || saveStateRef.current === 'pending'
+    || saveStateRef.current === 'saving'
+    || Object.values(binaryUiStateRef.current).some(state => state.dirty || state.saveState === 'saving' || state.saveState === 'error')
+  ), [dirtyNoteIds, dirtyTitleNoteIds, pausedNoteIdsRef]);
+
+  useEffect(() => registerUnsavedWork({
+    hasUnsaved: hasUnsavedWorkLocal,
+    flushLocal: async () => {
+      // flushSave refuses while an autosave is in flight; wait it out first.
+      for (let attempt = 0; attempt < 50 && saveStateRef.current === 'saving'; attempt += 1) {
+        await new Promise(resolve => window.setTimeout(resolve, 100));
+      }
+      await flushPendingNoteSaves();
+      const dirtyBinary = Object.values(binaryDocumentRecordsRef.current)
+        .filter(document => binaryUiStateRef.current[document.id]?.dirty);
+      const results = await Promise.allSettled(
+        dirtyBinary.map(document => requestBinarySave(document.id, false)),
+      );
+      const failure = results.find(result => result.status === 'rejected');
+      if (failure?.status === 'rejected') throw failure.reason;
+    },
+  }), [flushPendingNoteSaves, hasUnsavedWorkLocal, requestBinarySave]);
+
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (consumeAllowUnload()) return;
+      if (!hasUnsavedWorkLocal()) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [hasUnsavedWorkLocal]);
+
+  useEffect(() => onServiceWorkerUpdateDeferred(() => setUpdateDeferred(true)), []);
+  useEffect(() => onSessionFlushFailed(() => setSessionFlushFailed(true)), []);
+
+  const unsavedBinaryDocuments = useMemo(() => Object.values(binaryDocumentRecords)
+    .filter(document => document.repositoryId === activeRepositoryId
+      && (binaryUiState[document.id]?.dirty || binaryUiState[document.id]?.saveState === 'error'))
+    .map(document => ({ id: document.id, path: document.path ?? document.title })),
+  [activeRepositoryId, binaryDocumentRecords, binaryUiState]);
+  const gitChangeCount = useMemo(() => {
+    const counted = new Set(workingTreeChanges.map(change => change.documentId).filter(Boolean));
+    const extra = unsavedBinaryDocuments.filter(document => !counted.has(document.id)).length;
+    return workingTreeChanges.length + extra;
+  }, [unsavedBinaryDocuments, workingTreeChanges]);
 
   const { createFolder, renameTreeNode, moveTreeNode, deleteTreeNode } = applicationController.tree;
   const { createOfficeDocument, importBinaryDocument, importExternalFiles, saveBinaryDocument, deleteActiveBinaryDocument } = applicationController.binaryDocuments;
@@ -1633,7 +1708,7 @@ export function App() {
           saveState: Object.values(binaryUiState).some(state => state.saveState === 'saving') ? 'saving'
             : saveState === 'saved' && Object.values(binaryUiState).some(state => state.dirty) ? 'pending'
             : saveState,
-          unpublishedCount: isRemoteRepository ? workingTreeChanges.length : 0,
+          unpublishedCount: isRemoteRepository ? gitChangeCount : 0,
           searchWarmup,
           onOpenWorkingTree: () => { setSidebarOpen(true); setSidebarView('git'); },
         }}
@@ -1662,6 +1737,16 @@ export function App() {
               : `${staleConflicts.length} документи змінено або видалено в іншому вікні. Ваші версії ще не збережені й існують тільки тут.`}
           </span>
           <button type="button" onClick={() => enqueueStaleConflict(staleConflicts[0])}>Вибрати версію</button>
+        </div>
+      ) : sessionFlushFailed ? (
+        <div className="storage-notice undo-notice" role="alert">
+          <span>Сесію GitHub завершено, але не всі відкриті документи вдалося зберегти локально. Збережіть їх вручну, потім увійдіть знову.</span>
+          <a href="/">До входу</a>
+        </div>
+      ) : updateDeferred ? (
+        <div className="storage-notice undo-notice" role="status">
+          <span>Є оновлення GitNotes. Збережіть відкриті документи й оновіть сторінку, щоб не втратити незбережені зміни.</span>
+          <button type="button" onClick={() => window.location.reload()}>Оновити зараз</button>
         </div>
       ) : storageError ? <div className="storage-error" role="alert"><pre>{storageError}</pre><button type="button" className="storage-error-copy" aria-label="Копіювати діагностику" onClick={() => { if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(storageError); }}><Copy size={14} />Копіювати</button></div> : undoNotice ? (
         <div className="storage-notice undo-notice" role="status">
@@ -1737,6 +1822,9 @@ export function App() {
         }}
         workingTree={{
           changes: workingTreeChanges,
+          unsavedDocuments: unsavedBinaryDocuments,
+          onSaveUnsavedDocument: documentId => { void requestBinarySave(documentId, true); },
+          changeCount: gitChangeCount,
           loading: workingTreeLoading,
           error: workingTreeError,
           notice: workingTreeNotice,
@@ -1883,6 +1971,9 @@ export function App() {
               await saveBinaryDocument(documentId, content, forced);
             } catch (error) {
               pendingBinaryGitHubSaveRef.current.delete(documentId);
+              const waiters = binarySaveWaitersRef.current.get(documentId) ?? [];
+              binarySaveWaitersRef.current.delete(documentId);
+              waiters.forEach(waiter => waiter.reject(error));
               if (error instanceof StaleDocumentWriteError) {
                 const known = binaryDocumentRecords[documentId];
                 enqueueStaleConflict({
@@ -1899,6 +1990,9 @@ export function App() {
             if (pendingBinaryGitHubSaveRef.current.delete(documentId)) {
               await saveActiveDocumentToGitHub(documentId, 'binary');
             }
+            const waiters = binarySaveWaitersRef.current.get(documentId) ?? [];
+            binarySaveWaitersRef.current.delete(documentId);
+            waiters.forEach(waiter => waiter.resolve());
           },
           onBinaryDirtyChange: (documentId, dirty) => setBinaryUiState(current => ({
             ...current,

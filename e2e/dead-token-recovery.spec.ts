@@ -80,3 +80,52 @@ test('a token dying mid-session returns to sign-in instead of a dead-end error',
   const storedToken = await page.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'));
   expect(storedToken).toBeNull();
 });
+
+test('a token dying mid-session flushes the pending edit and explains itself', async ({ page }) => {
+  let tokenDead = false;
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('mid-session-flush-seeded')) {
+      sessionStorage.setItem('mid-session-flush-seeded', '1');
+      sessionStorage.setItem('gitnotes.github.access-token', 'laptop-token');
+    }
+  });
+  await page.route('https://api.github.com/**', async route => {
+    const method = route.request().method();
+    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS', 'access-control-allow-headers': 'authorization, x-github-api-version, accept, content-type' };
+    if (method === 'OPTIONS') { await route.fulfill({ status: 204, headers: cors }); return; }
+    const url = new URL(route.request().url());
+    const json = (v: unknown, s = 200) => route.fulfill({ status: s, json: v, headers: { 'access-control-allow-origin': '*' } });
+    if (tokenDead && url.pathname !== '/user') { await json({ message: 'Bad credentials' }, 401); return; }
+    if (url.pathname === '/user') await json({ id: 12345, login: 'owner', name: 'Owner', avatar_url: 'https://avatars.githubusercontent.com/u/12345' });
+    else if (url.pathname === '/user/repos') await json([{ id: 7, name: 'notes', full_name: 'owner/notes', private: true, description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' } }]);
+    else if (url.pathname === '/repos/owner/notes/branches') await json([{ name: 'main', commit: { sha: 'head-1' } }]);
+    else if (url.pathname === '/repos/owner/notes/git/ref/heads/main') await json({ object: { sha: 'head-1' } });
+    else if (url.pathname === '/repos/owner/notes/git/commits/head-1') await json({ tree: { sha: 'tree-1' } });
+    else if (url.pathname === '/repos/owner/notes/git/trees/tree-1') await json({ tree: [{ path: 'README.md', type: 'blob', sha: 'readme-v1', size: 10, mode: '100644' }] });
+    else if (url.pathname === '/repos/owner/notes/commits') await json([]);
+    else if (url.pathname === '/repos/owner/notes/git/blobs/readme-v1') await json({ encoding: 'base64', content: Buffer.from('# Original').toString('base64'), size: 10 });
+    else await json({ message: `Unexpected ${url.pathname}` }, 404);
+  });
+
+  await page.goto('/app');
+  await page.getByRole('button', { name: 'Активний репозиторій' }).click();
+  await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
+  await page.getByRole('button', { name: 'README.md', exact: true }).click();
+  await expect(page.locator('.cm-content')).toContainText('# Original');
+  await page.waitForLoadState('networkidle');
+
+  // Edit inside the autosave window, then the token dies on the next call.
+  await page.locator('.cm-content').fill('# Edited before the token died');
+  tokenDead = true;
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+
+  await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
+  await expect(page.getByText('Сесію GitHub завершено.')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/Неопубліковані зміни збережено в цьому браузері/)).toBeVisible();
+  const stored = await page.evaluate(async () => {
+    const { database } = await import('/src/infrastructure/storage/database.ts');
+    const note = (await database.notes.toArray()).find(item => item.path === 'README.md');
+    return note?.content ?? null;
+  });
+  expect(stored).toBe('# Edited before the token died');
+});

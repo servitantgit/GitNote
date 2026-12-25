@@ -1800,3 +1800,19 @@ test('task checkboxes in Live and Preview update the Markdown source', async ({ 
   await expect(editor).toContainText('- [ ] First task');
   await expect(preview.locator('input[data-task-index]')).toHaveCount(2);
 });
+
+test('dirty TXT document arms beforeunload until saved', async ({ page }) => {
+  await importOfficeFile(page, 'Guard.txt', 'text/plain', Buffer.from('початковий'));
+  const editor = page.getByTestId('text-document-editor');
+  await expect(editor).toHaveValue('початковий');
+  const dispatchBeforeUnload = () => page.evaluate(() => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  await expect.poll(dispatchBeforeUnload).toBe(false);
+  await editor.fill('незбережена правка');
+  await expect.poll(dispatchBeforeUnload).toBe(true);
+  await saveOfficeFile(page);
+  await expect.poll(dispatchBeforeUnload).toBe(false);
+});

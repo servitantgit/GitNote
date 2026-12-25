@@ -9,6 +9,18 @@ import { isInvalidGitHubTokenError, resolveGitHubAccountIdentity } from './infra
 import { claimActiveGitHubAccount } from './infrastructure/github/github-active-account';
 import { database } from './infrastructure/storage/database';
 import { reloadOnceOnServiceWorkerUpdate } from './shared/service-worker-update';
+import {
+  allowUnloadOnce,
+  flushUnsavedWork,
+  hasUnsavedWork,
+  notifyServiceWorkerUpdateDeferred,
+  notifySessionFlushFailed,
+  SESSION_ENDED_NOTICE_KEY,
+} from './shared/unsaved-work';
+
+function markSessionEnded(): void {
+  try { window.sessionStorage.setItem(SESSION_ENDED_NOTICE_KEY, 'true'); } catch { /* notice only */ }
+}
 
 function readCurrentTabSessionGeneration(): number | null {
   const generation = database.getSessionGeneration();
@@ -87,18 +99,33 @@ function AppEntry() {
       database.lockWrites();
       clearGitHubAccessToken();
       database.close();
+      allowUnloadOnce();
       window.location.replace('/');
     });
   }, []);
 
-  useEffect(() => subscribeToGitHubTokenInvalid(token => {
-    // Token died mid-session (another device login, expiry, revocation).
-    // Same recovery as the identity gate: drop it and offer sign-in.
-    // IndexedDB is preserved, so unpublished changes survive re-login.
-    if (readGitHubAccessToken() !== token) return;
-    clearGitHubAccessToken();
-    window.location.replace('/');
-  }), []);
+  useEffect(() => {
+    let handling = false;
+    return subscribeToGitHubTokenInvalid(token => {
+      // Token died mid-session (another device login, expiry, revocation).
+      // Flush in-memory work to IndexedDB first: unpublished changes and
+      // dirty binary viewers must survive the redirect to sign-in. If the
+      // flush fails, stay in the workspace instead of claiming they saved.
+      if (handling || readGitHubAccessToken() !== token) return;
+      handling = true;
+      void flushUnsavedWork()
+        .then(() => {
+          clearGitHubAccessToken();
+          markSessionEnded();
+          allowUnloadOnce();
+          window.location.replace('/');
+        })
+        .catch(() => {
+          clearGitHubAccessToken();
+          notifySessionFlushFailed();
+        });
+    });
+  }, []);
 
   useEffect(() => {
     const updatePath = () => setPathname(window.location.pathname);
@@ -173,6 +200,7 @@ function AppEntry() {
         if (cancelled) return;
         if (isInvalidGitHubTokenError(error)) {
           clearGitHubAccessToken();
+          markSessionEnded();
           window.location.replace('/');
           return;
         }
@@ -227,5 +255,8 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     void navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => undefined);
   });
-  reloadOnceOnServiceWorkerUpdate(navigator.serviceWorker, () => window.location.reload());
+  reloadOnceOnServiceWorkerUpdate(navigator.serviceWorker, () => window.location.reload(), {
+    hasUnsaved: hasUnsavedWork,
+    onDeferred: notifyServiceWorkerUpdateDeferred,
+  });
 }
