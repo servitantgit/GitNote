@@ -71,7 +71,7 @@ async function readGitNotesPreferences(page: import('@playwright/test').Page) {
 
 async function openAccountMenu(page: import('@playwright/test').Page) {
   await page.getByRole('button', { name: 'Обліковий запис' }).click();
-  return page.getByRole('menuitem', { name: 'Вийти з акаунта' });
+  return page.getByRole('menuitem', { name: 'Вийти й очистити всі дані' });
 }
 
 async function readGitNotesStorage(page: import('@playwright/test').Page) {
@@ -156,9 +156,9 @@ test('logout warns about local-only data, clears account data and preserves devi
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'))).toBe('test-access-token');
 
   await logoutButtonAfterCancel.click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити дані' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити всі дані' }).click();
   await expect(page).toHaveURL('/');
-  await expect(page.getByRole('link', { name: 'Увійти через GitHub' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Увійти через GitHub' }).first()).toBeVisible();
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'))).toBeNull();
 
   const counts = await readGitNotesStorage(page);
@@ -207,7 +207,7 @@ test('logout warns about local-only data, clears account data and preserves devi
   expect(cachedNoteIds).not.toContain('logout-test-notes');
 
   await sameAccountLogoutButton.click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити дані' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити всі дані' }).click();
   await expect(page).toHaveURL('/');
 
   // A different account must not inherit the previous account's local workspace.
@@ -252,10 +252,11 @@ test('logout in one tab ends the session and closes the workspace in other tabs'
   await expect(secondTabLogoutButton).toBeVisible();
 
   await firstTabLogoutButton.click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити дані' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити всі дані' }).click();
 
   await expect(page).toHaveURL('/');
-  await expect(second).toHaveURL('/');
+  await expect(second).toHaveURL('/app');
+  await expect(second.getByTestId('workspace-file-tree')).toBeVisible();
   await expect.poll(() => second.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'))).toBeNull();
   await second.close();
 });
@@ -348,7 +349,7 @@ test('rejects a deferred write from another tab even before its logout notificat
 
   const logoutButton = await openAccountMenu(page);
   await logoutButton.click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити дані' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити всі дані' }).click();
   await expect(page).toHaveURL('/');
 
   const result = await second.evaluate(async () => {
@@ -390,9 +391,9 @@ test('prevents a different GitHub account from mounting the shared workspace in 
 
   const firstLogoutButton = await openAccountMenu(page);
   await firstLogoutButton.click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити дані' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити всі дані' }).click();
   await expect(page).toHaveURL('/');
-  await expect(second).toHaveURL('/');
+  await expect(second).toHaveURL('/app');
   await expect.poll(() => second.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'))).toBeNull();
 
   // A fresh OAuth session can claim the workspace after the previous logout cleared its owner.
@@ -519,7 +520,7 @@ test('clears a GitHub note edited through the UI before a different account open
   await expect(logoutDialog).toContainText('ще не збережено на GitHub');
   await expect(logoutDialog).toContainText('owner-a/notes (гілка main):');
   await expect(logoutDialog).toContainText('Account A private draft');
-  await logoutDialog.getByRole('button', { name: 'Вийти й очистити дані' }).click();
+  await logoutDialog.getByRole('button', { name: 'Вийти й очистити всі дані' }).click();
   await expect(page).toHaveURL('/');
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'))).toBeNull();
 
@@ -557,4 +558,25 @@ test('clears a GitHub note edited through the UI before a different account open
   await expect(page.getByRole('button', { name: 'README-B.md', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: accountADraft!.nodeName!, exact: true })).toHaveCount(0);
   expect(writes).toEqual([]);
+});
+
+
+test('GitHub logout returns to the local workspace and keeps local files', async ({ page }) => {
+  await page.route('https://api.github.com/user', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ id: 1, login: 'test-user', name: 'Test User', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' }),
+  }));
+  await page.goto('/');
+  await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-access-token'));
+  await page.goto('/app');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
+  await page.getByRole('button', { name: 'Обліковий запис' }).click();
+  await page.getByRole('menuitem', { name: 'Вийти з GitHub' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Локальний робочий простір залишиться');
+  await dialog.getByRole('button', { name: 'Вийти з GitHub' }).click();
+  await expect(page).toHaveURL('/app');
+  await expect(page.getByRole('button', { name: 'Активний репозиторій' })).toContainText('Локальний робочий простір');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'))).toBeNull();
 });

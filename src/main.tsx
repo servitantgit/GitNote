@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import { App } from './app/App';
-import { shouldRenderAuthenticatedWorkspace } from './app/route-access';
+import { isWorkspaceRoute, shouldRenderAuthenticatedWorkspace, shouldRenderWorkspace } from './app/route-access';
 import { LandingPage } from './modules/landing/LandingPage';
 import './shared/styles/global.css';
 import { clearGitHubAccessToken, GITHUB_ACCOUNT_ID_STORAGE_KEY, GITHUB_REPOSITORY_PICKER_PENDING_KEY, GITHUB_SESSION_GENERATION_STORAGE_KEY, GITHUB_TOKEN_STORAGE_KEY, readGitHubAccessToken, subscribeToGitHubTokenInvalid, subscribeToGitNotesLogout } from './infrastructure/github/github-session';
@@ -100,7 +100,7 @@ function AppEntry() {
       clearGitHubAccessToken();
       database.close();
       allowUnloadOnce();
-      window.location.replace('/');
+      window.location.replace('/app');
     });
   }, []);
 
@@ -118,7 +118,7 @@ function AppEntry() {
           clearGitHubAccessToken();
           markSessionEnded();
           allowUnloadOnce();
-          window.location.replace('/');
+          window.location.replace('/app');
         })
         .catch(() => {
           clearGitHubAccessToken();
@@ -133,12 +133,12 @@ function AppEntry() {
     return () => window.removeEventListener('popstate', updatePath);
   }, []);
 
-  const isWorkspaceRoute = pathname === '/app' || pathname === '/app/';
-  const token = isWorkspaceRoute ? readGitHubAccessToken() : null;
+  const workspaceRoute = isWorkspaceRoute(pathname);
+  const token = workspaceRoute ? readGitHubAccessToken() : null;
   const hasAuthenticatedWorkspaceAccess = shouldRenderAuthenticatedWorkspace(pathname, token);
 
   useEffect(() => {
-    if (!isWorkspaceRoute || !token) {
+    if (!workspaceRoute || !token) {
       setIdentity(null);
       return;
     }
@@ -201,7 +201,7 @@ function AppEntry() {
         if (isInvalidGitHubTokenError(error)) {
           clearGitHubAccessToken();
           markSessionEnded();
-          window.location.replace('/');
+          window.location.replace('/app');
           return;
         }
         setIdentity({
@@ -214,7 +214,7 @@ function AppEntry() {
     return () => {
       cancelled = true;
     };
-  }, [isWorkspaceRoute, token]);
+  }, [workspaceRoute, token]);
 
   if (hasAuthenticatedWorkspaceAccess) {
     // A token is only a credential. Never mount App (and therefore never start
@@ -228,13 +228,13 @@ function AppEntry() {
           <h1>Не вдалося перевірити GitHub-акаунт</h1>
           <p>{identity.message}</p>
           <button type="button" onClick={() => window.location.reload()}>Повторити</button>
-          <button type="button" onClick={() => { clearGitHubAccessToken(); window.location.replace('/'); }}>Повернутися до входу</button>
+          <button type="button" onClick={() => { clearGitHubAccessToken(); window.location.replace('/app'); }}>Працювати локально</button>
         </main>
       );
     }
   }
 
-  return hasAuthenticatedWorkspaceAccess
+  return shouldRenderWorkspace(pathname)
     ? <App />
     : <LandingPage githubAuthorized={githubAuthorized && Boolean(token)} />;
 }

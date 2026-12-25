@@ -32,7 +32,7 @@ interface AppHeaderProps {
     onToggle: () => void;
     onHelp: () => void;
     onSettings: () => void;
-    onLogout: () => void;
+    onLogout: (mode: 'github' | 'all') => void;
     hasGitHubToken: boolean;
     login: string | null;
     avatarUrl: string | null;
@@ -92,14 +92,19 @@ export function AppHeader({ navigation, repository, activity, search, account }:
                       {open && <div className="account-menu-popover" role="menu" aria-label="Меню облікового запису">
                         <div className="account-menu-identity">
                           {avatarUrl ? <img src={avatarUrl} alt="" /> : <UserRound size={20} />}
-                          <div><strong>{login ?? (hasGitHubToken ? 'GitHub' : 'Локальний режим')}</strong><span>{hasGitHubToken ? 'GitHub account' : 'Без підключеного акаунта'}</span></div>
+                          <div><strong>{login ?? (hasGitHubToken ? 'GitHub' : 'Локальний режим')}</strong><span>{hasGitHubToken ? 'GitHub account' : 'Локальні файли тільки в цьому браузері'}</span></div>
                         </div>
                         <div className="account-menu-divider" />
                         <button type="button" role="menuitem" onClick={() => { onHelp(); }}><CircleHelp size={16} />Довідка</button>
                         <button type="button" role="menuitem" onClick={() => { onSettings(); }}><Settings size={16} />Налаштування</button>
+                        {!hasGitHubToken && <>
+                          <div className="account-menu-divider" />
+                          <a role="menuitem" href="/auth/login"><GitBranch size={16} />Увійти через GitHub</a>
+                        </>}
                         {hasGitHubToken && <>
                           <div className="account-menu-divider" />
-                          <button type="button" role="menuitem" className="account-menu-logout" aria-label={logoutLabel} disabled={logoutDisabled} onClick={() => { onLogout() }}><LogOut size={16} />Вийти з акаунта</button>
+                          <button type="button" role="menuitem" aria-label={logoutLabel} disabled={logoutDisabled} onClick={() => { onLogout('github') }}><LogOut size={16} />Вийти з GitHub</button>
+                          <button type="button" role="menuitem" className="account-menu-logout" disabled={logoutDisabled} onClick={() => { onLogout('all') }}><LogOut size={16} />Вийти й очистити всі дані</button>
                         </>}
                       </div>}
                     </div>

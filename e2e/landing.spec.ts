@@ -7,7 +7,8 @@ test('shows the GitNotes landing page and clear entry points', async ({ page }) 
   await expect(page.getByRole('heading', { name: 'Нотатки й документи. Під вашим контролем.' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Увійти через GitHub' })).toHaveAttribute('href', '/auth/login');
   await expect(page.getByRole('navigation', { name: 'Головна навігація' }).getByRole('link', { name: 'Як це працює' })).toHaveAttribute('href', '#workflow');
-  await expect(page.getByRole('link', { name: 'Відкрити локальний простір' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Відкрити локальний простір' })).toHaveAttribute('href', '/app');
+  await expect(page.getByText(/Локальні файли залишаються тільки в цьому браузері/)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Різні формати' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Пошук по всьому' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Встановлюється як застосунок' })).toBeVisible();
@@ -20,11 +21,15 @@ test('shows the GitNotes landing page and clear entry points', async ({ page }) 
   expect(dimensions.page).toBeLessThanOrEqual(dimensions.viewport);
 });
 
-test('does not mount the workspace on /app without a GitHub session', async ({ page }) => {
-  await page.goto('/app');
-  await expect(page.locator('.landing-page')).toBeVisible();
-  await expect(page.locator('.workspace-file-tree')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Увійти через GitHub' })).toHaveAttribute('href', '/auth/login');
+test('mounts the real local workspace on /app without a GitHub session and keeps it after reload', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Відкрити локальний простір' }).click();
+  await expect(page).toHaveURL(/\/app$/);
+  await expect(page.getByTestId('workspace-file-tree')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Активний репозиторій' })).toContainText('Локальний робочий простір');
+  await page.reload();
+  await expect(page.getByTestId('workspace-file-tree')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Активний репозиторій' })).toContainText('Локальний робочий простір');
 });
 
 test('routes GitHub OAuth directly to repository and branch selection, then opens the imported workspace', async ({ page }) => {
@@ -88,4 +93,57 @@ test('keeps the landing page readable on a narrow phone', async ({ page }) => {
     page: document.documentElement.scrollWidth,
   }));
   expect(dimensions.page).toBeLessThanOrEqual(dimensions.viewport);
+});
+
+
+test('creates a private GitHub repository from the picker and opens it', async ({ page }) => {
+  await mockOAuthHandoff(page);
+  let createBody: Record<string, unknown> | null = null;
+  await page.route('https://api.github.com/**', async route => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS',
+        'access-control-allow-headers': 'authorization, x-github-api-version, accept, content-type',
+      }});
+      return;
+    }
+    const fulfillJson = (json: unknown, status = 200) => route.fulfill({
+      status, json, headers: { 'access-control-allow-origin': '*' },
+    });
+    const url = new URL(request.url());
+    const repository = {
+      id: 43, name: 'moi-notatky', full_name: 'owner/moi-notatky', private: true,
+      description: 'GitNotes workspace', default_branch: 'main', pushed_at: null,
+      owner: { login: 'owner' },
+    };
+    if (url.pathname === '/user') {
+      await fulfillJson({ id: 12345, login: 'owner', name: 'Test Owner', avatar_url: 'https://avatars.githubusercontent.com/u/12345' });
+    } else if (url.pathname === '/user/repos' && request.method() === 'POST') {
+      createBody = request.postDataJSON() as Record<string, unknown>;
+      await fulfillJson(repository, 201);
+    } else if (url.pathname === '/user/repos') {
+      await fulfillJson([]);
+    } else if (url.pathname === '/repos/owner/moi-notatky/git/ref/heads/main') {
+      await fulfillJson({ object: { sha: 'new-head' } });
+    } else if (url.pathname === '/repos/owner/moi-notatky/git/commits/new-head') {
+      await fulfillJson({ tree: { sha: 'new-tree' } });
+    } else if (url.pathname === '/repos/owner/moi-notatky/git/trees/new-tree') {
+      await fulfillJson({ tree: [{ path: 'README.md', type: 'blob', sha: 'readme-blob', size: 12, mode: '100644' }] });
+    } else {
+      await fulfillJson({ message: `Unexpected endpoint: ${url.pathname}` }, 404);
+    }
+  });
+
+  await page.goto('/#gh_handoff=example-access-token');
+  await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
+  await page.getByRole('button', { name: 'Створити новий приватний репозиторій' }).click();
+  await page.getByLabel('Назва нового репозиторію').fill('moi-notatky');
+  await page.getByRole('button', { name: 'Створити й відкрити' }).click();
+  await expect(page.getByRole('button', { name: 'Активний репозиторій' })).toContainText('moi-notatky');
+  await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
+  expect(createBody).toEqual({
+    name: 'moi-notatky', private: true, auto_init: true, description: 'GitNotes workspace',
+  });
 });

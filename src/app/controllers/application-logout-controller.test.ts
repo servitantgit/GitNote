@@ -63,7 +63,7 @@ function createHarness(
     clearBrowserData: vi.fn(async () => { events.push('clear-data'); }),
     clearAccessToken: vi.fn(() => { events.push('clear-token'); }),
     closeDatabase: vi.fn(() => { events.push('close-database'); }),
-    redirectToLogin: vi.fn(() => { events.push('redirect'); }),
+    redirectAfterLogout: vi.fn(() => { events.push('redirect'); }),
     ...overrides,
   };
   return { controller: createApplicationLogoutController(dependencies), dependencies, events };
@@ -116,11 +116,11 @@ describe('application logout controller', () => {
       })))),
     }, { notes: [welcomeNote] });
 
-    await harness.controller.logout();
+    await harness.controller.logout('all');
 
     expect(harness.dependencies.readWorkingTree).toHaveBeenCalledWith('local-workspace', []);
     expect(harness.dependencies.requestConfirmation).toHaveBeenCalledWith(expect.objectContaining({
-      message: 'Завершити сеанс і очистити локальний кеш GitNotes?',
+      message: 'Завершити сеанс і очистити всі локальні дані GitNotes?',
     }));
     expect(harness.dependencies.clearBrowserData).toHaveBeenCalledOnce();
   });
@@ -146,7 +146,7 @@ describe('application logout controller', () => {
       })))),
     }, { notes: [editedWelcomeNote] });
 
-    await harness.controller.logout();
+    await harness.controller.logout('all');
 
     expect(harness.dependencies.requestConfirmation).toHaveBeenCalledWith(expect.objectContaining({
       message: 'Є локальні дані, яких немає на GitHub. Якщо продовжити, їх буде видалено з цього браузера назавжди.',
@@ -190,11 +190,11 @@ describe('application logout controller', () => {
       binaryUiState: { 'binary-1': { dirty: true, saveState: 'error' } },
     });
 
-    await harness.controller.logout();
+    await harness.controller.logout('all');
 
     expect(harness.dependencies.readWorkingTree).toHaveBeenCalledTimes(2);
     expect(harness.dependencies.requestConfirmation).toHaveBeenCalledWith(expect.objectContaining({
-      title: 'Вийти з акаунта?',
+      title: 'Вийти й очистити всі дані?',
       message: 'Є зміни, які ще не збережено на GitHub. Якщо продовжити, їх буде видалено з цього браузера назавжди.',
     }));
     const confirmation = vi.mocked(harness.dependencies.requestConfirmation).mock.calls[0][0];
@@ -260,7 +260,7 @@ describe('application logout controller', () => {
     await harness.controller.logout();
 
     expect(harness.dependencies.requestConfirmation).toHaveBeenCalledWith(expect.objectContaining({
-      message: 'Завершити сеанс і очистити локальний кеш GitNotes?',
+      message: 'Завершити сеанс GitHub? Локальний робочий простір залишиться на цьому пристрої.',
     }));
     expect(harness.events).toEqual([
       'logout-started',
@@ -273,6 +273,22 @@ describe('application logout controller', () => {
       'close-database',
       'redirect',
     ]);
+  });
+
+  it('GitHub logout keeps local workspace out of the loss list', async () => {
+    const harness = createHarness({
+      readWorkingTree: vi.fn(async (repositoryId: string) => repositoryId === 'local-workspace'
+        ? [{ id: 'added:note-1', kind: 'added', documentId: 'note-1', documentKind: 'note', path: 'note.md' } satisfies WorkingTreeChange]
+        : []),
+      requestConfirmation: vi.fn().mockResolvedValue(false),
+    });
+    await harness.controller.logout('github');
+    expect(harness.dependencies.readWorkingTree).not.toHaveBeenCalledWith('local-workspace', expect.anything());
+    const confirmation = vi.mocked(harness.dependencies.requestConfirmation).mock.calls[0][0];
+    expect(confirmation.title).toBe('Вийти з GitHub?');
+    expect(confirmation.details).toContain('Локальний робочий простір залишиться');
+    expect(confirmation.details).not.toContain('• «Note» — note.md');
+    expect(harness.dependencies.countAttachments).toHaveBeenCalledWith('github');
   });
 
   it('restores logout state and reports cleanup failures without clearing credentials', async () => {
@@ -291,6 +307,6 @@ describe('application logout controller', () => {
     );
     expect(harness.dependencies.clearAccessToken).not.toHaveBeenCalled();
     expect(harness.dependencies.closeDatabase).not.toHaveBeenCalled();
-    expect(harness.dependencies.redirectToLogin).not.toHaveBeenCalled();
+    expect(harness.dependencies.redirectAfterLogout).not.toHaveBeenCalled();
   });
 });

@@ -58,7 +58,7 @@ export function LandingPage({ githubAuthorized }: LandingPageProps) {
               <span><strong>GitHub авторизовано.</strong> Відкрийте робочий простір, щоб обрати репозиторій і гілку.</span>
             </div>
           ) : (
-            <p className="landing-github-note">Увійдіть через GitHub, щоб підключити власний репозиторій, або працюйте локально без акаунта.</p>
+            <p className="landing-github-note">Увійдіть через GitHub, щоб підключити власний репозиторій, або працюйте локально без акаунта. Локальні файли залишаються тільки в цьому браузері на цьому пристрої.</p>
           )}
 
           <div className="landing-actions">
@@ -66,6 +66,7 @@ export function LandingPage({ githubAuthorized }: LandingPageProps) {
               {githubAuthorized ? <ArrowRight size={18} /> : <Github size={18} />}
               {githubAuthorized ? 'Перейти до робочого простору' : 'Увійти через GitHub'}
             </a>
+            {!githubAuthorized && <a className="landing-secondary-action" href="/app"><HardDrive size={18} />Відкрити локальний простір</a>}
             <a className="landing-secondary-action" href="#workflow">Як це працює</a>
           </div>
           <div className="landing-trust-line"><LockKeyhole size={14} /> Локальні зміни живуть у браузері. Коміт у GitHub — тільки явною дією, автоматичних комітів немає.</div>
@@ -154,8 +155,8 @@ export function LandingPage({ githubAuthorized }: LandingPageProps) {
           <p>GitNotes поєднує робочий кеш браузера з вашими GitHub-репозиторіями: файли лишаються звичайним Markdown у вашому Git, з повною історією. Токен ніколи не потрапляє в URL — авторизація йде через PKCE та одноразову передачу.</p>
         </div>
         <div className="landing-workflow-steps">
-          <div><span>01</span><p><strong>Увійдіть через GitHub</strong><small>Офіційний OAuth GitHub із PKCE; токен не світиться в адресі.</small></p></div>
-          <div><span>02</span><p><strong>Оберіть репозиторій</strong><small>Вкажіть GitHub-репозиторій і потрібну гілку.</small></p></div>
+          <div><span>01</span><p><strong>Почніть локально або увійдіть через GitHub</strong><small>Локальний простір не потребує акаунта. Для GitHub — офіційний OAuth із PKCE; токен не світиться в адресі.</small></p></div>
+          <div><span>02</span><p><strong>Оберіть або створіть репозиторій</strong><small>Вкажіть наявний GitHub-репозиторій і гілку або створіть новий приватний просто в GitNotes.</small></p></div>
           <div><span>03</span><p><strong>Працюйте з файлами</strong><small>Редагуйте, шукайте, переглядайте Working Tree і комітьте явно.</small></p></div>
         </div>
       </section>

@@ -1,5 +1,15 @@
 import { database } from './database';
 
+async function clearAppCaches(): Promise<void> {
+  if (typeof caches === 'undefined') return;
+  const cacheNames = await caches.keys();
+  await Promise.all(
+    cacheNames
+      .filter(name => name.startsWith('gitnotes-'))
+      .map(name => caches.delete(name)),
+  );
+}
+
 /**
  * Remove every GitNotes-controlled working-data record while retaining device-level
  * preferences. This is deliberately local-only: it never calls GitHub or changes a
@@ -7,15 +17,11 @@ import { database } from './database';
  */
 export async function clearGitNotesBrowserData(): Promise<void> {
   await database.clearWorkspaceData();
+  await clearAppCaches();
+}
 
-  // GitNotes currently does not register a service worker or create Cache Storage
-  // entries. Keep the cleanup scoped to the app-owned cache namespace for future use.
-  if (typeof caches !== 'undefined') {
-    const cacheNames = await caches.keys();
-    await Promise.all(
-      cacheNames
-        .filter(name => name.startsWith('gitnotes-'))
-        .map(name => caches.delete(name)),
-    );
-  }
+/** Sign out of GitHub, remove its browser cache, and keep the local workspace. */
+export async function clearGitHubBrowserData(localRepositoryId = 'local-workspace'): Promise<void> {
+  await database.clearGitHubWorkspaceData(localRepositoryId);
+  await clearAppCaches();
 }
