@@ -131,3 +131,33 @@ describe('safe rename dialog', () => {
     expect(within(dialog).queryByRole('button', { name: 'Змінити розширення' })).toBeNull();
   });
 });
+
+describe('choice dialog', () => {
+  it('focuses the safe choice, returns choice ids and null on Escape', () => {
+    const onResolve = vi.fn();
+    render(
+      <WorkspaceActionDialog
+        request={{
+          id: 2,
+          type: 'choice',
+          title: 'Схоже на секрети',
+          message: 'Файли схожі на секрети.',
+          details: '• .env',
+          warning: true,
+          choices: [
+            { id: 'skip', label: 'Пропустити ці файли', tone: 'primary', autofocus: true },
+            { id: 'include', label: 'Імпортувати включно з ними', tone: 'danger' },
+          ],
+          cancelLabel: 'Скасувати імпорт',
+        }}
+        onResolve={onResolve}
+      />,
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Схоже на секрети' });
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Пропустити ці файли' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Імпортувати включно з ними' }));
+    expect(onResolve).toHaveBeenCalledWith('include');
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(onResolve).toHaveBeenCalledWith(null);
+  });
+});

@@ -39,6 +39,7 @@ export interface AppOverlaysProps {
   attachments: {
     note: DocumentRecord | null;
     open: boolean;
+    isGitHubWorkspace?: boolean;
     onClose: () => void;
   };
   search: {
@@ -60,7 +61,7 @@ export function AppOverlays({ repository, workspaceAction, linkRewriteProgress, 
       {linkRewriteProgress && <WorkspaceActionDialog key={linkRewriteProgress.id} request={linkRewriteProgress} onResolve={() => undefined} />}
       {help.open && <HelpDialog onClose={help.onClose} />}
       {settings.open && <SettingsDialog preferences={settings.preferences} onChange={settings.onChange} onReset={settings.onReset} onClose={settings.onClose} />}
-      {attachments.open && attachments.note && <NoteAttachmentsDialog key={attachments.note.id} noteId={attachments.note.id} noteTitle={attachments.note.title} onClose={attachments.onClose} />}
+      {attachments.open && attachments.note && <NoteAttachmentsDialog key={attachments.note.id} noteId={attachments.note.id} noteTitle={attachments.note.title} localOnlyWarning={attachments.isGitHubWorkspace} onClose={attachments.onClose} />}
       {search.open && (
         <Suspense fallback={<div className="workspace-search-loading" role="status">Завантаження пошуку…</div>}>
           <SearchDialog repositoryId={search.repositoryId} notes={search.notes} fileNodes={search.fileNodes} loadRemoteSource={search.loadRemoteSource} onClose={search.onClose} onOpenResult={search.onOpenResult} />

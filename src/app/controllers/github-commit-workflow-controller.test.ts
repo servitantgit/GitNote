@@ -57,7 +57,7 @@ function createHarness(overrides: Partial<GitHubCommitWorkflowDependencies> = {}
   const dependencies: GitHubCommitWorkflowDependencies = {
     getContext: vi.fn(() => context),
     getAccessToken: vi.fn(() => 'token'),
-    createClient: vi.fn(() => ({} as GitHubClient)),
+    createClient: vi.fn(() => ({ getRepository: vi.fn().mockResolvedValue({ private: true }) } as unknown as GitHubClient)),
     flushPendingNoteSaves: vi.fn().mockResolvedValue(undefined),
     readNote: vi.fn().mockResolvedValue({ ...note, syncState: 'clean' }),
     readBinaryDocument: vi.fn().mockResolvedValue({ ...binary, syncState: 'clean' }),
@@ -66,6 +66,8 @@ function createHarness(overrides: Partial<GitHubCommitWorkflowDependencies> = {}
     refreshWorkingTree: vi.fn(async operation => operation()),
     readWorkingTree: vi.fn().mockResolvedValue(changes),
     requestCommitMessage: vi.fn().mockResolvedValue('Update notes'),
+    listAttachmentsByIds: vi.fn().mockResolvedValue([]),
+    requestConfirmation: vi.fn().mockResolvedValue(true),
     runCommit: vi.fn(async operation => operation()),
     registerRepository: vi.fn(),
     persistWorkspace: vi.fn(),
@@ -150,4 +152,114 @@ describe('GitHub commit workflow controller', () => {
     await harness.controller.createWorkingTreeCommit();
     expect(harness.dependencies.inspectRemoteRepository).toHaveBeenCalledOnce();
   });
+  const attachmentId = '123e4567-e89b-12d3-a456-426614174000';
+  const noteWithAttachment = { ...note, content: `![скан](attachment:${attachmentId})` };
+  const attachmentRecord = {
+    id: attachmentId, noteId: note.id, name: 'скан.png', path: 'скан.png',
+    mediaType: 'image/png', size: 3, createdAt: 1, updatedAt: 1, content: new Blob(['x']),
+  };
+
+  it('warns before a single-file commit whose note references a local attachment', async () => {
+    const context = { ...createHarness().context, notes: [noteWithAttachment] };
+    const cancelled = createHarness({
+      getContext: vi.fn(() => context),
+      listAttachmentsByIds: vi.fn().mockResolvedValue([attachmentRecord]),
+      requestConfirmation: vi.fn().mockResolvedValue(false),
+    });
+    await cancelled.controller.saveActiveDocumentToGitHub(note.id, 'note');
+    expect(cancelled.dependencies.requestConfirmation).toHaveBeenCalledWith(
+      expect.objectContaining({ details: expect.stringContaining('скан.png') }),
+    );
+    expect(cancelled.dependencies.commitDocument).not.toHaveBeenCalled();
+
+    const confirmed = createHarness({
+      getContext: vi.fn(() => context),
+      listAttachmentsByIds: vi.fn().mockResolvedValue([attachmentRecord]),
+      requestConfirmation: vi.fn().mockResolvedValue(true),
+    });
+    await confirmed.controller.saveActiveDocumentToGitHub(note.id, 'note');
+    expect(confirmed.dependencies.commitDocument).toHaveBeenCalledOnce();
+  });
+
+  it('warns in save-all only for notes whose content is being committed', async () => {
+    const renamedOnly = { ...note, id: 'note-2', path: 'Notes/renamed.md', content: `![x](attachment:${attachmentId})` };
+    const context = { ...createHarness().context, notes: [noteWithAttachment, renamedOnly] };
+    const changes: WorkingTreeChange[] = [
+      { id: 'm1', kind: 'modified', documentId: note.id, documentKind: 'note', path: note.path!, baseSha: 'b1' },
+      { id: 'r2', kind: 'renamed', documentId: 'note-2', documentKind: 'note', path: renamedOnly.path, previousPath: 'Notes/old.md', baseSha: 'b2', modifiedAfterRename: false },
+    ];
+    const harness = createHarness({
+      getContext: vi.fn(() => context),
+      readWorkingTree: vi.fn().mockResolvedValue(changes),
+      listAttachmentsByIds: vi.fn().mockResolvedValue([attachmentRecord]),
+      requestConfirmation: vi.fn().mockResolvedValue(false),
+    });
+    await harness.controller.createWorkingTreeCommit();
+    const confirmation = (harness.dependencies.requestConfirmation as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(confirmation.details).toContain('Notes/note.md');
+    expect(confirmation.details).not.toContain('renamed.md');
+    expect(harness.dependencies.requestCommitMessage).not.toHaveBeenCalled();
+    expect(harness.dependencies.executeTreeCommit).not.toHaveBeenCalled();
+  });
+
+  it('does not look up attachments when no reference exists', async () => {
+    const harness = createHarness();
+    await harness.controller.createWorkingTreeCommit();
+    expect(harness.dependencies.listAttachmentsByIds).not.toHaveBeenCalled();
+    expect(harness.dependencies.requestConfirmation).not.toHaveBeenCalled();
+  });
+
+  it('warns with fresh visibility before committing a sensitive path', async () => {
+    const changes: WorkingTreeChange[] = [
+      { id: 'a1', kind: 'added', documentId: 'bin-env', documentKind: 'binary', path: '.env' },
+    ];
+    const harness = createHarness({
+      readWorkingTree: vi.fn().mockResolvedValue(changes),
+      createClient: vi.fn(() => ({ getRepository: vi.fn().mockResolvedValue({ private: false }) } as unknown as GitHubClient)),
+      requestConfirmation: vi.fn().mockResolvedValue(false),
+    });
+    await harness.controller.createWorkingTreeCommit();
+    const confirmation = (harness.dependencies.requestConfirmation as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(confirmation.message).toContain('публічний');
+    expect(confirmation.details).toContain('.env');
+    expect(confirmation.danger).toBe(true);
+    expect(harness.dependencies.requestCommitMessage).not.toHaveBeenCalled();
+    expect(harness.dependencies.executeTreeCommit).not.toHaveBeenCalled();
+    expect(harness.dependencies.registerRepository).toHaveBeenCalledWith(
+      expect.objectContaining({ isPrivate: false }),
+    );
+  });
+
+  it('warns when a sensitive file was renamed to an innocent name, not on delete', async () => {
+    const renamed: WorkingTreeChange[] = [
+      { id: 'r1', kind: 'renamed', documentId: 'bin-env', documentKind: 'binary', path: 'notes.txt', previousPath: '.env', baseSha: 'b1', modifiedAfterRename: true },
+    ];
+    const harness = createHarness({
+      readWorkingTree: vi.fn().mockResolvedValue(renamed),
+      requestConfirmation: vi.fn().mockResolvedValue(false),
+    });
+    await harness.controller.createWorkingTreeCommit();
+    expect(harness.dependencies.requestConfirmation).toHaveBeenCalledOnce();
+
+    const deleted: WorkingTreeChange[] = [
+      { id: 'd1', kind: 'deleted', documentId: 'bin-env', documentKind: 'binary', path: '.env', baseSha: 'b1' },
+    ];
+    const clean = createHarness({ readWorkingTree: vi.fn().mockResolvedValue(deleted) });
+    await clean.controller.createWorkingTreeCommit();
+    expect(clean.dependencies.requestConfirmation).not.toHaveBeenCalled();
+  });
+
+  it('blocks .git destinations without a confirmation', async () => {
+    const changes: WorkingTreeChange[] = [
+      { id: 'a1', kind: 'added', documentId: 'bin-git', documentKind: 'binary', path: '.git/config' },
+    ];
+    const harness = createHarness({ readWorkingTree: vi.fn().mockResolvedValue(changes) });
+    await harness.controller.createWorkingTreeCommit();
+    expect(harness.dependencies.requestConfirmation).not.toHaveBeenCalled();
+    expect(harness.dependencies.setWorkingTreeError).toHaveBeenCalledWith(
+      expect.stringContaining('.git/config'),
+    );
+    expect(harness.dependencies.executeTreeCommit).not.toHaveBeenCalled();
+  });
+
 });

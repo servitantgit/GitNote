@@ -1,5 +1,11 @@
 import type { SetStateAction } from 'react';
-import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
+import type { BinaryDocumentRecord, DocumentAttachmentRecord, DocumentRecord } from '../../core/domain/document-source';
+import {
+  buildLocalAttachmentCommitWarnings,
+  findLocalAttachmentReferences,
+  localAttachmentCommitConfirmation,
+} from '../../core/domain/local-attachment-references';
+import { classifySensitiveWorkspacePath } from '../../core/domain/sensitive-path';
 import { workspaceTabDocumentId } from '../../core/domain/workspace';
 import type { WorkspaceRepository, WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { WorkingTreeChange } from '../../core/domain/working-tree';
@@ -42,6 +48,15 @@ export interface GitHubCommitWorkflowDependencies {
   refreshWorkingTree(operation: () => Promise<WorkingTreeChange[]>): Promise<WorkingTreeChange[]>;
   readWorkingTree(repositoryId: string, notes: DocumentRecord[]): Promise<WorkingTreeChange[]>;
   requestCommitMessage(options: { title: string; label: string; initialValue: string; confirmLabel: string }): Promise<string | null>;
+  listAttachmentsByIds(ids: string[]): Promise<DocumentAttachmentRecord[]>;
+  requestConfirmation(options: {
+    title: string;
+    message: string;
+    details?: string;
+    confirmLabel: string;
+    danger?: boolean;
+    warning?: boolean;
+  }): Promise<boolean>;
   runCommit<T>(
     operation: () => Promise<T>,
     options?: { getNotice?: (result: T) => string | null; getErrorMessage?: (error: unknown) => string },
@@ -61,6 +76,66 @@ export interface GitHubCommitWorkflowDependencies {
 
 /** Owns explicit GitHub commits for one document and for the complete Working Tree. */
 export function createGitHubCommitWorkflowController(dependencies: GitHubCommitWorkflowDependencies) {
+  const confirmLocalAttachments = async (notes: DocumentRecord[]): Promise<boolean> => {
+    const ids = [...new Set(notes.flatMap(note =>
+      findLocalAttachmentReferences(note.content).map(reference => reference.id)))];
+    if (ids.length === 0) return true;
+    const records = await dependencies.listAttachmentsByIds(ids);
+    const warnings = buildLocalAttachmentCommitWarnings(notes, records);
+    if (warnings.length === 0) return true;
+    return dependencies.requestConfirmation(localAttachmentCommitConfirmation(warnings));
+  };
+
+  const confirmSensitiveCommit = async (
+    changes: WorkingTreeChange[],
+    repository: WorkspaceRepository,
+    branch: string,
+    token: string,
+  ): Promise<boolean> => {
+    const gitInternal = changes.filter(change =>
+      change.kind !== 'deleted' && classifySensitiveWorkspacePath(change.path) === 'git-internal');
+    if (gitInternal.length > 0) {
+      dependencies.setWorkingTreeError(
+        `Ці шляхи не можна зберегти на GitHub: ${gitInternal.map(change => change.path).join(', ')}. Перейменуйте або видаліть їх — вміст .git не належить до репозиторію.`,
+      );
+      return false;
+    }
+    const sensitive = changes.filter(change => change.kind !== 'deleted' && (
+      classifySensitiveWorkspacePath(change.path) !== null
+      || (change.previousPath ? classifySensitiveWorkspacePath(change.previousPath) !== null : false)
+    ));
+    if (sensitive.length === 0) return true;
+    let isPrivate = repository.isPrivate;
+    let visibilityKnown = typeof isPrivate === 'boolean';
+    try {
+      const fresh = await dependencies.createClient(token, repository.owner, repository.name).getRepository();
+      isPrivate = fresh.private;
+      visibilityKnown = true;
+      if (repository.isPrivate !== fresh.private) {
+        dependencies.registerRepository({ ...repository, isPrivate: fresh.private });
+        dependencies.persistWorkspace();
+      }
+    } catch {
+      // Keep the cached value; unknown is treated as public below.
+    }
+    const visibility = !visibilityKnown
+      ? 'Видимість репозиторію не вдалося визначити — вважайте його публічним: вміст буде видно всім в інтернеті.'
+      : isPrivate
+        ? 'Репозиторій приватний: доступ лише у користувачів із доступом, але вміст потрапить в історію комітів.'
+        : 'Репозиторій публічний: вміст буде видно всім в інтернеті й потрапить в історію комітів.';
+    const lines = sensitive.map(change => change.previousPath && change.previousPath !== change.path
+      ? `• ${change.previousPath} → ${change.path}`
+      : `• ${change.path}`);
+    return dependencies.requestConfirmation({
+      title: 'Схоже на секрети',
+      message: `Ці файли схожі на секрети й потраплять у ${repository.owner}/${repository.name} (гілка ${branch}). ${visibility} Пізніше видалення історію не очистить.`,
+      details: lines.join('\n'),
+      confirmLabel: 'Зберегти на GitHub все одно',
+      danger: !isPrivate || !visibilityKnown,
+      warning: Boolean(isPrivate && visibilityKnown),
+    });
+  };
+
   const saveActiveDocumentToGitHub = async (documentId: string, documentType: DocumentType): Promise<void> => {
     const context = dependencies.getContext();
     if (context.workingTreeCommitting) return;
@@ -75,6 +150,26 @@ export function createGitHubCommitWorkflowController(dependencies: GitHubCommitW
     }
     dependencies.setStorageError(null);
     try {
+      if (documentType === 'note') {
+        const note = context.notes.find(item => item.id === documentId)
+          ?? await dependencies.readNote(documentId);
+        if (note && !await confirmLocalAttachments([note])) return;
+      }
+      let ownChanges: WorkingTreeChange[] = [];
+      try {
+        const all = await dependencies.readWorkingTree(repository.id, context.notes);
+        ownChanges = all.filter(change => change.documentId === documentId);
+      } catch {
+        const path = documentType === 'note'
+          ? context.notes.find(note => note.id === documentId)?.path
+          : context.binaryDocuments[documentId]?.path;
+        if (path && classifySensitiveWorkspacePath(path)) {
+          ownChanges = [{
+            id: documentId, documentId, documentKind: documentType, kind: 'modified', path,
+          } as WorkingTreeChange];
+        }
+      }
+      if (!await confirmSensitiveCommit(ownChanges, repository, tab.branch, token)) return;
       await dependencies.runCommit(async () => {
         if (documentType === 'note') await dependencies.flushPendingNoteSaves();
         const path = documentType === 'note'
@@ -127,6 +222,26 @@ export function createGitHubCommitWorkflowController(dependencies: GitHubCommitW
     try {
       currentChanges = await dependencies.refreshWorkingTree(() => dependencies.readWorkingTree(activeRepositoryId, context.notes));
     } catch {
+      return;
+    }
+    const token = dependencies.getAccessToken();
+    if (!token) {
+      dependencies.setWorkingTreeError('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
+      return;
+    }
+    const branch = activeRepository.selectedBranch ?? activeRepository.defaultBranch;
+    if (!await confirmSensitiveCommit(currentChanges, activeRepository, branch, token)) return;
+    const notesToCommit = currentChanges
+      .filter(change => change.documentKind === 'note' && change.kind !== 'deleted'
+        && !change.remoteOnly && !(change.kind === 'renamed' && !change.modifiedAfterRename))
+      .flatMap(change => {
+        const note = context.notes.find(item => item.id === change.documentId);
+        return note ? [note] : [];
+      });
+    try {
+      if (!await confirmLocalAttachments(notesToCommit)) return;
+    } catch (error) {
+      dependencies.setWorkingTreeError(error instanceof Error ? error.message : 'Не вдалося перевірити вкладення нотаток.');
       return;
     }
     const unsavedBinary = Object.values(context.binaryDocuments).filter(document =>

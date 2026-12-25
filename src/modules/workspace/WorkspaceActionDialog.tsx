@@ -71,7 +71,18 @@ export type WorkspaceActionDialogProgressRequest = {
   currentPath: string;
 };
 
-export type WorkspaceActionDialogRequest = PromptRequest | RenameRequest | ConfirmRequest | VersionChoiceRequest | WorkspaceActionDialogProgressRequest;
+type ChoiceRequest = {
+  id: number;
+  type: 'choice';
+  title: string;
+  message: string;
+  details?: string;
+  warning?: boolean;
+  choices: Array<{ id: string; label: string; tone?: 'primary' | 'danger' | 'secondary'; autofocus?: boolean }>;
+  cancelLabel: string;
+};
+
+export type WorkspaceActionDialogRequest = PromptRequest | RenameRequest | ConfirmRequest | VersionChoiceRequest | ChoiceRequest | WorkspaceActionDialogProgressRequest;
 export type WorkspaceActionDialogResult = string | boolean | WorkspaceRenameDialogResult | null;
 
 interface Props {
@@ -239,7 +250,7 @@ function RenameForm({ request, onResolve }: { request: RenameRequest; onResolve:
 export function WorkspaceActionDialog({ request, onResolve }: Props) {
   const dialogRef = useModalDialog<HTMLElement>();
   const [value, setValue] = useState(request.type === 'prompt' ? request.initialValue : '');
-  const cancelResult = request.type === 'prompt' || request.type === 'rename' || request.type === 'version-choice' ? null : false;
+  const cancelResult = request.type === 'prompt' || request.type === 'rename' || request.type === 'version-choice' || request.type === 'choice' ? null : false;
   const closeOnBackdrop = (event: MouseEvent<HTMLDivElement>) => {
     if (request.type === 'progress') return;
     if (event.target === event.currentTarget) onResolve(cancelResult);
@@ -255,13 +266,14 @@ export function WorkspaceActionDialog({ request, onResolve }: Props) {
   const Icon = request.type === 'progress' ? LoaderCircle : request.type === 'prompt' || request.type === 'rename'
     ? request.type === 'prompt' && request.title === 'Створити папку' ? FilePlus2 : Pencil
     : request.type === 'version-choice' ? GitBranch
-      : request.warning || request.danger ? AlertTriangle : Trash2;
+      : request.type === 'choice' ? AlertTriangle
+        : request.warning || request.danger ? AlertTriangle : Trash2;
 
   return (
     <div className="workspace-action-backdrop" onMouseDown={closeOnBackdrop} onKeyDown={handleKeyDown}>
       <section ref={dialogRef} className="workspace-action-dialog" role="dialog" aria-modal="true" aria-labelledby="workspace-action-title" tabIndex={-1}>
         <header className="workspace-action-header">
-          <div className={request.type === 'confirm' && request.warning ? 'warning' : request.type === 'confirm' && request.danger ? 'danger' : ''}>
+          <div className={(request.type === 'confirm' || request.type === 'choice') && request.warning ? 'warning' : request.type === 'confirm' && request.danger ? 'danger' : ''}>
             <Icon size={18} />
             <h2 id="workspace-action-title">{request.title}</h2>
           </div>
@@ -288,6 +300,20 @@ export function WorkspaceActionDialog({ request, onResolve }: Props) {
               {request.completed} / {request.total}
               {request.currentPath ? ` · ${request.currentPath}` : ''}
             </p>
+          </div>
+        ) : request.type === 'choice' ? (
+          <div className="workspace-action-content">
+            <p>{request.message}</p>
+            {request.details && <p className="workspace-action-details">{request.details}</p>}
+            <footer className="workspace-action-footer">
+              {request.choices.map(choice => (
+                <button key={choice.id} type="button"
+                  className={choice.tone === 'danger' ? 'danger' : choice.tone === 'primary' ? 'primary' : 'secondary'}
+                  data-modal-autofocus={choice.autofocus ? true : undefined}
+                  onClick={() => onResolve(choice.id)}>{choice.label}</button>
+              ))}
+              <button type="button" className="secondary" onClick={() => onResolve(null)}>{request.cancelLabel}</button>
+            </footer>
           </div>
         ) : request.type === 'version-choice' ? (
           <div className="workspace-action-content">

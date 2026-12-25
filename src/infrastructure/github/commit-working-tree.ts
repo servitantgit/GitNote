@@ -2,6 +2,7 @@ import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/doc
 import { buildWorkingTree, type RemoteFileBaseline, type WorkingTreeChange } from '../../core/domain/working-tree';
 import { remotePathOperationsToWorkingTreeChanges } from '../../core/domain/remote-path-operations';
 import { createRemoteRepositoryManifest } from '../../core/domain/remote-manifest';
+import { classifySensitiveWorkspacePath } from '../../core/domain/sensitive-path';
 import type { GitHubClient, GitHubCommitResult, GitHubTreeChange } from './github-client';
 import { blobToBase64, utf8ToBase64 } from './github-client';
 import { database } from '../storage/database';
@@ -10,6 +11,12 @@ type CommitDocument = (DocumentRecord & { kind: 'note' }) | (BinaryDocumentRecor
 export interface PlannedCommitDocument { id: string; kind: 'note' | 'binary'; path: string; mode: '100644' | '100755'; size: number; updatedAt: number; contentSnapshot?: string; }
 export interface WorkingTreeCommitPlan { changes: GitHubTreeChange[]; documents: PlannedCommitDocument[]; }
 export async function buildWorkingTreeCommitPlan(changes: WorkingTreeChange[], baseline: RemoteFileBaseline[], documents: CommitDocument[]): Promise<WorkingTreeCommitPlan> {
+  // Invariant behind the UI guard: .git internals never enter a commit tree.
+  const gitInternal = changes.filter(change =>
+    change.kind !== 'deleted' && classifySensitiveWorkspacePath(change.path) === 'git-internal');
+  if (gitInternal.length > 0) {
+    throw new Error(`Шляхи .git не можна зберегти на GitHub: ${gitInternal.map(change => change.path).join(', ')}`);
+  }
   const baselineById = new Map(baseline.map(file => [file.documentId, file]));
   const documentsById = new Map(documents.map(document => [document.id, document]));
   const operations: GitHubTreeChange[] = [];

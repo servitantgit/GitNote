@@ -4,6 +4,7 @@ import type { WorkingTreeChange } from '../../core/domain/working-tree';
 import type { RemoteConflictResolution, RemoteRepositoryChange } from '../../core/domain/remote-repository';
 import { useModalDialog } from '../../shared/ui/use-modal-dialog';
 import { unifiedDiff } from './text-diff';
+import { classifySensitiveWorkspacePath } from '../../core/domain/sensitive-path';
 import './working-tree.css';
 
 interface Props {
@@ -267,6 +268,10 @@ export function WorkingTreePanel({ changes, unsavedDocuments = [], onSaveUnsaved
                           {change.kind === 'renamed' && change.previousPath && <span className="working-tree-old-path" title={change.previousPath}>{change.previousPath} →</span>}
                           <span className="working-tree-path" title={change.path}>{change.path}</span>
                         </>}
+                        {change.kind !== 'deleted' && (classifySensitiveWorkspacePath(change.path)
+                          || (change.previousPath ? classifySensitiveWorkspacePath(change.previousPath) : null)) && (
+                          <span className="remote-conflict-label">Схоже на секрети</span>
+                        )}
                         {onDiscardChange && <button type="button" className="working-tree-discard-button"
                           aria-label={`Скасувати зміну ${change.path}`}
                           disabled={committing || Boolean(discardingChangeId)}

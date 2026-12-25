@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, FilePlus2, Paperclip, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Download, FilePlus2, Paperclip, Trash2, X } from 'lucide-react';
+import { classifySensitiveWorkspacePath } from '../../core/domain/sensitive-path';
 import type { DocumentAttachmentRecord } from '../../core/domain/document-source';
 import { noteAttachmentStore } from '../../infrastructure/storage/local-note-attachment-store';
 import { downloadDocument } from '../documents/document-download';
 import './attachments.css';
 
-interface Props { noteId: string; noteTitle: string; onClose: () => void; }
+interface Props { noteId: string; noteTitle: string; localOnlyWarning?: boolean; onClose: () => void; }
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} Б`;
@@ -14,7 +15,7 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} ГБ`;
 }
 
-export function NoteAttachmentsDialog({ noteId, noteTitle, onClose }: Props) {
+export function NoteAttachmentsDialog({ noteId, noteTitle, localOnlyWarning = false, onClose }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -41,7 +42,17 @@ export function NoteAttachmentsDialog({ noteId, noteTitle, onClose }: Props) {
     if (!files?.length) return;
     setBusy(true); setError(null);
     try {
-      for (const file of Array.from(files)) await noteAttachmentStore.add(noteId, file);
+      const selected = Array.from(files);
+      const sensitive = selected.filter(file => classifySensitiveWorkspacePath(file.name));
+      let accepted = selected;
+      if (sensitive.length > 0) {
+        const names = sensitive.map(file => file.name).join(', ');
+        const confirmed = window.confirm(
+          `Схоже на секрети: ${names}. Вкладення зберігається лише в цьому браузері й на GitHub не надсилається. Додати ці файли все одно?`,
+        );
+        if (!confirmed) accepted = selected.filter(file => !classifySensitiveWorkspacePath(file.name));
+      }
+      for (const file of accepted) await noteAttachmentStore.add(noteId, file);
       await refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Не вдалося додати вкладення.');
@@ -80,6 +91,12 @@ export function NoteAttachmentsDialog({ noteId, noteTitle, onClose }: Props) {
           <input ref={inputRef} type="file" multiple aria-label="Файли для вкладення" className="attachments-file-input" onChange={event => void addFiles(event.currentTarget.files)} />
           <span>{attachments.length} {attachments.length === 1 ? 'файл' : attachments.length >= 2 && attachments.length <= 4 ? 'файли' : 'файлів'}</span>
         </div>
+        {localOnlyWarning && (
+          <p className="attachments-local-warning" role="alert">
+            <AlertTriangle size={15} aria-hidden="true" />
+            <span>Ці файли зберігаються лише в цьому браузері й не потрапляють на GitHub. Якщо нотатку зберегти на GitHub, посилання attachment:… там не працюватимуть.</span>
+          </p>
+        )}
         {error && <p className="attachments-error" role="alert">{error}</p>}
         {loading ? <p className="attachments-empty">Завантаження…</p> : attachments.length === 0
           ? <div className="attachments-empty"><Paperclip size={24} /><p>До цієї нотатки ще не додано файлів</p></div>

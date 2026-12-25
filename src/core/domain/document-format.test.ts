@@ -64,6 +64,8 @@ describe('detectDocumentFormat', () => {
     expect(isSensitivePlainTextFileName('.env.example')).toBe(false);
     expect(isSensitivePlainTextFileName('.gitignore')).toBe(false);
     expect(isSensitivePlainTextFileName('config.json')).toBe(false);
+    expect(isSensitivePlainTextFileName('prod.env')).toBe(true);
+    expect(isSensitivePlainTextFileName('.git/config')).toBe(true);
   });
 
   it('returns unknown for unsupported files', () => {
@@ -71,8 +73,11 @@ describe('detectDocumentFormat', () => {
     // Secret material is not pulled into the text editor by this batch.
     expect(detectDocumentFormat('private.pem').id).toBe('unknown');
     expect(detectDocumentFormat('id_rsa.key').id).toBe('unknown');
-    expect(detectDocumentFormat('.envrc').id).toBe('unknown');
-    expect(detectDocumentFormat('.netrc').id).toBe('unknown');
+    // Credential configs are editable plain text like .npmrc; import and
+    // commit guards, not the editor, are where they get quarantined.
+    expect(detectDocumentFormat('.envrc').id).toBe('text');
+    expect(detectDocumentFormat('.netrc').id).toBe('text');
+    expect(detectDocumentFormat('.pypirc').id).toBe('text');
     // SVG stays an image; editing its source is a separate decision.
     expect(detectDocumentFormat('logo.svg').id).toBe('image');
   });

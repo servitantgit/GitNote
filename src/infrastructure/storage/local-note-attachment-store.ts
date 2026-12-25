@@ -22,6 +22,11 @@ export const noteAttachmentStore = {
       return attachment;
     });
   },
+  async listByIds(ids: readonly string[]): Promise<DocumentAttachmentRecord[]> {
+    if (ids.length === 0) return [];
+    const records = await database.noteAttachments.bulkGet([...ids]);
+    return records.filter((record): record is DocumentAttachmentRecord => Boolean(record));
+  },
   async read(id: string): Promise<DocumentAttachmentRecord> {
     const attachment = await database.noteAttachments.get(id);
     if (!attachment) throw new Error('Вкладення не знайдено.');

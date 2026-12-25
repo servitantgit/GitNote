@@ -59,7 +59,7 @@ The persistent local workspace and GitHub-backed repository/branch workspaces ar
 - Per-tab CodeMirror state is retained so text, selection and undo history do not cross-contaminate documents.
 - Tabs remain globally open. Inactive-repository tabs remain locally editable; remote operations are disabled until that repository is explicitly active.
 - No automatic commit, push or sync.
-- Note attachments are note-scoped, not stored in one shared global assets folder.
+- Note attachments are note-scoped, not stored in one shared global assets folder. They are browser-local only: the attachments dialog of a GitHub-backed note says so up front, and both commit paths warn by note and attachment name before committing Markdown that references `attachment:<uuid>`, requiring explicit «Зберегти без вкладень» confirmation. Sensitive-looking paths (`.env*` except example/sample/template/dist, `*.env`, credential configs, secret material, `.git/**`) are quarantined on import/drop into a GitHub workspace with a named skip/import-anyway/cancel choice before any creation (`.git/**` and secret material are never imported); locally they are named in a notice. Rename/move/create-folder warn when sensitivity newly arises, and both commit paths repeat the warning with freshly checked repository visibility; `.git/**` destinations are blocked in the UI and in the commit plan. Classification is path-name based only.
 - The Office engine is vendored as source inside GitNote; no upstream npm package, GitHub repository or runtime network access is required to build or run it.
 - Upstream engine updates are deliberate and selective. Do not automatically track upstream HEAD, add a package/git dependency, or import unrelated upstream repository components.
 

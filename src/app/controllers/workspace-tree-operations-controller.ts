@@ -4,6 +4,7 @@ import { workspaceTabDocumentId } from '../../core/domain/workspace';
 import type { WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { RemoteMarkdownLinkRewrite, RemoteMarkdownLinkRewriteProgress } from '../services/scan-remote-markdown-link-rewrites';
 import { splitWorkspaceRenameName, type WorkspaceRenameResult } from '../../core/domain/workspace-rename';
+import { classifySensitiveWorkspacePath } from '../../core/domain/sensitive-path';
 import {
   parentWorkspacePath,
   validateWorkspaceName,
@@ -47,6 +48,7 @@ export interface PreparedRemoteMarkdownLinkRewrite {
 }
 
 export interface WorkspaceTreeOperationsDependencies {
+  localRepositoryId?: string;
   getContext(): WorkspaceTreeOperationsContext;
   requestPrompt(options: { title: string; label: string; initialValue: string; placeholder?: string; details?: string; confirmLabel: string }): Promise<string | null>;
   requestRename(options: {
@@ -63,6 +65,7 @@ export interface WorkspaceTreeOperationsDependencies {
     details: string;
     confirmLabel: string;
     danger: boolean;
+    warning?: boolean;
   }): Promise<boolean>;
   flushPendingNoteSaves(): Promise<void>;
   invalidatePendingSave(): void;
@@ -203,6 +206,38 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
     } else dependencies.setStorageNotice(null);
   };
 
+  const confirmNewlySensitive = async (
+    pathChanges: Map<string, string>,
+  ): Promise<{ allowed: boolean; newlySensitive: string[] }> => {
+    const newlySensitive = [...pathChanges.entries()]
+      .filter(([previous, next]) => classifySensitiveWorkspacePath(next)
+        && !classifySensitiveWorkspacePath(previous))
+      .map(([, next]) => next);
+    if (newlySensitive.length === 0) return { allowed: true, newlySensitive };
+    const context = dependencies.getContext();
+    if (context.activeRepositoryId === (dependencies.localRepositoryId ?? 'local-workspace')) {
+      return { allowed: true, newlySensitive };
+    }
+    const allowed = await dependencies.requestConfirmation({
+      title: 'Схоже на секрети',
+      message: 'Після цієї дії ці шляхи виглядатимуть як секрети. Якщо зберегти їх на GitHub, вміст потрапить в історію комітів; перед комітом GitNotes попередить ще раз.',
+      details: newlySensitive.map(path => `• ${path}`).join('\n'),
+      confirmLabel: 'Продовжити',
+      danger: false,
+      warning: true,
+    });
+    return { allowed, newlySensitive };
+  };
+
+  const noticeNewlySensitiveLocal = (newlySensitive: string[]): void => {
+    if (newlySensitive.length === 0) return;
+    const context = dependencies.getContext();
+    if (context.activeRepositoryId !== (dependencies.localRepositoryId ?? 'local-workspace')) return;
+    dependencies.setStorageNotice(
+      `Схоже на секрети: ${newlySensitive.join(', ')}. Вони лише в цьому браузері й на GitHub не надсилаються.`,
+    );
+  };
+
   const createFolder = async (): Promise<void> => {
     const context = dependencies.getContext();
     const name = await dependencies.requestPrompt({
@@ -214,8 +249,12 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
     });
     if (name === null) return;
     try {
+      const folderPath = context.selectedFolderPath ? `${context.selectedFolderPath}/${name}` : name;
+      const sensitive = await confirmNewlySensitive(new Map([['', folderPath]]));
+      if (!sensitive.allowed) return;
       await dependencies.createFolder(context.activeRepositoryId, context.selectedFolderPath, name);
       await dependencies.refreshFileNodes();
+      noticeNewlySensitiveLocal(sensitive.newlySensitive);
       dependencies.setStorageError(null);
     } catch (error) {
       dependencies.setStorageError(error instanceof Error ? error.message : 'Не вдалося створити папку.');
@@ -264,8 +303,10 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       const parentPath = parentWorkspacePath(node.path);
       const nextPath = parentPath ? `${parentPath}/${name}` : name;
       if (nextPath === node.path) return;
-      await dependencies.flushPendingNoteSaves();
       const pathChanges = buildPathChanges(context.fileNodes, node.path, nextPath);
+      const sensitive = await confirmNewlySensitive(pathChanges);
+      if (!sensitive.allowed) return;
+      await dependencies.flushPendingNoteSaves();
       dependencies.setStorageNotice(null);
       const prepared = await prepareLinkRewrites(context.activeRepositoryId, pathChanges);
       if (!prepared) return;
@@ -277,6 +318,7 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
         await refreshAfterRelocation(pathChanges, [...updatedNotePaths, ...prepared.rewrites.map(rewrite => rewrite.currentPath)]).catch(() => undefined);
         throw new Error(`Елемент переміщено, але оновлення посилань не завершено: ${error instanceof Error ? error.message : 'невідома помилка'}`);
       }
+      noticeNewlySensitiveLocal(sensitive.newlySensitive);
       dependencies.setStorageError(null);
     } catch (error) {
       dependencies.setStorageError(error instanceof Error ? error.message : 'Не вдалося перейменувати елемент.');
@@ -288,8 +330,10 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       const target = targetParentPath ? `${targetParentPath}/${node.name}` : node.name;
       if (target === node.path) return;
       const context = dependencies.getContext();
-      await dependencies.flushPendingNoteSaves();
       const pathChanges = buildPathChanges(context.fileNodes, node.path, target);
+      const sensitive = await confirmNewlySensitive(pathChanges);
+      if (!sensitive.allowed) return;
+      await dependencies.flushPendingNoteSaves();
       dependencies.setStorageNotice(null);
       const prepared = await prepareLinkRewrites(context.activeRepositoryId, pathChanges);
       if (!prepared) return;
@@ -301,6 +345,7 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
         await refreshAfterRelocation(pathChanges, [...updatedNotePaths, ...prepared.rewrites.map(rewrite => rewrite.currentPath)]).catch(() => undefined);
         throw new Error(`Елемент переміщено, але оновлення посилань не завершено: ${error instanceof Error ? error.message : 'невідома помилка'}`);
       }
+      noticeNewlySensitiveLocal(sensitive.newlySensitive);
       dependencies.setStorageError(null);
     } catch (error) {
       dependencies.setStorageError(error instanceof Error ? error.message : 'Не вдалося перемістити елемент.');
