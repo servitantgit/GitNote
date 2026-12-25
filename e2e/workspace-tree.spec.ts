@@ -170,8 +170,15 @@ test('renames, moves by drag and drop, and recursively deletes workspace tree en
   await expect(renamed).toBeVisible();
 
   await page.locator('.file-tree-entry').filter({ has: page.getByRole('button', { name: 'renamed.png', exact: true }) }).locator('.file-tree-more').click();
-  await page.getByLabel('Перемістити renamed.png до папки').selectOption('Tree B');
-  await page.getByRole('button', { name: 'Перемістити', exact: true }).click();
+  const renamedMenu = page.getByRole('menu', { name: 'Дії для renamed.png' });
+  await expect(renamedMenu.locator('select')).toHaveCount(0);
+  await renamedMenu.getByRole('menuitem', { name: 'Перемістити…' }).click();
+  const moveDialog = page.getByRole('dialog', { name: 'Перемістити «renamed.png»' });
+  await expect(moveDialog).toContainText('Поточне розташування: Tree A');
+  await moveDialog.getByLabel('Пошук папки призначення').fill('Tree B');
+  await moveDialog.getByRole('button', { name: 'Tree B', exact: true }).click();
+  await expect(moveDialog).toContainText('Буде: Tree B/renamed.png');
+  await moveDialog.getByRole('button', { name: 'Перемістити', exact: true }).click();
   await expect(treeB).toHaveAttribute('aria-expanded', 'true');
   const moved = page.getByRole('button', { name: 'renamed.png', exact: true });
   await expect(moved).toBeVisible();
@@ -279,4 +286,55 @@ test('desktop file selection keeps the navigation sidebar open', async ({ page }
   await welcomeNote.click();
   await expect(sidebar).toBeVisible();
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+});
+
+
+test('move destination dialog is a bottom sheet on mobile and Escape restores focus', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/app');
+  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+
+  await page.getByLabel('Створити папку').click();
+  const createFolderDialog = page.getByRole('dialog', { name: 'Створити папку' });
+  await createFolderDialog.getByLabel('Назва папки').fill('Archive');
+  await createFolderDialog.getByRole('button', { name: 'Створити' }).click();
+  await expect(page.getByRole('button', { name: 'Archive', exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Робочий простір', exact: true }).click();
+  await page.getByLabel('Файл для імпорту').setInputFiles({
+    name: 'mobile-move.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf5sAAAAASUVORK5CYII=', 'base64'),
+  });
+  const trigger = page.getByRole('button', { name: 'Дії: mobile-move.png' });
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+  await page.getByRole('menuitem', { name: 'Перемістити…' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Перемістити «mobile-move.png»' });
+  await expect(dialog).toBeVisible();
+  const bounds = await dialog.boundingBox();
+  expect(bounds).not.toBeNull();
+  expect(bounds!.x).toBe(0);
+  expect(bounds!.width).toBe(390);
+  expect(bounds!.y + bounds!.height).toBe(844);
+
+  const search = dialog.getByLabel('Пошук папки призначення');
+  await expect(search).toBeFocused();
+  await search.fill('Arch');
+  await page.keyboard.press('ArrowDown');
+  await expect(dialog.getByRole('button', { name: 'Archive', exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toContainText('Буде: Archive/mobile-move.png');
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  await trigger.click();
+  await page.getByRole('menuitem', { name: 'Перемістити…' }).click();
+  const reopened = page.getByRole('dialog', { name: 'Перемістити «mobile-move.png»' });
+  await reopened.getByRole('button', { name: 'Archive', exact: true }).click();
+  await reopened.getByRole('button', { name: 'Перемістити', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'mobile-move.png', exact: true })).toBeVisible();
 });
