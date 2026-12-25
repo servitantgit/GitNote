@@ -20,6 +20,27 @@ export function useDocumentSave() {
     // Only the first edit after a clean state fixes the expected version;
     // later keystrokes must keep expecting the same stored record.
     if (dirtyNoteIds.current.has(id) || dirtyTitleNoteIds.current.has(id)) return;
+    const existing = persistedVersions.current.get(id);
+    if (existing && existing.updatedAt > version.updatedAt) {
+      // The in-memory note still carries the pre-save edit timestamp, while
+      // the stored record was stamped at save time: the remembered version
+      // is newer and must not be rolled back, or the next edit burst would
+      // false-stale against our own save. Same-window commit/rename update
+      // baseSha/path/syncState in the note without moving its timestamp, so
+      // take those fields from the note and keep the stored timestamp.
+      persistedVersions.current.set(id, {
+        ...version,
+        updatedAt: existing.updatedAt,
+        path: version.path ?? existing.path,
+        // The note's syncState still says "dirty" from the edit that was
+        // just saved; the stored record may say "local". Only a clean or
+        // conflict state carries new information (commit / remote check).
+        syncState: version.syncState === 'clean' || version.syncState === 'conflict'
+          ? version.syncState
+          : existing.syncState,
+      });
+      return;
+    }
     persistedVersions.current.set(id, version);
   }, []);
   const rememberPersistedVersion = useCallback((id: string, version: DocumentVersion, force = false) => {
@@ -76,6 +97,10 @@ export function useDocumentSave() {
     const scheduledTimer = window.setTimeout(() => {
       timer.current = null;
       setSaveState('saving');
+      const capturedGenerations = new Map(items.map(item => [
+        item.id,
+        dirtyGenerations.current.get(item.id) ?? 0,
+      ]));
       items.forEach(item => transitionDocument(item.id, { type: 'save-start' }));
       void Promise.allSettled(items.map(item => operation(item)))
         .then(results => {
@@ -84,7 +109,14 @@ export function useDocumentSave() {
           let firstError: unknown;
           results.forEach((result, index) => {
             const item = items[index];
-            if (result.status === 'fulfilled') onSaved(item);
+            if (result.status === 'fulfilled') {
+              // An edit that landed while this save was in flight is not
+              // saved yet: keep it dirty for the next autosave instead of
+              // clearing it and false-staling against our own write.
+              const capturedGeneration = capturedGenerations.get(item.id);
+              const currentGeneration = dirtyGenerations.current.get(item.id) ?? 0;
+              if (currentGeneration === capturedGeneration) onSaved(item);
+            }
             else {
               transitionDocument(item.id, { type: 'save-failure' });
               firstError ??= result.reason;
