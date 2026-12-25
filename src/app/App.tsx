@@ -25,7 +25,7 @@ import { DEFAULT_PREFERENCES, type AppPreferences } from '../modules/settings/pr
 import type { WorkspaceActionDialogRequest, WorkspaceActionDialogResult, WorkspaceActionDialogProgressRequest, WorkspaceRenameDialogResult } from '../modules/workspace/WorkspaceActionDialog';
 import type { GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
 import { documentVersionOf, StaleDocumentWriteError, type BinaryDocumentRecord, type DocumentRecord, type DocumentVersion } from '../core/domain/document-source';
-import type { WorkspaceSnapshot } from '../core/domain/workspace';
+import { projectLocalWorkspaceSnapshot, type WorkspaceSnapshot } from '../core/domain/workspace';
 import type { ApplicationStartupResult } from './controllers/application-startup';
 import { createRemoteRepositoryManifest } from '../core/domain/remote-manifest';
 import { binaryDocumentSource, documentSource } from '../infrastructure/storage/local-document-source';
@@ -55,6 +55,7 @@ import {
   onServiceWorkerUpdateDeferred,
   onSessionFlushFailed,
   registerUnsavedWork,
+  SESSION_ENDED_NOTICE_KEY,
 } from '../shared/unsaved-work';
 
 import { base64ToBytes, GitHubClient, type GitHubUser } from '../infrastructure/github/github-client';
@@ -65,7 +66,7 @@ import { persistRemoteManifestWorkspace, remoteManifestStore } from '../infrastr
 import { createDefaultRemoteWorkspaceSyncDependencies } from './controllers/remote-workspace-sync-controller';
 import { announceGitNotesLogout, clearGitHubAccessToken, GITHUB_REPOSITORY_PICKER_PENDING_KEY, readGitHubAccessToken } from '../infrastructure/github/github-session';
 import { releaseActiveGitHubAccount } from '../infrastructure/github/github-active-account';
-import { clearGitNotesBrowserData } from '../infrastructure/storage/logout-cleanup';
+import { clearGitHubBrowserData, clearGitNotesBrowserData } from '../infrastructure/storage/logout-cleanup';
 import { useRemoteOpen } from './hooks/useRemoteOpen';
 import { useWorkingTree } from './hooks/useWorkingTree';
 import { useWorkspaceSession } from './hooks/useWorkspaceSession';
@@ -109,6 +110,14 @@ function tabForNote(note: DocumentRecord, branch = 'main') {
 }
 
 export function App() {
+  const [localOnly] = useState(() => !readGitHubAccessToken());
+  const [sessionEnded, setSessionEnded] = useState(() => {
+    try {
+      const ended = window.sessionStorage.getItem(SESSION_ENDED_NOTICE_KEY) === 'true';
+      if (ended) window.sessionStorage.removeItem(SESSION_ENDED_NOTICE_KEY);
+      return ended;
+    } catch { return false; }
+  });
   const [preferences, setPreferences] = useState<AppPreferences>(DEFAULT_PREFERENCES);
   const [mode, setMode] = useState<EditorMode>(DEFAULT_PREFERENCES.defaultMode);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -153,7 +162,7 @@ export function App() {
   const [updateDeferred, setUpdateDeferred] = useState(false);
   const [sessionFlushFailed, setSessionFlushFailed] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const workspaceSession = useWorkspaceSession();
+  const workspaceSession = useWorkspaceSession(localOnly);
   const { workspace, activeTab, activeRepositoryId, activeRepository } = workspaceSession;
   const githubPickerAutoOpenHandledRef = useRef(false);
   const activeTabElementRef = useRef<HTMLDivElement | null>(null);
@@ -733,14 +742,21 @@ export function App() {
       await Promise.all(['Notes', 'Documents'].map(name => ensureWorkspaceFolder(LOCAL_REPOSITORY_ID, name)));
     },
     loadNotes: async () => {
-      const documentMetas = await documentSource.list();
+      const documentMetas = (await documentSource.list())
+        .filter(meta => !localOnly || meta.repositoryId === LOCAL_REPOSITORY_ID);
       return Promise.all(documentMetas.map(async meta => ({
         ...meta,
         ...await documentSource.read(meta.id),
       })));
     },
-    loadWorkspace: () => workspaceStore.get(),
-    loadBinaryMetadata: () => binaryDocumentSource.list(),
+    loadWorkspace: async () => {
+      const snapshot = await workspaceStore.get();
+      return snapshot && localOnly
+        ? projectLocalWorkspaceSnapshot(snapshot, LOCAL_REPOSITORY_ID)
+        : snapshot;
+    },
+    loadBinaryMetadata: async () => (await binaryDocumentSource.list())
+      .filter(document => !localOnly || document.repositoryId === LOCAL_REPOSITORY_ID),
     loadPreferences: () => settingsStore.get(),
     createWelcomeNote: () => ({ ...makeNote(DEMONSTRATION_NOTE_TITLE, DEMONSTRATION_NOTE_CONTENT), path: DEMONSTRATION_NOTE_PATH }),
     renameDemonstrationNoteFile: async (note: DocumentRecord) => {
@@ -777,7 +793,7 @@ export function App() {
     persistWorkspace: () => workspaceSession.persistCurrentWorkspace({
       onError: error => setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти стан робочого простору.'),
     }),
-  }), [workspaceSession.persistCurrentWorkspace]);
+  }), [localOnly, workspaceSession.persistCurrentWorkspace]);
 
   const handleStartupPreferencesLoaded = useCallback((loadedPreferences: AppPreferences) => {
     setPreferences(loadedPreferences);
@@ -950,7 +966,12 @@ export function App() {
     }),
     listBinaryDocuments: () => binaryDocumentSource.list(),
     readWorkingTree: (repositoryId: string, currentNotes: DocumentRecord[]) => readWorkingTree(repositoryId, currentNotes),
-    countAttachments: () => database.noteAttachments.count(),
+    countAttachments: async (mode: 'github' | 'all') => {
+      if (mode === 'all') return database.noteAttachments.count();
+      const githubNoteIds = new Set((await database.notes.where('repositoryId').notEqual(LOCAL_REPOSITORY_ID).toArray()).map(note => note.id));
+      if (!githubNoteIds.size) return 0;
+      return database.noteAttachments.where('noteId').anyOf([...githubNoteIds]).count();
+    },
     requestConfirmation: (options: { title: string; message: string; details: string; confirmLabel: string; danger: boolean; warning: boolean }) => requestWorkspaceConfirmation(options),
     setStorageError,
     setLogoutInProgress: (value: boolean) => {
@@ -962,13 +983,13 @@ export function App() {
     invalidatePendingSave: () => documentSave.invalidatePendingSave(),
     invalidateRemoteOpen: () => remoteOpen.invalidate(),
     announceLogout: announceGitNotesLogout,
-    clearBrowserData: clearGitNotesBrowserData,
+    clearBrowserData: (mode: 'github' | 'all') => mode === 'github' ? clearGitHubBrowserData(LOCAL_REPOSITORY_ID) : clearGitNotesBrowserData(),
     clearAccessToken: () => {
       clearGitHubAccessToken();
       releaseActiveGitHubAccount();
     },
     closeDatabase: () => database.close(),
-    redirectToLogin: () => { allowUnloadOnce(); window.location.replace('/'); },
+    redirectAfterLogout: (mode: 'github' | 'all') => { allowUnloadOnce(); window.location.replace(mode === 'github' ? '/app' : '/'); },
   }), [
     saveState, binaryUiState, workingTreeCommitting, remoteChecking, remoteOpen.loadingPaths,
     githubConnectionOpen, workspace, notes, requestWorkspaceConfirmation,
@@ -1737,12 +1758,12 @@ export function App() {
           onToggle: () => setAccountMenuOpen(value => !value),
           onHelp: () => setHelpOpen(true),
           onSettings: () => setSettingsOpen(true),
-          onLogout: () => { setAccountMenuOpen(false); void logout(); },
+          onLogout: (mode: 'github' | 'all') => { setAccountMenuOpen(false); void logout(mode); },
           hasGitHubToken: Boolean(readGitHubAccessToken()),
           login: githubUser?.login ?? null,
           avatarUrl: githubUser?.avatar_url ?? null,
           logoutDisabled: logoutInProgress || saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteOpen.loadingPaths.size > 0 || githubConnectionOpen || Object.values(binaryUiState).some(state => state.saveState === 'saving'),
-          logoutLabel: logoutInProgress ? 'Вихід…' : 'Вийти з акаунта',
+          logoutLabel: logoutInProgress ? 'Вихід…' : 'Вийти з GitHub',
         }}
       />
     ),
@@ -1755,6 +1776,12 @@ export function App() {
               : `${staleConflicts.length} документи змінено або видалено в іншому вікні. Ваші версії ще не збережені й існують тільки тут.`}
           </span>
           <button type="button" onClick={() => enqueueStaleConflict(staleConflicts[0])}>Вибрати версію</button>
+        </div>
+      ) : sessionEnded ? (
+        <div className="storage-notice undo-notice" role="alert">
+          <span><strong>Сесію GitHub завершено.</strong> Ви в локальному просторі; локальні файли на місці. Зміни GitHub-просторів, ще не збережені на GitHub, залишаться в цьому браузері до входу тим самим акаунтом або очищення даних.</span>
+          <a href="/auth/login">Увійти знову</a>
+          <button type="button" onClick={() => setSessionEnded(false)}>Зрозуміло</button>
         </div>
       ) : sessionFlushFailed ? (
         <div className="storage-notice undo-notice" role="alert">

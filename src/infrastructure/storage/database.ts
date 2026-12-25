@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie';
-import { mergeWorkspaceSnapshots, type WorkspaceSnapshot } from '../../core/domain/workspace';
+import { mergeWorkspaceSnapshots, projectLocalWorkspaceSnapshot, type WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { RemoteFileBaseline } from '../../core/domain/working-tree';
 import type { RemoteRepositoryManifest } from '../../core/domain/remote-manifest';
 import type { RemotePathOperation } from '../../core/domain/remote-path-operations';
@@ -395,6 +395,52 @@ export class GitNotesDatabase extends Dexie {
     if (this.writesLocked || !this.isSessionCurrent()) {
       throw new Error('GitNotes session is closing. This operation was rejected.');
     }
+  }
+
+  /**
+   * Sign out of GitHub without deleting the persistent local workspace.
+   * Every GitHub-scoped cache/working record is removed; local documents,
+   * attachments, search/link indexes and device settings remain on device.
+   */
+  async clearGitHubWorkspaceData(localRepositoryId = 'local-workspace'): Promise<void> {
+    const tables = [
+      this.drafts, this.notes, this.workspaces, this.fileNodes, this.binaryDocuments,
+      this.searchDocuments, this.noteAttachments, this.remoteFiles, this.remoteManifests,
+      this.remotePathOperations, this.mutationLocks, this.workspaceLinkIndex,
+      this.workspaceLinkDependencies, this.workspaceLinkIndexVersions,
+    ];
+    await this.transaction('rw', tables, async transaction => {
+      this.cleanupTransactions.add(transaction);
+      try {
+        const githubNotes = await this.notes.where('repositoryId').notEqual(localRepositoryId).toArray();
+        const githubNoteIds = new Set(githubNotes.map(note => note.id));
+        if (githubNoteIds.size) {
+          await this.noteAttachments.where('noteId').anyOf([...githubNoteIds]).delete();
+        }
+        const repositoryScoped = [
+          this.drafts, this.notes, this.fileNodes, this.binaryDocuments, this.searchDocuments,
+          this.workspaceLinkIndex, this.workspaceLinkDependencies, this.workspaceLinkIndexVersions,
+        ];
+        await Promise.all(repositoryScoped.map(table =>
+          table.where('repositoryId').notEqual(localRepositoryId).delete()));
+        await Promise.all([
+          this.remoteFiles.clear(),
+          this.remoteManifests.clear(),
+          this.remotePathOperations.clear(),
+          this.mutationLocks.clear(),
+        ]);
+        const storedWorkspace = await this.workspaces.get('default');
+        if (storedWorkspace) {
+          await this.workspaces.put({
+            ...storedWorkspace,
+            snapshot: projectLocalWorkspaceSnapshot(storedWorkspace.snapshot, localRepositoryId),
+            updatedAt: Date.now(),
+          });
+        }
+      } finally {
+        this.cleanupTransactions.delete(transaction);
+      }
+    });
   }
 
   async clearWorkspaceData(): Promise<void> {

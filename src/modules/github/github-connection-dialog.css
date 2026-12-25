@@ -25,3 +25,12 @@
 .github-local-workspace-option:hover{border-color:var(--accent);background:var(--hover,rgba(127,127,127,.09))}
 .github-local-workspace-option:disabled{opacity:.55;cursor:wait}
 .github-local-workspace-option span:last-child{color:var(--muted);font-size:11px}
+
+.github-local-workspace-option small{display:block;margin-top:2px;color:var(--muted);font-size:11px}
+.github-create-repository{margin:0 0 12px;padding:10px;border:1px solid var(--border);border-radius:7px;background:var(--surface)}
+.github-create-repository-toggle{display:flex;align-items:center;gap:7px;padding:2px;border:0;background:transparent;color:var(--accent);font:inherit;font-size:12px;font-weight:650;cursor:pointer}
+.github-create-repository label{display:block;margin-bottom:6px;font-size:12px;font-weight:650}
+.github-create-repository form>div{display:flex;gap:8px}
+.github-create-repository input{min-width:0;flex:1;height:36px;padding:7px 10px;border:1px solid var(--border);border-radius:7px;background:var(--panel);color:var(--text);font:inherit;font-size:12px}
+.github-create-repository p{display:flex;align-items:flex-start;gap:5px;margin:8px 0 0;color:var(--muted);font-size:11px;line-height:1.45}
+@media(max-width:520px){.github-create-repository form>div{flex-direction:column}.github-create-repository .github-connection-primary{width:100%}}

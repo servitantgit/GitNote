@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { githubBranchWorkspaceId, mergeWorkspaceSnapshots, WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType, type WorkspaceRepository, type WorkspaceTab } from './workspace';
+import { githubBranchWorkspaceId, mergeWorkspaceSnapshots, projectLocalWorkspaceSnapshot, WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType, type WorkspaceRepository, type WorkspaceTab } from './workspace';
 
 const repoA: WorkspaceRepository = { id: 'repo-a', owner: 'owner', name: 'notes-a', defaultBranch: 'main' };
 const repoB: WorkspaceRepository = { id: 'repo-b', owner: 'owner', name: 'notes-b', defaultBranch: 'develop' };
@@ -178,5 +178,24 @@ describe('shared workspace snapshot merge (A-10)', () => {
     expect(workspace.getSnapshot().removedRepositories).toEqual([
       expect.objectContaining({ id: 'repo-a' }),
     ]);
+  });
+});
+
+describe('local-only workspace projection', () => {
+  it('hides GitHub repositories and tabs from a tokenless window', () => {
+    const localRepo: WorkspaceRepository = { id: 'local-workspace', owner: 'local', name: 'Local', defaultBranch: 'main' };
+    const localTab: WorkspaceTab = { id: 'note:local', repositoryId: 'local-workspace', branch: 'main', noteId: 'local', title: 'Local', openedAt: 3 };
+    const projected = projectLocalWorkspaceSnapshot({
+      repositories: [localRepo, repoA], tabs: [localTab, tabA],
+      activeRepositoryId: repoA.id, activeTabId: tabA.id,
+      closedTabs: [{ id: tabA.id, closedAt: 4 }],
+      removedRepositories: [{ id: repoA.id, closedAt: 4 }],
+    });
+    expect(projected.repositories).toEqual([localRepo]);
+    expect(projected.tabs).toEqual([localTab]);
+    expect(projected.activeRepositoryId).toBe('local-workspace');
+    expect(projected.activeTabId).toBe(localTab.id);
+    expect(projected.closedTabs).toEqual([]);
+    expect(projected.removedRepositories).toEqual([]);
   });
 });

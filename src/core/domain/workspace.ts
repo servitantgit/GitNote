@@ -44,6 +44,30 @@ export function workspaceTabDocumentId(tab: WorkspaceTab): string {
   return tab.documentId ?? tab.noteId ?? '';
 }
 
+/**
+ * The unauthenticated entry may use only the persistent local workspace.
+ * GitHub repositories/tabs stay dormant in storage for re-login with the
+ * same account, but must never be projected into a tokenless window.
+ */
+export function projectLocalWorkspaceSnapshot(
+  snapshot: WorkspaceSnapshot,
+  localRepositoryId = 'local-workspace',
+): WorkspaceSnapshot {
+  const repositories = snapshot.repositories.filter(repository => repository.id === localRepositoryId);
+  const tabs = snapshot.tabs.filter(tab => tab.repositoryId === localRepositoryId);
+  return {
+    repositories,
+    tabs,
+    activeRepositoryId: repositories.length ? localRepositoryId : null,
+    activeTabId: tabs.some(tab => tab.id === snapshot.activeTabId)
+      ? snapshot.activeTabId
+      : tabs[0]?.id ?? null,
+    closedTabs: [],
+    removedRepositories: (snapshot.removedRepositories ?? [])
+      .filter(tombstone => tombstone.id === localRepositoryId),
+  };
+}
+
 export interface WorkspaceTombstone { id: string; closedAt: number; }
 
 export interface WorkspaceSnapshot {

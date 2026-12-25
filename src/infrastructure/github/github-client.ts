@@ -216,8 +216,15 @@ export class GitHubClient {
       if (!response.ok) {
         let message = `GitHub API request failed (HTTP ${response.status}).`;
         try {
-          const payload = await response.json() as { message?: string };
+          const payload = await response.json() as {
+            message?: string;
+            errors?: Array<{ message?: string; code?: string; field?: string }>;
+          };
           if (typeof payload.message === 'string' && payload.message) message = payload.message;
+          const details = (payload.errors ?? [])
+            .map(error => error.message || error.code)
+            .filter((value): value is string => Boolean(value));
+          if (details.length) message = `${message}: ${details.join('; ')}`;
         } catch {
           // Keep the status-based message for non-JSON responses.
         }
@@ -259,6 +266,27 @@ export class GitHubClient {
       if (batch.length < 100) break;
     }
     return repositories;
+  }
+
+  async createPrivateRepository(name: string): Promise<GitHubRepository> {
+    const normalized = validateGitHubRepositoryName(name);
+    const repository = await (await this.request('/user/repos', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: normalized,
+        private: true,
+        auto_init: true,
+        description: 'GitNotes workspace',
+      }),
+    })).json() as GitHubRepository;
+    if (!repository || typeof repository.name !== 'string' || typeof repository.full_name !== 'string'
+      || typeof repository.default_branch !== 'string' || typeof repository.owner?.login !== 'string') {
+      throw new Error('GitHub створив репозиторій, але повернув неповні дані. Оновіть список репозиторіїв.');
+    }
+    if (!repository.private) {
+      throw new Error('GitHub повернув публічний репозиторій замість приватного. GitNotes не відкриватиме його автоматично.');
+    }
+    return repository;
   }
 
   async listRepositoryBranches(maxPages = 3): Promise<GitHubBranch[]> {
@@ -612,4 +640,19 @@ export async function blobToBase64(blob: Blob): Promise<string> {
     binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
   }
   return btoa(binary);
+}
+
+
+/** GitHub repository names are deliberately narrower than workspace file names. */
+export function validateGitHubRepositoryName(name: string): string {
+  const normalized = name.trim();
+  if (!normalized) throw new Error('Введіть назву репозиторію.');
+  if (normalized.length > 100) throw new Error('Назва репозиторію може мати щонайбільше 100 символів.');
+  if (normalized === '.' || normalized === '..' || normalized.toLowerCase().endsWith('.git')) {
+    throw new Error('Таку назву GitHub не прийме. Приберіть крапки на початку або .git у кінці.');
+  }
+  if (!/^[A-Za-z0-9._-]+$/.test(normalized)) {
+    throw new Error('Назва може містити лише латинські літери, цифри, крапку, дефіс і підкреслення.');
+  }
+  return normalized;
 }

@@ -7,6 +7,7 @@ import {
   base64ToBytes,
   blobToBase64,
   utf8ToBase64,
+  validateGitHubRepositoryName,
 } from './github-client';
 
 function createTestLockManager() {
@@ -79,6 +80,29 @@ describe('GitHubClient', () => {
       Authorization: 'Bearer token',
       'X-GitHub-Api-Version': '2022-11-28',
     });
+  });
+
+  it('creates only a private auto-initialized repository', async () => {
+    const fetcher = vi.fn().mockResolvedValue(response({
+      id: 9, name: 'moi-notatky', full_name: 'owner/moi-notatky', private: true,
+      description: 'GitNotes workspace', default_branch: 'main', pushed_at: null,
+      owner: { login: 'owner' },
+    }, 201));
+    const client = new GitHubClient('token', undefined, undefined, fetcher);
+    await expect(client.createPrivateRepository(' moi-notatky ')).resolves.toMatchObject({ private: true });
+    const [url, options] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.github.com/user/repos');
+    expect(options.method).toBe('POST');
+    expect(JSON.parse(String(options.body))).toEqual({
+      name: 'moi-notatky', private: true, auto_init: true, description: 'GitNotes workspace',
+    });
+  });
+
+  it('validates repository names before calling GitHub', () => {
+    expect(validateGitHubRepositoryName('notes_2026.test')).toBe('notes_2026.test');
+    expect(() => validateGitHubRepositoryName('мої нотатки')).toThrow('латинські');
+    expect(() => validateGitHubRepositoryName('notes.git')).toThrow('.git');
+    expect(() => validateGitHubRepositoryName('')).toThrow('Введіть');
   });
 
   it('loads the recursive file tree from the branch commit tree', async () => {

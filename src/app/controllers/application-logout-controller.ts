@@ -26,12 +26,14 @@ export interface ApplicationLogoutConfirmation {
   warning: boolean;
 }
 
+export type ApplicationLogoutMode = 'github' | 'all';
+
 export interface ApplicationLogoutControllerDependencies {
   localRepositoryId: string;
   getState(): ApplicationLogoutState;
   listBinaryDocuments(): Promise<Array<Pick<BinaryDocumentRecord, 'id' | 'repositoryId' | 'title' | 'path'>>>;
   readWorkingTree(repositoryId: string, notes: DocumentRecord[]): Promise<WorkingTreeChange[]>;
-  countAttachments(): Promise<number>;
+  countAttachments(mode: ApplicationLogoutMode): Promise<number>;
   requestConfirmation(options: ApplicationLogoutConfirmation): Promise<boolean>;
   setStorageError(message: string): void;
   setLogoutInProgress(value: boolean): void;
@@ -40,10 +42,10 @@ export interface ApplicationLogoutControllerDependencies {
   invalidatePendingSave(): void;
   invalidateRemoteOpen(): void;
   announceLogout(): void;
-  clearBrowserData(): Promise<void>;
+  clearBrowserData(mode: ApplicationLogoutMode): Promise<void>;
   clearAccessToken(): void;
   closeDatabase(): void;
-  redirectToLogin(): void;
+  redirectAfterLogout(mode: ApplicationLogoutMode): void;
 }
 
 /** A count alone does not tell the user what they are about to lose; list it, but bounded. */
@@ -100,11 +102,11 @@ function remainingChangesLabel(count: number): string {
 /** Owns the guarded logout workflow and its explicit unsaved-data confirmation. */
 export function createApplicationLogoutController(
   dependencies: ApplicationLogoutControllerDependencies,
-): { logout(): Promise<void> } {
+): { logout(mode?: ApplicationLogoutMode): Promise<void> } {
   let inProgress = false;
 
   return {
-    async logout() {
+    async logout(mode: ApplicationLogoutMode = 'github') {
       const state = dependencies.getState();
       if (inProgress || state.logoutInProgress) return;
 
@@ -118,11 +120,11 @@ export function createApplicationLogoutController(
       try {
         const binaryMetas = await dependencies.listBinaryDocuments();
         const repositoryIds = new Set<string>([
-          dependencies.localRepositoryId,
+          ...(mode === 'all' ? [dependencies.localRepositoryId] : []),
           ...(state.workspace?.repositories.map(repository => repository.id) ?? []),
           ...state.notes.map(note => note.repositoryId),
           ...binaryMetas.map(document => document.repositoryId),
-        ]);
+        ].filter(repositoryId => mode === 'all' || repositoryId !== dependencies.localRepositoryId));
         // Startup creates this untouched placeholder automatically. It is not user work and is recreated when needed.
         const workingTreeNotes = state.notes.filter(note => !isPristineWelcomeNote(note, dependencies.localRepositoryId));
         const repositoryIdList = [...repositoryIds];
@@ -152,6 +154,7 @@ export function createApplicationLogoutController(
           const repositoryId = binary?.repositoryId ?? dependencies.localRepositoryId;
           const isLocal = repositoryId === dependencies.localRepositoryId;
           const path = binary?.path ?? binary?.title ?? 'документ без назви';
+          if (isLocal && mode === 'github') continue;
           const label = isLocal
             ? (binary?.title ? `• «${binary.title}» — ${path}` : `• ${path}`)
             : `• змінено, ще не збережено: ${path}${titleSuffix(path, binary?.title)}`;
@@ -188,23 +191,29 @@ export function createApplicationLogoutController(
         if (totalListedChanges > shownChanges) {
           changeList.push(remainingChangesLabel(totalListedChanges - shownChanges));
         }
-        const attachmentCount = await dependencies.countAttachments();
+        const attachmentCount = await dependencies.countAttachments(mode);
         const hasUnsavedData = unsavedDocumentIds.size > 0 || totalListedChanges > 0 || attachmentCount > 0;
         const details = [
           unpublishedChangeCount ? 'Змін ще не збережено на GitHub: ' + unpublishedChangeCount + '. Після виходу вони зникнуть назавжди.' : '',
           changeList.length ? 'Що саме зникне:\n' + changeList.join('\n') : '',
           attachmentCount ? 'Вкладень, які зараз зберігаються лише в браузері: ' + attachmentCount + '.' : '',
-          'Після підтвердження буде очищено локальні документи, Blobs, індекси, manifests, Git-базові версії та стан робочого простору. Вміст репозиторіїв GitHub не змінюється.',
+          mode === 'github'
+            ? 'Буде очищено кеш і незбережені зміни GitHub-просторів у цьому браузері. Локальний робочий простір залишиться на цьому пристрої. Вміст репозиторіїв GitHub не змінюється.'
+            : 'Після підтвердження буде очищено локальні документи, Blobs, індекси, manifests, Git-базові версії та стан робочого простору. Вміст репозиторіїв GitHub не змінюється.',
         ].filter(Boolean).join('\n\n');
         const confirmed = await dependencies.requestConfirmation({
-          title: 'Вийти з акаунта?',
+          title: mode === 'github' ? 'Вийти з GitHub?' : 'Вийти й очистити всі дані?',
           message: unpublishedChangeCount
             ? 'Є зміни, які ще не збережено на GitHub. Якщо продовжити, їх буде видалено з цього браузера назавжди.'
             : hasUnsavedData
-              ? 'Є локальні дані, яких немає на GitHub. Якщо продовжити, їх буде видалено з цього браузера назавжди.'
-              : 'Завершити сеанс і очистити локальний кеш GitNotes?',
+              ? mode === 'github'
+                ? 'Кеш GitHub-просторів буде видалено з цього браузера. Локальний робочий простір залишиться.'
+                : 'Є локальні дані, яких немає на GitHub. Якщо продовжити, їх буде видалено з цього браузера назавжди.'
+              : mode === 'github'
+                ? 'Завершити сеанс GitHub? Локальний робочий простір залишиться на цьому пристрої.'
+                : 'Завершити сеанс і очистити всі локальні дані GitNotes?',
           details,
-          confirmLabel: 'Вийти й очистити дані',
+          confirmLabel: mode === 'github' ? 'Вийти з GitHub' : 'Вийти й очистити всі дані',
           danger: true,
           warning: true,
         });
@@ -216,10 +225,10 @@ export function createApplicationLogoutController(
         dependencies.invalidatePendingSave();
         dependencies.invalidateRemoteOpen();
         dependencies.announceLogout();
-        await dependencies.clearBrowserData();
+        await dependencies.clearBrowserData(mode);
         dependencies.clearAccessToken();
         dependencies.closeDatabase();
-        dependencies.redirectToLogin();
+        dependencies.redirectAfterLogout(mode);
       } catch (error) {
         inProgress = false;
         dependencies.unlockDatabaseWrites();

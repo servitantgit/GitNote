@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type MouseEvent } from 'react';
-import { Github, X } from 'lucide-react';
+import { Github, LockKeyhole, Plus, X } from 'lucide-react';
 import { useModalDialog } from '../../shared/ui/use-modal-dialog';
-import { GitHubClient, type GitHubRepository } from '../../infrastructure/github/github-client';
+import { GitHubApiError, GitHubClient, validateGitHubRepositoryName, type GitHubRepository } from '../../infrastructure/github/github-client';
 import { readGitHubAccessToken } from '../../infrastructure/github/github-session';
 import './github-connection-dialog.css';
 
@@ -25,6 +25,9 @@ export function GitHubConnectionDialog({ onConnect, onSelectLocal, onClose }: Pr
   const [error, setError] = useState<string | null>(null);
   const [connectingBranch, setConnectingBranch] = useState<string | null>(null);
   const [selectingLocal, setSelectingLocal] = useState(false);
+  const [creatingOpen, setCreatingOpen] = useState(false);
+  const [newRepositoryName, setNewRepositoryName] = useState('');
+  const [creatingRepository, setCreatingRepository] = useState(false);
   const client = useMemo(() => token ? new GitHubClient(token) : null, [token]);
   const filteredRepositories = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
@@ -67,6 +70,40 @@ export function GitHubConnectionDialog({ onConnect, onSelectLocal, onClose }: Pr
     }
   };
 
+  const createRepository = async () => {
+    if (!client || creatingRepository || connectingBranch) return;
+    let name: string;
+    try {
+      name = validateGitHubRepositoryName(newRepositoryName);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Перевірте назву репозиторію.');
+      return;
+    }
+    setCreatingRepository(true);
+    setError(null);
+    let repository: GitHubRepository;
+    try {
+      repository = await client.createPrivateRepository(name);
+    } catch (cause) {
+      if (cause instanceof GitHubApiError && cause.status === 422) {
+        setError('GitHub не створив репозиторій: така назва вже зайнята у вашому акаунті або назва недопустима. Виберіть іншу назву.');
+      } else if (cause instanceof GitHubApiError && cause.status === 403) {
+        setError('GitHub заборонив створення репозиторію для цього акаунта або сесії. Перевірте обмеження акаунта/організації та увійдіть знову.');
+      } else {
+        setError(cause instanceof Error ? cause.message : 'Не вдалося створити репозиторій GitHub.');
+      }
+      setCreatingRepository(false);
+      return;
+    }
+    setRepositories(current => [repository, ...current.filter(item => item.id !== repository.id)]);
+    setCreatingRepository(false);
+    try {
+      await onConnect({ repository, branch: repository.default_branch });
+    } catch (cause) {
+      setError(`Приватний репозиторій ${repository.full_name} створено, але відкрити його не вдалося: ${cause instanceof Error ? cause.message : 'невідома помилка'}. Він уже є у списку вище.`);
+    }
+  };
+
   const selectLocalWorkspace = async () => {
     if (selectingLocal || connectingBranch) return;
     setSelectingLocal(true);
@@ -94,7 +131,7 @@ export function GitHubConnectionDialog({ onConnect, onSelectLocal, onClose }: Pr
             onClick={() => void selectLocalWorkspace()}
             disabled={selectingLocal || Boolean(connectingBranch)}
           >
-            <span>Локальний робочий простір</span>
+            <span>Локальний робочий простір<small>Файли тільки в цьому браузері на цьому пристрої</small></span>
             {selectingLocal && <span role="status">Відкриття…</span>}
           </button>
           {!token ? (
@@ -104,6 +141,31 @@ export function GitHubConnectionDialog({ onConnect, onSelectLocal, onClose }: Pr
             </div>
           ) : (
             <>
+              <div className="github-create-repository">
+                {!creatingOpen ? (
+                  <button type="button" className="github-create-repository-toggle" onClick={() => setCreatingOpen(true)} disabled={Boolean(connectingBranch)}>
+                    <Plus size={15} />Створити новий приватний репозиторій
+                  </button>
+                ) : (
+                  <form onSubmit={event => { event.preventDefault(); void createRepository(); }}>
+                    <label htmlFor="github-new-repository-name">Назва нового репозиторію</label>
+                    <div>
+                      <input
+                        id="github-new-repository-name"
+                        value={newRepositoryName}
+                        onChange={event => setNewRepositoryName(event.target.value)}
+                        placeholder="moi-notatky"
+                        autoComplete="off"
+                        disabled={creatingRepository}
+                      />
+                      <button type="submit" className="github-connection-primary" disabled={creatingRepository || Boolean(connectingBranch)}>
+                        {creatingRepository ? 'Створення…' : 'Створити й відкрити'}
+                      </button>
+                    </div>
+                    <p><LockKeyhole size={13} /> Репозиторій буде приватним. GitHub створить початковий README і гілку за замовчуванням.</p>
+                  </form>
+                )}
+              </div>
               <input
                 className="github-repository-search"
                 type="search"

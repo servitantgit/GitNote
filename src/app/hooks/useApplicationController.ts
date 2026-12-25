@@ -9,6 +9,7 @@ import { createNoteDocumentOperationsController, type NoteDocumentOperationsDepe
 import {
   createApplicationLogoutController,
   type ApplicationLogoutControllerDependencies,
+  type ApplicationLogoutMode,
 } from '../controllers/application-logout-controller';
 import {
   initializeApplicationWorkspace,
@@ -59,7 +60,7 @@ export function useApplicationController({
   onStartupComplete,
 }: ApplicationControllerOptions): {
   repository: ApplicationRepositoryController;
-  logout(): Promise<void>;
+  logout(mode?: ApplicationLogoutMode): Promise<void>;
   remote: {
     refreshDocument: ReturnType<typeof createRemoteDocumentRefreshController>;
     inspectRemoteRepository: ReturnType<typeof createRemoteWorkspaceSyncController>['inspectRemoteRepository'];

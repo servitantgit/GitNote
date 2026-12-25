@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import { create } from 'zustand';
-import { WorkspaceManager, mergeWorkspaceSnapshots, type WorkspaceRepository, type WorkspaceSnapshot, type WorkspaceTab } from '../../core/domain/workspace';
+import { WorkspaceManager, mergeWorkspaceSnapshots, projectLocalWorkspaceSnapshot, type WorkspaceRepository, type WorkspaceSnapshot, type WorkspaceTab } from '../../core/domain/workspace';
 import { workspaceStore } from '../../infrastructure/storage/database';
 
 const LOCAL_REPOSITORY_ID = 'local-workspace';
@@ -60,7 +60,7 @@ const useWorkspaceSessionStore = create<WorkspaceSessionStore>((set, get) => ({
 }));
 
 /** Zustand owns the live serializable workspace snapshot and all repository/tab transitions. */
-export function useWorkspaceSession() {
+export function useWorkspaceSession(localOnly = false) {
   const persistCurrentWorkspace = useCallback((options?: { skip?: boolean; onError?: (error: unknown) => void }): Promise<void> => {
     if (options?.skip) return Promise.resolve();
     const snapshot = useWorkspaceSessionStore.getState().workspace;
@@ -71,8 +71,9 @@ export function useWorkspaceSession() {
         // tab's active selection.
         const current = useWorkspaceSessionStore.getState().workspace;
         if (current) {
+          const next = mergeWorkspaceSnapshots(merged, current);
           useWorkspaceSessionStore.getState().replaceWorkspace(
-            mergeWorkspaceSnapshots(merged, current),
+            localOnly ? projectLocalWorkspaceSnapshot(next, LOCAL_REPOSITORY_ID) : next,
           );
         }
         try {
@@ -80,7 +81,7 @@ export function useWorkspaceSession() {
         } catch { /* BroadcastChannel unavailable: merge on next save still applies */ }
       })
       .catch(error => { options?.onError?.(error); });
-  }, []);
+  }, [localOnly]);
 
   const workspace = useWorkspaceSessionStore(state => state.workspace);
 
@@ -91,13 +92,14 @@ export function useWorkspaceSession() {
       channel.onmessage = (event: MessageEvent<WorkspaceSnapshot>) => {
         const current = useWorkspaceSessionStore.getState().workspace;
         if (!current || !event.data) return;
+        const next = mergeWorkspaceSnapshots(event.data, current);
         useWorkspaceSessionStore.getState().replaceWorkspace(
-          mergeWorkspaceSnapshots(event.data, current),
+          localOnly ? projectLocalWorkspaceSnapshot(next, LOCAL_REPOSITORY_ID) : next,
         );
       };
     } catch { /* merge on save remains the correctness mechanism */ }
     return () => channel?.close();
-  }, []);
+  }, [localOnly]);
   const commands = useMemo(() => {
     const store = useWorkspaceSessionStore.getState();
     return {
