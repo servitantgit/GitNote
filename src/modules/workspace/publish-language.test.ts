@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { discardChangeConfirmation, unpublishedChangesLabel } from './publish-language';
+import { discardChangeConfirmation, unpublishedChangesCompactLabel, unpublishedChangesLabel } from './publish-language';
 
 describe('unpublishedChangesLabel', () => {
   it('uses Ukrainian plural forms', () => {
@@ -8,6 +8,10 @@ describe('unpublishedChangesLabel', () => {
     expect(unpublishedChangesLabel(5)).toBe('5 змін ще не збережено на GitHub');
     expect(unpublishedChangesLabel(11)).toBe('11 змін ще не збережено на GitHub');
     expect(unpublishedChangesLabel(21)).toBe('21 зміна ще не збережена на GitHub');
+  });
+  it('has a compact label for narrow headers', () => {
+    expect(unpublishedChangesCompactLabel(1)).toBe('1 не на GitHub');
+    expect(unpublishedChangesCompactLabel(12)).toBe('12 не на GitHub');
   });
   it('says saved to GitHub, not published', () => {
     expect(unpublishedChangesLabel(2)).not.toContain('опублікован');
