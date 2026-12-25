@@ -40,6 +40,10 @@ function renderTree() {
     onRename: vi.fn(),
     onMove: vi.fn(),
     onDelete: vi.fn(),
+    onMoveMany: vi.fn(),
+    onDeleteMany: vi.fn(),
+    sort: 'default' as const,
+    onSortChange: vi.fn(),
   };
   render(<WorkspaceFileTree {...props} />);
   return props;
@@ -137,5 +141,21 @@ describe('WorkspaceFileTree actions menu and move dialog', () => {
     fireEvent.mouseDown(backdrop!);
     expect(props.onMove).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('WorkspaceFileTree selection and sorting', () => {
+  it('selects multiple items with labeled controls and reports sort changes', () => {
+    const props = renderTree();
+    fireEvent.change(screen.getByLabelText('Сортування файлів'), { target: { value: 'type' } });
+    expect(props.onSortChange).toHaveBeenCalledWith('type');
+    fireEvent.click(screen.getByRole('button', { name: 'Вибрати' }));
+    fireEvent.click(screen.getByLabelText('Вибрати root.md'));
+    fireEvent.click(screen.getByLabelText('Вибрати Archive'));
+    expect(screen.getByText('Вибрано: 2')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Видалити' }));
+    expect(props.onDeleteMany).toHaveBeenCalledWith(expect.arrayContaining([
+      expect.objectContaining({ path: 'root.md' }), expect.objectContaining({ path: 'Archive' }),
+    ]));
   });
 });

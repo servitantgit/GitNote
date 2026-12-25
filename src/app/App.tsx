@@ -1624,7 +1624,7 @@ export function App() {
     return workingTreeChanges.length + extra;
   }, [unsavedBinaryDocuments, workingTreeChanges]);
 
-  const { createFolder, renameTreeNode, moveTreeNode, deleteTreeNode } = applicationController.tree;
+  const { createFolder, renameTreeNode, moveTreeNode, moveTreeNodes, deleteTreeNode, deleteTreeNodes } = applicationController.tree;
   const { createOfficeDocument, importBinaryDocument, importExternalFiles, saveBinaryDocument, deleteActiveBinaryDocument } = applicationController.binaryDocuments;
   const { openBinaryDocument, openFileNode, openWorkspaceLink } = applicationController.documentOpen;
 
@@ -1904,6 +1904,10 @@ export function App() {
           onRename: node => void renameTreeNode(node),
           onMove: (node, target) => void moveTreeNode(node, target),
           onDelete: node => void deleteTreeNode(node),
+          onMoveMany: (nodes, target) => void moveTreeNodes(nodes, target),
+          onDeleteMany: nodes => void deleteTreeNodes(nodes),
+          sort: preferences.fileTreeSort,
+          onSortChange: fileTreeSort => updatePreferences({ ...preferences, fileTreeSort }),
           onDropExternalFiles: (files, target) => void importExternalFiles(files, target),
           disabled: saveState === 'loading' || saveState === 'saving' || workingTreeCommitting,
           loadingPaths: remoteOpen.loadingPaths,

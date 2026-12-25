@@ -116,6 +116,7 @@ describe('logout workspace cleanup', () => {
       restoreTabs: true,
       rememberSidebarState: true,
       sidebarOpen: false,
+      fileTreeSort: 'default' as const,
     };
     const stored = { id: 'default', value: preferences, updatedAt: 1 };
     const workspaceTables = database.tables.filter(table => table.name !== 'settings');

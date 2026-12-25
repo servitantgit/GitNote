@@ -1,0 +1,10 @@
+.file-tree-toolbar,.file-tree-selection-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 8px;font-size:12px}
+.file-tree-toolbar label{display:flex;align-items:center;gap:6px;color:var(--muted)}
+.file-tree-toolbar select{min-height:34px;border:1px solid var(--border);border-radius:7px;background:var(--panel);color:var(--text);font:inherit}
+.file-tree-toolbar button,.file-tree-selection-bar button{min-height:34px;padding:6px 10px;border:1px solid var(--border);border-radius:7px;background:var(--panel);color:var(--text);font:inherit;font-weight:600;cursor:pointer}
+.file-tree-selection-bar{border:1px solid var(--border);border-radius:8px;background:var(--hover)}
+.file-tree-selection-bar .danger{color:#c04444}
+.file-tree-selection-bar button:disabled{opacity:.45;cursor:not-allowed}
+.file-tree-select{display:grid;place-items:center;flex:none;width:34px;min-height:38px;cursor:pointer}
+.file-tree-select input{width:18px;height:18px;accent-color:var(--accent)}
+@media(max-width:700px){.file-tree-toolbar button,.file-tree-selection-bar button,.file-tree-toolbar select{min-height:40px}}

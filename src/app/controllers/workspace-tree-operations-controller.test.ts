@@ -322,4 +322,45 @@ describe('workspace tree operations controller', () => {
     expect(cancelled.dependencies.remove).not.toHaveBeenCalled();
     expect(cancelled.dependencies.invalidatePendingSave).not.toHaveBeenCalled();
   });
+  it('preflights bulk move collisions and normalizes folder descendants', async () => {
+    const archive = { ...folder, id: 'archive', path: 'Archive', name: 'Archive' };
+    const collision = { ...folder, id: 'collision', path: 'Archive/Folder', parentPath: 'Archive' };
+    const base = createHarness().context;
+    const harness = createHarness({ getContext: vi.fn(() => ({ ...base, fileNodes: [folder, noteNode, archive, collision] })) });
+    await harness.controller.moveTreeNodes([folder, noteNode], 'Archive');
+    expect(harness.dependencies.move).not.toHaveBeenCalled();
+    expect(harness.dependencies.setStorageError).toHaveBeenCalledWith(expect.stringContaining('Жоден елемент не переміщено'));
+  });
+
+  it('bulk deletes normalized roots and undo restores every snapshot', async () => {
+    const other = { ...binaryNode, id: 'other', path: 'Other.xlsx', parentPath: '', name: 'Other.xlsx' };
+    const base = createHarness().context;
+    let undo: (() => Promise<void>) | null = null;
+    const harness = createHarness({
+      getContext: vi.fn(() => ({ ...base, fileNodes: [folder, noteNode, binaryNode, other] })),
+      captureDeletionSnapshot: vi.fn(async (_repo: string, path: string) => ({ path })),
+      restoreDeletionSnapshot: vi.fn().mockResolvedValue(undefined),
+      showUndoNotice: vi.fn((_message: string, action: () => Promise<void>) => { undo = action; }),
+    });
+    await harness.controller.deleteTreeNodes([folder, noteNode, other]);
+    expect(harness.dependencies.requestConfirmation).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Видалити вибрані елементи (2)?',
+      details: expect.stringContaining('• Folder'),
+    }));
+    expect(harness.dependencies.remove).toHaveBeenCalledTimes(2);
+    await undo!();
+    expect(harness.dependencies.restoreDeletionSnapshot).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers undo for a single drag/menu move', async () => {
+    let undo: (() => Promise<void>) | null = null;
+    const harness = createHarness({
+      showUndoNotice: vi.fn((_message: string, action: () => Promise<void>) => { undo = action; }),
+    });
+    await harness.controller.moveTreeNode(folder, 'Archive');
+    expect(harness.dependencies.showUndoNotice).toHaveBeenCalledWith('Переміщено «Folder»', expect.any(Function));
+    await undo!();
+    expect(harness.dependencies.move).toHaveBeenLastCalledWith('repo-1', 'Archive/Folder', '');
+  });
+
 });

@@ -14,6 +14,7 @@ export interface MoveDestinationFolder {
 
 interface Props {
   node: WorkspaceFileNode;
+  nodes?: WorkspaceFileNode[];
   folders: MoveDestinationFolder[];
   returnFocusTo: HTMLElement | null;
   onCancel: () => void;
@@ -24,7 +25,8 @@ interface DestinationOption extends MoveDestinationFolder {
   disabledReason: string | null;
 }
 
-export function MoveDestinationDialog({ node, folders, returnFocusTo, onCancel, onConfirm }: Props) {
+export function MoveDestinationDialog({ node, nodes, folders, returnFocusTo, onCancel, onConfirm }: Props) {
+  const movingNodes = nodes?.length ? nodes : [node];
   const dialogRef = useModalDialog<HTMLElement>(true, returnFocusTo);
   const listRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
@@ -35,11 +37,11 @@ export function MoveDestinationDialog({ node, folders, returnFocusTo, onCancel, 
     ...folders,
   ].map(option => {
     let disabledReason: string | null = null;
-    if (option.path === node.parentPath) disabledReason = 'Поточна папка';
-    else if (node.kind === 'folder' && option.path === node.path) disabledReason = 'Не можна перемістити папку в себе';
-    else if (node.kind === 'folder' && option.path.startsWith(`${node.path}/`)) disabledReason = 'Не можна перемістити папку у власну підпапку';
+    if (movingNodes.every(item => item.parentPath === option.path)) disabledReason = 'Поточна папка';
+    else if (movingNodes.some(item => item.kind === 'folder' && option.path === item.path)) disabledReason = 'Не можна перемістити папку в себе';
+    else if (movingNodes.some(item => item.kind === 'folder' && option.path.startsWith(`${item.path}/`))) disabledReason = 'Не можна перемістити папку у власну підпапку';
     return { ...option, disabledReason };
-  }), [folders, node]);
+  }), [folders, movingNodes]);
 
   const normalizedQuery = query.trim().toLocaleLowerCase('uk');
   const visibleOptions = normalizedQuery
@@ -50,7 +52,7 @@ export function MoveDestinationDialog({ node, folders, returnFocusTo, onCancel, 
   const tabbablePath = selectedPath !== null && enabledVisible.some(option => option.path === selectedPath)
     ? selectedPath
     : enabledVisible[0]?.path;
-  const finalPath = selectedPath === null ? null : selectedPath ? `${selectedPath}/${node.name}` : node.name;
+  const finalPath = selectedPath === null ? null : movingNodes.length > 1 ? `${selectedPath || 'Корінь робочого простору'} (${movingNodes.length} елементів)` : selectedPath ? `${selectedPath}/${node.name}` : node.name;
 
   const focusOption = (path: string) => {
     listRef.current?.querySelector<HTMLElement>(`[data-move-path="${CSS.escape(path)}"]`)?.focus();
@@ -100,8 +102,8 @@ export function MoveDestinationDialog({ node, folders, returnFocusTo, onCancel, 
           <div>
             <FolderInput size={18} aria-hidden="true" />
             <div>
-              <h2 id="move-destination-title">Перемістити «{node.name}»</h2>
-              <p>Поточне розташування: <span>{node.parentPath || 'Корінь робочого простору'}</span></p>
+              <h2 id="move-destination-title">{movingNodes.length > 1 ? `Перемістити вибрані елементи (${movingNodes.length})` : `Перемістити «${node.name}»`}</h2>
+              <p>{movingNodes.length > 1 ? 'Оберіть одну папку для всієї групи.' : <>Поточне розташування: <span>{node.parentPath || 'Корінь робочого простору'}</span></>}</p>
             </div>
           </div>
           <button type="button" className="icon-button" aria-label="Закрити діалог" onClick={onCancel}>
