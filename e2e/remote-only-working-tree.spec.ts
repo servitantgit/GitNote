@@ -98,8 +98,12 @@ test('moves, renames and deletes remote-only files in one atomic commit while re
   await page.getByRole('button', { name: 'Дії: data.bin' }).click();
   const menu = page.getByRole('menu', { name: 'Дії для data.bin' });
   await expect(menu).toBeVisible();
-  await menu.getByLabel('Перемістити data.bin до папки').selectOption('');
-  await menu.getByRole('button', { name: 'Перемістити', exact: true }).click();
+  await menu.getByRole('menuitem', { name: 'Перемістити…' }).click();
+  const moveDialog = page.getByRole('dialog', { name: 'Перемістити «data.bin»' });
+  await expect(moveDialog).toContainText('Поточне розташування: assets');
+  await moveDialog.getByRole('button', { name: 'Корінь робочого простору', exact: true }).click();
+  await expect(moveDialog).toContainText('Буде: data.bin');
+  await moveDialog.getByRole('button', { name: 'Перемістити', exact: true }).click();
 
   const confirmation = page.getByRole('dialog', { name: 'Оновити посилання в Markdown-файлах?' });
   await expect(confirmation).toBeVisible();
@@ -354,8 +358,12 @@ test('aborts a remote-only move when the inbound Markdown link scan fails', asyn
   await expect(page.getByRole('button', { name: 'data.bin', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Дії: data.bin' }).click();
   const menu = page.getByRole('menu', { name: 'Дії для data.bin' });
-  await menu.getByLabel('Перемістити data.bin до папки').selectOption('');
-  await menu.getByRole('button', { name: 'Перемістити', exact: true }).click();
+  await menu.getByRole('menuitem', { name: 'Перемістити…' }).click();
+  const moveDialog = page.getByRole('dialog', { name: 'Перемістити «data.bin»' });
+  await expect(moveDialog).toContainText('Поточне розташування: assets');
+  await moveDialog.getByRole('button', { name: 'Корінь робочого простору', exact: true }).click();
+  await expect(moveDialog).toContainText('Буде: data.bin');
+  await moveDialog.getByRole('button', { name: 'Перемістити', exact: true }).click();
 
   const confirmation = page.getByRole('dialog', { name: 'Оновити посилання в Markdown-файлах?' });
   await expect(confirmation).toBeVisible();

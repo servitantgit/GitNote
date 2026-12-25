@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { DragEvent, ReactNode } from 'react';
-import { Check, ChevronDown, ChevronRight, Folder, FolderInput, FolderOpen, Link2, LoaderCircle, MoreHorizontal, Pencil, Trash2, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { DragEvent, KeyboardEvent, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { Check, ChevronDown, ChevronRight, Folder, FolderInput, FolderOpen, Link2, LoaderCircle, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
+import { MoveDestinationDialog, type MoveDestinationFolder } from './MoveDestinationDialog';
 import { WorkspaceFileIcon } from './WorkspaceFileIcon';
 import { isWorkspaceSystemFile, type WorkspaceFileNode } from '../../core/domain/workspace-file-system';
 import { collectExternalDropFiles, type ExternalDropFile } from './external-drop';
@@ -36,27 +38,61 @@ export function WorkspaceFileTree({
   changeStatusByPath,
 }: Props) {
   const treeRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(['Notes', 'Documents']));
   const [openMenuPath, setOpenMenuPath] = useState<string | null>(null);
-  const [moveTargetPath, setMoveTargetPath] = useState('');
+  const [menuPosition, setMenuPosition] = useState<{ top: number; left: number } | null>(null);
+  const [moveNode, setMoveNode] = useState<WorkspaceFileNode | null>(null);
+  const [moveReturnFocus, setMoveReturnFocus] = useState<HTMLElement | null>(null);
   const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
 
   const visibleNodes = useMemo(() => nodes.filter(node => !(node.kind === 'file' && isWorkspaceSystemFile(node.name))), [nodes]);
 
+  const closeMenu = (restoreFocus = false) => {
+    setOpenMenuPath(null);
+    setMenuPosition(null);
+    if (restoreFocus) menuTriggerRef.current?.focus({ preventScroll: true });
+  };
+
   useEffect(() => {
     if (!openMenuPath) return;
     const closeOnOutsidePointer = (event: PointerEvent) => {
-      if (event.target instanceof Node && !treeRef.current?.contains(event.target)) setOpenMenuPath(null);
+      if (event.target instanceof Node
+        && !treeRef.current?.contains(event.target)
+        && !menuRef.current?.contains(event.target)) closeMenu();
     };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpenMenuPath(null);
+    const closeOnEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') closeMenu(true);
     };
+    const closeOnScrollOrResize = () => closeMenu();
     document.addEventListener('pointerdown', closeOnOutsidePointer);
     document.addEventListener('keydown', closeOnEscape);
+    window.addEventListener('scroll', closeOnScrollOrResize, true);
+    window.addEventListener('resize', closeOnScrollOrResize);
     return () => {
       document.removeEventListener('pointerdown', closeOnOutsidePointer);
       document.removeEventListener('keydown', closeOnEscape);
+      window.removeEventListener('scroll', closeOnScrollOrResize, true);
+      window.removeEventListener('resize', closeOnScrollOrResize);
     };
+  }, [openMenuPath]);
+
+  useLayoutEffect(() => {
+    if (!openMenuPath) return;
+    const trigger = menuTriggerRef.current;
+    const menu = menuRef.current;
+    if (!trigger || !menu) return;
+    const triggerRect = trigger.getBoundingClientRect();
+    const menuWidth = menu.offsetWidth;
+    const menuHeight = menu.offsetHeight;
+    const left = Math.max(8, Math.min(triggerRect.right - menuWidth, window.innerWidth - menuWidth - 8));
+    const belowTop = triggerRect.bottom + 3;
+    const top = belowTop + menuHeight <= window.innerHeight - 8
+      ? belowTop
+      : Math.max(8, triggerRect.top - menuHeight - 3);
+    setMenuPosition({ top, left });
+    menu.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus({ preventScroll: true });
   }, [openMenuPath]);
 
   useEffect(() => {
@@ -90,13 +126,21 @@ export function WorkspaceFileTree({
     return groups;
   }, [visibleNodes]);
 
-  const folderOptions = useMemo(() => [
-    { path: '', name: 'Робочий простір' },
-    ...visibleNodes.filter(node => node.kind === 'folder').map(node => ({ path: node.path, name: node.path })),
-  ], [visibleNodes]);
+  const folderOptions = useMemo<MoveDestinationFolder[]>(() => {
+    const folders: MoveDestinationFolder[] = [];
+    const collect = (parentPath: string, depth: number) => {
+      for (const node of childrenByParent.get(parentPath) ?? []) {
+        if (node.kind !== 'folder') continue;
+        folders.push({ path: node.path, name: node.name, depth });
+        collect(node.path, depth + 1);
+      }
+    };
+    collect('', 1);
+    return folders;
+  }, [childrenByParent]);
 
   const toggleFolder = (path: string) => {
-    setOpenMenuPath(null);
+    closeMenu();
     onSelectFolder(path);
     setExpanded(current => {
       const next = new Set(current);
@@ -120,14 +164,30 @@ export function WorkspaceFileTree({
     const source = visibleNodes.find(node => node.path === sourcePath);
     if (!source || source.path === targetParentPath || (source.kind === 'folder' && targetParentPath.startsWith(source.path + '/'))) return;
     if (source.parentPath === targetParentPath) return;
-    setOpenMenuPath(null);
+    closeMenu();
     onMove(source, targetParentPath);
+  };
+
+  const handleMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Tab') {
+      closeMenu(true);
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? []);
+    if (items.length === 0) return;
+    event.preventDefault();
+    const index = items.indexOf(document.activeElement as HTMLElement);
+    const next = event.key === 'Home'
+      ? items[0]
+      : event.key === 'End'
+        ? items[items.length - 1]
+        : items[(index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length];
+    next?.focus({ preventScroll: true });
   };
 
   const renderActions = (node: WorkspaceFileNode): ReactNode => {
     const menuOpen = openMenuPath === node.path;
-    const validTargets = folderOptions.filter(option => option.path !== node.path
-      && !(node.kind === 'folder' && option.path.startsWith(node.path + '/')));
     return (
       <div className="file-tree-actions">
         <button
@@ -140,20 +200,35 @@ export function WorkspaceFileTree({
           disabled={disabled}
           onClick={event => {
             event.stopPropagation();
-            setMoveTargetPath(node.parentPath);
-            setOpenMenuPath(current => current === node.path ? null : node.path);
+            if (menuOpen) {
+              closeMenu();
+              return;
+            }
+            menuTriggerRef.current = event.currentTarget;
+            setMenuPosition(null);
+            setOpenMenuPath(node.path);
           }}
         >
           <MoreHorizontal size={15} />
         </button>
-        {menuOpen && (
-          <div className="file-tree-menu" role="menu" aria-label={`Дії для ${node.name}`} onClick={event => event.stopPropagation()}>
-            <button type="button" role="menuitem" onClick={() => { setOpenMenuPath(null); onRename(node); }}>
+        {menuOpen && createPortal(
+          <div
+            ref={menuRef}
+            className="file-tree-menu"
+            role="menu"
+            aria-label={`Дії для ${node.name}`}
+            style={menuPosition
+              ? { top: menuPosition.top, left: menuPosition.left }
+              : { top: 0, left: 0, visibility: 'hidden' }}
+            onClick={event => event.stopPropagation()}
+            onKeyDown={handleMenuKeyDown}
+          >
+            <button type="button" role="menuitem" disabled={disabled} onClick={() => { closeMenu(); onRename(node); }}>
               <Pencil size={14} />Перейменувати
             </button>
             {node.kind === 'file' && (
               <button type="button" role="menuitem" onClick={() => {
-                setOpenMenuPath(null);
+                closeMenu(true);
                 const label = node.name.replace(/\.[^.]+$/, '').replace(/[\[\]]/g, '');
                 const target = '/' + node.path.split('/').map(encodeURIComponent).join('/');
                 void navigator.clipboard?.writeText(`[${label}](${target})`).catch(() => undefined);
@@ -161,32 +236,24 @@ export function WorkspaceFileTree({
                 <Link2 size={14} />Копіювати як посилання
               </button>
             )}
-            <div className="file-tree-move">
-              <label htmlFor={`move-target-${node.id}`}>Перемістити до</label>
-              <select
-                id={`move-target-${node.id}`}
-                aria-label={`Перемістити ${node.name} до папки`}
-                value={moveTargetPath}
-                onChange={event => setMoveTargetPath(event.target.value)}
-                disabled={disabled}
-              >
-                {validTargets.map(option => <option key={option.path || '__root__'} value={option.path}>{option.name}</option>)}
-              </select>
-              <button
-                type="button"
-                disabled={disabled || moveTargetPath === node.parentPath || !validTargets.some(option => option.path === moveTargetPath)}
-                onClick={() => { const target = moveTargetPath; setOpenMenuPath(null); onMove(node, target); }}
-              >
-                <FolderInput size={14} />Перемістити
-              </button>
-            </div>
-            <button type="button" role="menuitem" className="danger" disabled={disabled} onClick={() => { setOpenMenuPath(null); onDelete(node); }}>
+            <button
+              type="button"
+              role="menuitem"
+              disabled={disabled}
+              onClick={() => {
+                setMoveReturnFocus(menuTriggerRef.current);
+                closeMenu();
+                setMoveNode(node);
+              }}
+            >
+              <FolderInput size={14} />Перемістити…
+            </button>
+            <div className="file-tree-menu-separator" role="separator" />
+            <button type="button" role="menuitem" className="danger" disabled={disabled} onClick={() => { closeMenu(); onDelete(node); }}>
               <Trash2 size={14} />Видалити
             </button>
-            <button type="button" role="menuitem" className="file-tree-menu-close" onClick={() => setOpenMenuPath(null)}>
-              <X size={14} />Закрити
-            </button>
-          </div>
+          </div>,
+          document.body,
         )}
       </div>
     );
@@ -241,7 +308,7 @@ export function WorkspaceFileTree({
             draggable={!disabled && !isLoading}
             onDragStart={event => { if (isLoading) return; event.dataTransfer.setData('text/plain', node.path); event.dataTransfer.effectAllowed = 'move'; }}
             onDragEnd={() => setDropTargetPath(null)}
-            onClick={() => { setOpenMenuPath(null); onOpenFile(node); }}
+            onClick={() => { closeMenu(); onOpenFile(node); }}
             title={isLoading ? `Завантаження ${node.path}…` : changeLabel ? `${node.path} · ${changeLabel}` : node.path}
           >
             {isLoading ? <LoaderCircle className="file-tree-loading-icon" size={15} aria-hidden="true" /> : <WorkspaceFileIcon name={node.name} />}
@@ -258,7 +325,7 @@ export function WorkspaceFileTree({
       <button
         type="button"
         className={`file-tree-row root-row${selectedPath === '' ? ' selected' : ''}`}
-        onClick={() => { setOpenMenuPath(null); onSelectFolder(''); }}
+        onClick={() => { closeMenu(); onSelectFolder(''); }}
         onDragOver={event => { if (!disabled) { event.preventDefault(); event.dataTransfer.dropEffect = Array.from(event.dataTransfer.types ?? []).includes('Files') ? 'copy' : 'move'; setDropTargetPath(''); } }}
         onDragLeave={() => setDropTargetPath(null)}
         onDrop={event => !disabled && handleDrop(event, '')}
@@ -270,5 +337,18 @@ export function WorkspaceFileTree({
     </div>
     {renderLevel('', 0)}
     {visibleNodes.length === 0 && <div className="file-tree-empty">Папка порожня</div>}
+    {moveNode && (
+      <MoveDestinationDialog
+        node={moveNode}
+        folders={folderOptions}
+        returnFocusTo={moveReturnFocus}
+        onCancel={() => setMoveNode(null)}
+        onConfirm={targetParentPath => {
+          const node = moveNode;
+          setMoveNode(null);
+          onMove(node, targetParentPath);
+        }}
+      />
+    )}
   </div>;
 }

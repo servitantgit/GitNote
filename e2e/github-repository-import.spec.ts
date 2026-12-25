@@ -94,7 +94,10 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
   await expect(page.getByRole('menu', { name: 'Дії для README.md' })).toContainText('Перейменувати');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Дії: assets' }).click();
-  await expect(page.getByRole('menu', { name: 'Дії для assets' })).toContainText('Перемістити до');
+  const assetsMenu = page.getByRole('menu', { name: 'Дії для assets' });
+  await expect(assetsMenu.getByRole('menuitem', { name: 'Перемістити…' })).toBeVisible();
+  await expect(assetsMenu.locator('select')).toHaveCount(0);
+  await expect(assetsMenu.getByRole('menuitem', { name: 'Закрити' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   // Search warmup may fetch the README body, but must not materialize notes/binaries.
   await expect.poll(() => blobRequests).toEqual(['/repos/owner/notes/git/blobs/readme-blob']);

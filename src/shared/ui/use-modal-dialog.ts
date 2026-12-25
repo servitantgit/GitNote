@@ -1,16 +1,16 @@
 import { useEffect, useRef } from 'react';
 
 const FOCUSABLE_SELECTOR = [
-  'button:not([disabled])',
-  'input:not([disabled]):not([type="hidden"])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
-  'a[href]',
+  'button:not([disabled]):not([tabindex="-1"])',
+  'input:not([disabled]):not([type="hidden"]):not([tabindex="-1"])',
+  'select:not([disabled]):not([tabindex="-1"])',
+  'textarea:not([disabled]):not([tabindex="-1"])',
+  'a[href]:not([tabindex="-1"])',
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
 /** Keeps keyboard focus inside a modal and restores it to the opener on close. */
-export function useModalDialog<T extends HTMLElement>(enabled = true) {
+export function useModalDialog<T extends HTMLElement>(enabled = true, returnFocusTo?: HTMLElement | null) {
   const dialogRef = useRef<T>(null);
 
   useEffect(() => {
@@ -54,9 +54,10 @@ export function useModalDialog<T extends HTMLElement>(enabled = true) {
     document.addEventListener('keydown', keepFocusInside);
     return () => {
       document.removeEventListener('keydown', keepFocusInside);
-      if (previousFocus?.isConnected) previousFocus.focus();
+      if (returnFocusTo?.isConnected) returnFocusTo.focus();
+      else if (previousFocus?.isConnected) previousFocus.focus();
     };
-  }, [enabled]);
+  }, [enabled, returnFocusTo]);
 
   return dialogRef;
 }
