@@ -74,6 +74,8 @@ import { useDocumentSave } from './hooks/useDocumentSave';
 import { useApplicationController } from './hooks/useApplicationController';
 import { scanRemoteMarkdownLinkRewrites, isRemoteMarkdownPath, type RemoteMarkdownLinkRewrite, type RemoteMarkdownLinkRewriteProgress } from './services/scan-remote-markdown-link-rewrites';
 import { rewriteWorkspaceMarkdownLinks } from '../infrastructure/storage/markdown-workspace-links';
+import { TemplateDialog } from '../modules/templates/TemplateDialog';
+import { extensionOfPath, saveCustomTemplate, type DocumentTemplate } from '../modules/templates/document-templates';
 import './app.css';
 
 const LOCAL_REPOSITORY_ID = 'local-workspace';
@@ -121,6 +123,7 @@ export function App() {
   const [preferences, setPreferences] = useState<AppPreferences>(DEFAULT_PREFERENCES);
   const [mode, setMode] = useState<EditorMode>(DEFAULT_PREFERENCES.defaultMode);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [githubConnectionOpen, setGithubConnectionOpen] = useState(false);
   const [logoutInProgress, setLogoutInProgress] = useState(false);
@@ -896,6 +899,46 @@ export function App() {
       setStorageError(error instanceof Error ? error.message : 'Не вдалося створити нотатку.');
     }
   }, [activeRepositoryId, openNote, refreshFileNodes, rememberPersistedVersion, requestWorkspacePrompt, saveState, selectedFolderPath]);
+
+  const createFromTemplate = useCallback(async (template: DocumentTemplate, fileName: string) => {
+    const title = fileName.slice(0, fileName.length - template.extension.length);
+    const path = selectedFolderPath ? `${selectedFolderPath}/${fileName}` : fileName;
+    const note = { ...makeNote(title, template.content, selectedFolderPath, activeRepositoryId), path };
+    await workspaceFileSystem.createDocument(note, path);
+    const stored = await database.notes.get(note.id).catch(() => undefined) ?? note;
+    rememberPersistedVersion(stored.id, documentVersionOf(stored), true);
+    setNotes(current => [stored, ...current]);
+    await refreshFileNodes();
+    openNote(stored);
+    setMode('source');
+  }, [activeRepositoryId, openNote, refreshFileNodes, rememberPersistedVersion, selectedFolderPath]);
+
+  const saveActiveAsTemplate = useCallback(async () => {
+    if (!activeNote) return;
+    const entered = await requestWorkspacePrompt({
+      title: 'Зберегти як шаблон',
+      label: 'Назва шаблону',
+      initialValue: activeNote.title || 'Мій шаблон',
+      details: 'Шаблон збережеться лише в цьому браузері на цьому пристрої й не потрапить до GitHub-репозиторію.',
+      confirmLabel: 'Зберегти шаблон',
+    });
+    if (entered === null) return;
+    try {
+      const name = validateWorkspaceName(entered);
+      await saveCustomTemplate({
+        id: `custom-${crypto.randomUUID()}`,
+        name,
+        description: 'Власний шаблон із цього браузера',
+        extension: extensionOfPath(activeNote.path),
+        content: activeNote.content,
+        custom: true,
+        createdAt: Date.now(),
+      });
+      setStorageNotice(`Шаблон «${name}» збережено в цьому браузері.`);
+    } catch (error) {
+      setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти шаблон.');
+    }
+  }, [activeNote, requestWorkspacePrompt]);
 
   const flushPendingNoteSaves = useCallback(async () => {
     const dirty = notesRef.current.filter(note => dirtyNoteIds.current.has(note.id) || dirtyTitleNoteIds.current.has(note.id));
@@ -1837,6 +1880,7 @@ export function App() {
         }}
         create={{
           onCreateNote: () => void createNote(),
+          onCreateFromTemplate: () => setTemplateDialogOpen(true),
           onCreateOffice: kind => void createOfficeDocument(kind),
           onCreateFolder: () => void createFolder(),
           onImportClick: () => fileInputRef.current?.click(),
@@ -2060,6 +2104,7 @@ export function App() {
           onUpdateNoteTitle: title => updateActiveNote({ title }),
           onOpenAttachments: setAttachmentsNoteId,
           onCreateNote: () => void createNote(),
+          onSaveAsTemplate: () => void saveActiveAsTemplate(),
         }}
         status={{
           workingTreeCommitting,
@@ -2075,6 +2120,15 @@ export function App() {
       />
     ),
     overlays: (
+      <>
+      {templateDialogOpen && (
+        <TemplateDialog
+          folderPath={selectedFolderPath}
+          siblingNames={fileNodes.filter(node => node.parentPath === selectedFolderPath).map(node => node.name)}
+          onCreate={createFromTemplate}
+          onClose={() => setTemplateDialogOpen(false)}
+        />
+      )}
       <AppOverlays
         repository={{
           open: githubConnectionOpen,
@@ -2161,6 +2215,7 @@ export function App() {
           },
         }}
       />
+      </>
     ),
   };
 

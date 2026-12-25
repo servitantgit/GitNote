@@ -1,0 +1,7 @@
+.template-dialog { width: min(520px, 100%); }
+.template-location, .template-note { margin: 0 0 12px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.template-list { display: grid; gap: 7px; max-height: min(42vh, 360px); overflow-y: auto; margin-bottom: 12px; }
+.template-option { display: flex; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; }
+.template-option label { display: flex; flex: 1; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; }
+.template-option span { display: grid; gap: 2px; }
+.template-option small { color: var(--muted); }
