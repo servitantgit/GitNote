@@ -23,23 +23,81 @@ export interface DocumentRead {
   baseSha?: string;
 }
 
+/**
+ * Optimistic-concurrency token for one stored document. `updatedAt` alone is
+ * not enough: a GitHub commit in another window changes baseSha/syncState
+ * without bumping it, and a rename/move changes path.
+ */
+export interface DocumentVersion {
+  updatedAt: number;
+  baseSha?: string;
+  syncState: DocumentSyncState;
+  path?: string;
+}
+
+export function documentVersionOf(meta: DocumentMeta): DocumentVersion {
+  return {
+    updatedAt: meta.updatedAt,
+    baseSha: meta.baseSha,
+    syncState: meta.syncState,
+    path: meta.path,
+  };
+}
+
+export function sameDocumentVersion(a: DocumentVersion, b: DocumentVersion): boolean {
+  return a.updatedAt === b.updatedAt
+    && a.baseSha === b.baseSha
+    && a.syncState === b.syncState
+    && a.path === b.path;
+}
+
+/**
+ * A write was based on a stale snapshot: another window changed (or deleted)
+ * the stored document first. Nothing was written; `current` is the stored
+ * record to recover from, or null when the document no longer exists.
+ */
+export class StaleDocumentWriteError extends Error {
+  readonly documentId: string;
+  readonly expected: DocumentVersion;
+  readonly current: DocumentRecord | BinaryDocumentRecord | null;
+
+  constructor(
+    documentId: string,
+    expected: DocumentVersion,
+    current: DocumentRecord | BinaryDocumentRecord | null,
+  ) {
+    super(current
+      ? 'Документ змінено в іншому вікні. Вашу версію ще не збережено.'
+      : 'Документ видалено в іншому вікні. Вашу версію ще не збережено.');
+    this.name = 'StaleDocumentWriteError';
+    this.documentId = documentId;
+    this.expected = expected;
+    this.current = current;
+  }
+}
+
 export interface DocumentWriteResult {
-  /** SHA of the newly written remote version; local sources do not return one. */
-  sha?: string;
+  /** Stored version after the write; the next edit must expect exactly this. */
+  version: DocumentVersion;
 }
 
 /** The editor and workspace depend on this contract, not on IndexedDB or GitHub. */
 export interface DocumentSource {
   list(): Promise<DocumentMeta[]>;
   read(id: string): Promise<DocumentRead>;
-  write(id: string, content: string, baseSha?: string): Promise<DocumentWriteResult>;
+  write(id: string, content: string, expected: DocumentVersion): Promise<DocumentWriteResult>;
   remove(id: string): Promise<void>;
 }
 
 /** Local application lifecycle operations not needed by a read/write-only source. */
 export interface MutableDocumentSource extends DocumentSource {
   create(meta: DocumentMeta, content: string): Promise<void>;
-  rename(id: string, title: string): Promise<void>;
+  /** Content and title in one compare-and-swap write. */
+  writeNote(
+    id: string,
+    updates: { content?: string; title?: string },
+    expected: DocumentVersion,
+  ): Promise<DocumentWriteResult>;
 }
 
 /** Attachment paths are relative to the directory containing their parent document. */
@@ -70,23 +128,8 @@ export interface BinaryDocumentRecord extends DocumentMeta {
 export interface BinaryDocumentSource {
   list(): Promise<Omit<BinaryDocumentRecord, 'content'>[]>;
   read(id: string): Promise<BinaryDocumentRecord>;
-  write(id: string, content: Blob, baseSha?: string): Promise<DocumentWriteResult>;
+  write(id: string, content: Blob, expected: DocumentVersion): Promise<DocumentWriteResult>;
   remove(id: string): Promise<void>;
   create(document: BinaryDocumentRecord): Promise<void>;
 }
 
-/** Binary documents are stored separately from editable text notes. */
-export interface BinaryDocumentRecord extends DocumentMeta {
-  content: Blob;
-  mediaType: string;
-  size: number;
-}
-
-/** Storage contract for binary workspace documents. */
-export interface BinaryDocumentSource {
-  list(): Promise<Omit<BinaryDocumentRecord, 'content'>[]>;
-  read(id: string): Promise<BinaryDocumentRecord>;
-  write(id: string, content: Blob, baseSha?: string): Promise<DocumentWriteResult>;
-  remove(id: string): Promise<void>;
-  create(document: BinaryDocumentRecord): Promise<void>;
-}

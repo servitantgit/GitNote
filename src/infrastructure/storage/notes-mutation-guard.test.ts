@@ -17,8 +17,9 @@ const AUDITED_OCCURRENCES: Record<string, number> = {
   '/src/infrastructure/github/commit-working-tree.ts': 2,
   // Schema migration upgrade function.
   '/src/infrastructure/storage/database.ts': 1,
-  // Centralized document source; index maintained in the same transaction.
-  '/src/infrastructure/storage/local-document-source.ts': 7,
+  // Centralized document source; CAS write, remove and create maintain the
+  // index in the same transaction.
+  '/src/infrastructure/storage/local-document-source.ts': 5,
   // VFS operations with index maintenance; deletion-snapshot restore re-indexes restored Markdown.
   '/src/infrastructure/storage/local-workspace-file-system.ts': 12,
   // Conflict resolution re-indexes after applying the chosen version.

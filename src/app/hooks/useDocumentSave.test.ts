@@ -257,4 +257,92 @@ describe('useDocumentSave', () => {
     expect(result.current.documentStatuses[item.id]).toBe('error');
   });
 
+  it('fixes the expected stored version on the first edit only', () => {
+    const { result } = renderHook(() => useDocumentSave());
+    const opened = { updatedAt: 10, baseSha: 'sha-a', syncState: 'clean' as const, path: 'a.md' };
+    const editedSnapshot = { updatedAt: 11, baseSha: 'sha-a', syncState: 'dirty' as const, path: 'a.md' };
+    act(() => {
+      result.current.markContentDirty('note-a', opened);
+      result.current.markContentDirty('note-a', editedSnapshot);
+      result.current.markTitleDirty('note-a', editedSnapshot);
+    });
+    expect(result.current.getPersistedVersion('note-a')).toEqual(opened);
+
+    const saved = { updatedAt: 12, baseSha: 'sha-a', syncState: 'dirty' as const, path: 'a.md' };
+    act(() => result.current.rememberPersistedVersion('note-a', saved));
+    // Still dirty: a background refresh must not move the expected version.
+    expect(result.current.getPersistedVersion('note-a')).toEqual(opened);
+    act(() => result.current.rememberPersistedVersion('note-a', saved, true));
+    expect(result.current.getPersistedVersion('note-a')).toEqual(saved);
+  });
+
+  it('pauses and resumes one note without touching the others', () => {
+    const { result } = renderHook(() => useDocumentSave());
+    act(() => result.current.pauseNoteSave('note-a'));
+    expect(result.current.pausedNoteIds.has('note-a')).toBe(true);
+    expect(result.current.pausedNoteIdsRef.current.has('note-a')).toBe(true);
+    act(() => result.current.resumeNoteSave('note-a'));
+    expect(result.current.pausedNoteIds.has('note-a')).toBe(false);
+  });
+
+  it('saves the healthy notes when one autosave fails', async () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useDocumentSave());
+    const stale = { id: 'note-stale' };
+    const healthy = { id: 'note-healthy' };
+    const onSaved = vi.fn((item: { id: string }) => result.current.clearDirty(item.id));
+    const onError = vi.fn();
+    act(() => {
+      result.current.markContentDirty(stale.id);
+      result.current.markContentDirty(healthy.id);
+      result.current.scheduleAutosave(
+        [stale, healthy],
+        async item => { if (item.id === stale.id) throw new Error('stale'); },
+        onSaved,
+        onError,
+      );
+    });
+    await act(async () => { await vi.runAllTimersAsync(); });
+    expect(onSaved).toHaveBeenCalledWith(healthy);
+    expect(result.current.dirtyNoteIds.current.has(healthy.id)).toBe(false);
+    expect(result.current.dirtyNoteIds.current.has(stale.id)).toBe(true);
+    expect(onError).toHaveBeenCalledOnce();
+    vi.useRealTimers();
+  });
+
+  it('does not roll the remembered stored version back to the pre-save edit timestamp', () => {
+    const { result } = renderHook(() => useDocumentSave());
+    const stored = { updatedAt: 450, syncState: 'local' as const, path: 'Notes/a.md' };
+    act(() => {
+      result.current.rememberPersistedVersion('note-a', stored, true);
+      // Next edit burst: the in-memory note still has the edit timestamp.
+      result.current.markContentDirty('note-a', { updatedAt: 100, syncState: 'dirty', path: 'Notes/a.md' });
+    });
+    expect(result.current.getPersistedVersion('note-a')).toEqual(stored);
+  });
+
+  it('keeps an edit made during an autosave dirty instead of clearing it', async () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useDocumentSave());
+    const item = { id: 'note-edited-during-autosave', updatedAt: 1 };
+    let resolveOperation!: () => void;
+    const operation = vi.fn(() => new Promise<void>(resolve => { resolveOperation = resolve; }));
+    const onSaved = vi.fn(() => result.current.clearDirty(item.id));
+
+    act(() => {
+      result.current.markContentDirty(item.id);
+      result.current.scheduleAutosave([item], operation, onSaved, vi.fn());
+    });
+    await act(async () => { await vi.runOnlyPendingTimersAsync(); });
+    expect(operation).toHaveBeenCalledTimes(1);
+
+    act(() => { result.current.markContentDirty(item.id); });
+    await act(async () => { resolveOperation(); });
+
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(result.current.dirtyNoteIds.current.has(item.id)).toBe(true);
+    expect(result.current.saveState).toBe('pending');
+    vi.useRealTimers();
+  });
+
 });

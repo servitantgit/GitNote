@@ -18,7 +18,7 @@ export interface NoteDocumentOperationsDependencies {
   dirtyTitleNoteIds: Set<string>;
   closeTab(tabId: string): void;
   makeReplacementNote(): DocumentRecord;
-  createWorkspaceDocument(note: DocumentRecord, path: string): Promise<unknown>;
+  createWorkspaceDocument(note: DocumentRecord, path: string): Promise<DocumentRecord | unknown>;
   setNotes(notes: DocumentRecord[]): void;
   openTab(tab: WorkspaceSnapshot['tabs'][number]): void;
   getWorkspaceSnapshot(): WorkspaceSnapshot;
@@ -63,9 +63,12 @@ export function createNoteDocumentOperationsController(dependencies: NoteDocumen
       const remaining = dependencies.getNotes().filter(note => note.id !== activeNote.id);
       if (remaining.length === 0) {
         const replacement = dependencies.makeReplacementNote();
-        await dependencies.createWorkspaceDocument(replacement, replacement.path!);
-        dependencies.setNotes([replacement]);
-        dependencies.openTab(noteTab(replacement));
+        const created = await dependencies.createWorkspaceDocument(replacement, replacement.path!);
+        const stored = created && typeof created === 'object' && 'id' in created
+          ? created as DocumentRecord
+          : replacement;
+        dependencies.setNotes([stored]);
+        dependencies.openTab(noteTab(stored));
       } else {
         dependencies.setNotes(remaining);
         if (!dependencies.getWorkspaceSnapshot().activeTabId) dependencies.openTab(noteTab(remaining[0]));
