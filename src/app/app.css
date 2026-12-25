@@ -970,7 +970,7 @@ html[data-theme="black"] .html-document-viewer .de-root {
    off-screen on narrow widths. */
 .topbar{position:relative}
 .topbar .mobile-toggle,.topbar .brand-mark,.topbar .brand-name,.topbar .top-actions{flex:none}
-.topbar .save-status{display:inline-block;flex:none;min-width:124px;white-space:nowrap}
+.topbar .save-status{display:inline-block;flex:none;width:138px;white-space:nowrap}
 .topbar .unpublished-badge-slot{display:inline-flex;flex:none;width:246px;min-height:27px;align-items:center}
 .topbar .unpublished-badge{width:100%;text-align:center}
 .unpublished-badge-compact{display:none}
