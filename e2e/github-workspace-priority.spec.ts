@@ -68,6 +68,8 @@ test('GitHub is primary after sign-in and reload; local is explicit and preserve
   await page.getByLabel('Назва нотатки').fill('Локальна нотатка');
   await page.locator('.cm-content').fill('# Локальні дані');
   await expect(page.getByTestId('save-status')).toHaveText('Збережено');
+  // Header rename is async; navigating away mid-rename would abort it.
+  await expect(page.getByRole('button', { name: 'Локальна нотатка.md', exact: true })).toBeVisible();
 
   // Fresh sign-in with no connected repository lands in picker/create, not local.
   await page.goto('/?oauth=1#gh_handoff=test-token');
@@ -104,7 +106,7 @@ test('GitHub is primary after sign-in and reload; local is explicit and preserve
   await page.locator('.cm-content').fill('# Локальні дані\n\nЩе один рядок');
   await expect(page.getByTestId('save-status')).toHaveText('Збережено');
   await expect(page.getByTestId('unpublished-badge')).toHaveCount(0);
-  const localFile = page.getByRole('button', { name: 'Демонстраційна вкладка.md', exact: true });
+  const localFile = page.getByRole('button', { name: 'Локальна нотатка.md', exact: true });
   await expect(localFile.locator('.file-tree-change-status')).toHaveCount(0);
 
   // Signed-in reload resets priority to GitHub and auto-refreshes it, even
@@ -130,7 +132,13 @@ test('GitHub is primary after sign-in and reload; local is explicit and preserve
   await page.evaluate(() => { (window as unknown as { __beforeLogout?: boolean }).__beforeLogout = true; });
   await logoutDialog.getByRole('button', { name: 'Вийти з GitHub' }).click();
   await expect(page).toHaveURL('/app');
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __beforeLogout?: boolean }).__beforeLogout)).toBeUndefined();
+  await expect.poll(async () => {
+    try {
+      return await page.evaluate(() => (window as unknown as { __beforeLogout?: boolean }).__beforeLogout);
+    } catch {
+      return true; // navigation still in flight
+    }
+  }).toBeUndefined();
   await expect(page.getByTestId('active-repository-label')).toContainText('Локальний робочий простір');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Локальна нотатка');
   await expect(page.getByTestId('save-status')).toHaveText('Збережено');

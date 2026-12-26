@@ -762,6 +762,7 @@ test('deletes a note after confirmation', async ({ page }) => {
   await createNoteFromMenu(page);
   await expect(page.getByRole('tab', { name: 'Без назви', exact: true })).toHaveCount(1);
   await page.getByLabel('Назва нотатки').fill('Note to delete');
+  await page.getByLabel('Назва нотатки').press('Enter');
   await expect(page.getByRole('tab', { name: 'Note to delete' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Видалити нотатку' }).click();
@@ -1717,6 +1718,7 @@ test('searches text in imported HTML without executing its scripts', async ({ pa
 test('shows local note backlinks and opens the referencing note', async ({ page }) => {
   await createNoteFromMenu(page);
   await page.getByLabel('Назва нотатки').fill('Backlink target');
+  await page.getByLabel('Назва нотатки').press('Enter');
   await waitForNoteSave(page);
   const targetPath = await page.evaluate(async () => {
     const { database } = await import('/src/infrastructure/storage/database.ts');
@@ -1749,6 +1751,7 @@ test('shows local note backlinks and opens the referencing note', async ({ page 
 test('suggests workspace files after [[ and inserts a title-based Markdown link', async ({ page }) => {
   await createNoteFromMenu(page);
   await page.getByLabel('Назва нотатки').fill('Wiki target');
+  await page.getByLabel('Назва нотатки').press('Enter');
   await waitForNoteSave(page);
   const target = await page.evaluate(async () => {
     const { database } = await import('/src/infrastructure/storage/database.ts');

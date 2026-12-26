@@ -82,6 +82,10 @@ export interface WorkspaceTreeOperationsDependencies {
   setLinkRewriteProgress(progress: RemoteMarkdownLinkRewriteProgress | null): void;
   setStorageNotice(value: string | null): void;
   readNotes(paths?: string[]): Promise<DocumentRecord[]>;
+  /** Relocation bumped storage versions; CAS bookkeeping must follow or the next autosave looks stale. */
+  onNotesRefreshed?(notes: DocumentRecord[]): void;
+  /** Autosave must not write while relocation bumps storage versions, or CAS sees a false stale window. */
+  onRelocationChange?(active: boolean): void;
   readBinaryDocument?(id: string): Promise<BinaryDocumentRecord>;
   commands: WorkspaceTreeCommands;
   deleteEditorState(documentId: string): void;
@@ -113,6 +117,11 @@ function buildPathChanges(nodes: WorkspaceFileNode[], previousPath: string, next
 
 /** Coordinates file-tree mutations and their application-level document/tab consequences. */
 export function createWorkspaceTreeOperationsController(dependencies: WorkspaceTreeOperationsDependencies) {
+  const withRelocation = async <T,>(operation: () => Promise<T>): Promise<T> => {
+    dependencies.onRelocationChange?.(true);
+    try { return await operation(); }
+    finally { dependencies.onRelocationChange?.(false); }
+  };
   const refreshAfterRelocation = async (
     pathChanges: Map<string, string>,
     updatedNotePaths: string[],
@@ -125,16 +134,31 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       return nextPath ? [nextPath] : [];
     });
     const paths = [...new Set([...updatedNotePaths, ...movedNotePaths])];
-    const refreshedNotes = paths.length ? await dependencies.readNotes(paths) : [];
+    const pathSet = new Set(paths);
+    // readNotes may return every note; only relocated/link-rewritten paths
+    // may replace in-memory state, or edits typed during the rename (the
+    // header rename is not modal) would be silently reverted.
+    const refreshedNotes = (paths.length ? await dependencies.readNotes(paths) : [])
+      .filter(note => note.path && pathSet.has(note.path));
+    dependencies.onNotesRefreshed?.(refreshedNotes);
     const refreshedByPath = new Map(refreshedNotes.flatMap(note =>
       note.path ? [[note.path, note] as const] : [],
     ));
     dependencies.setNotes(current => {
+      const dirtyNoteIds = dependencies.getContext().dirtyNoteIds;
       const moved = current.map(note => {
         const nextPath = note.path ? pathChanges.get(note.path) : undefined;
         return nextPath ? { ...note, path: nextPath } : note;
       });
-      const merged = moved.map(note => refreshedByPath.get(note.path ?? '') ?? note);
+      const merged = moved.map(note => {
+        const refreshed = refreshedByPath.get(note.path ?? '');
+        if (!refreshed) return note;
+        // Keep unsaved content typed while relocation was in flight; take
+        // path/title/version/sync state from storage so CAS stays honest.
+        return dirtyNoteIds.has(note.id) && note.content !== refreshed.content
+          ? { ...refreshed, content: note.content }
+          : refreshed;
+      });
       const knownIds = new Set(merged.map(note => note.id));
       return [...merged, ...refreshedNotes.filter(note => !knownIds.has(note.id))];
     });
@@ -160,7 +184,12 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       document ? [[document.id, document] as const] : []));
     dependencies.setBinaryDocuments(current => Object.fromEntries(Object.entries(current).map(([id, document]) => {
       const refreshed = refreshedById.get(id);
-      if (refreshed) return [id, refreshed];
+      if (refreshed) {
+        const dirty = dependencies.getContext().binaryUiState[id]?.dirty;
+        return [id, dirty && document.content !== refreshed.content
+          ? { ...refreshed, content: document.content, size: document.size, mediaType: document.mediaType }
+          : refreshed];
+      }
       const nextPath = document.path ? pathChanges.get(document.path) : undefined;
       return nextPath
         ? [id, { ...document, path: nextPath, title: workspacePathName(nextPath) }]
@@ -319,12 +348,12 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
     }
   };
 
-  const performRename = async (
+  const performRename = (
     node: WorkspaceFileNode,
     enteredName: string,
     advanced: boolean,
     isMarkdownNote: boolean,
-  ): Promise<boolean> => {
+  ): Promise<boolean> => withRelocation(async () => {
     const originalParts = splitWorkspaceRenameName(node.name, node.kind);
     {
       let name = validateWorkspaceName(enteredName);
@@ -380,9 +409,9 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       dependencies.setStorageError(null);
       return true;
     }
-  };
+  });
 
-  const moveTreeNode = async (node: WorkspaceFileNode, targetParentPath: string): Promise<void> => {
+  const moveTreeNode = (node: WorkspaceFileNode, targetParentPath: string): Promise<void> => withRelocation(async () => {
     try {
       const target = targetParentPath ? `${targetParentPath}/${node.name}` : node.name;
       if (target === node.path) return;
@@ -416,20 +445,20 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       noticeNewlySensitiveLocal(sensitive.newlySensitive);
       dependencies.setStorageError(null);
       if (dependencies.showUndoNotice) {
-        dependencies.showUndoNotice(`Переміщено «${node.name}»`, async () => {
+        dependencies.showUndoNotice(`Переміщено «${node.name}»`, () => withRelocation(async () => {
           const inverse = new Map([...pathChanges.entries()].map(([from, to]) => [to, from]));
           const undoPrepared = await prepareLinkRewrites(context.activeRepositoryId, inverse);
           if (!undoPrepared) throw new Error('Скасування переміщення не підтверджено.');
           const relocation = await dependencies.move(context.activeRepositoryId, target, node.parentPath);
           await finishRelocation(inverse, undoPrepared, relocation?.updatedNotePaths ?? []);
-        });
+        }));
       }
     } catch (error) {
       dependencies.setStorageError(error instanceof Error ? error.message : 'Не вдалося перемістити елемент.');
     }
-  };
+  });
 
-  const moveTreeNodes = async (selected: WorkspaceFileNode[], targetParentPath: string): Promise<void> => {
+  const moveTreeNodes = (selected: WorkspaceFileNode[], targetParentPath: string): Promise<void> => withRelocation(async () => {
     const roots = normalizeSelectionRoots(selected).filter(node => node.parentPath !== targetParentPath);
     if (roots.length === 0) return;
     try {
@@ -481,7 +510,7 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       noticeNewlySensitiveLocal(sensitive.newlySensitive);
       dependencies.setStorageError(null);
       if (dependencies.showUndoNotice) {
-        dependencies.showUndoNotice(`Переміщено елементів: ${roots.length}`, async () => {
+        dependencies.showUndoNotice(`Переміщено елементів: ${roots.length}`, () => withRelocation(async () => {
           const inverse = new Map([...pathChanges.entries()].map(([from, to]) => [to, from]));
           const undoPrepared = await prepareLinkRewrites(context.activeRepositoryId, inverse);
           if (!undoPrepared) throw new Error('Скасування переміщення не підтверджено.');
@@ -492,12 +521,12 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
             undoUpdated.push(...(relocation?.updatedNotePaths ?? []));
           }
           await finishRelocation(inverse, undoPrepared, undoUpdated);
-        });
+        }));
       }
     } catch (error) {
       dependencies.setStorageError(error instanceof Error ? error.message : 'Не вдалося перемістити елементи.');
     }
-  };
+  });
 
   const deleteTreeNodes = async (selected: WorkspaceFileNode[]): Promise<void> => {
     const roots = normalizeSelectionRoots(selected);
