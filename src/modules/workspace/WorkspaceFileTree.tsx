@@ -27,6 +27,7 @@ interface Props {
   disabled?: boolean;
   loadingPaths?: ReadonlySet<string>;
   changeStatusByPath?: Readonly<Record<string, 'M' | 'A' | 'R'>>;
+  remoteWorkspace?: boolean;
 }
 
 export function WorkspaceFileTree({
@@ -46,6 +47,7 @@ export function WorkspaceFileTree({
   disabled = false,
   loadingPaths,
   changeStatusByPath,
+  remoteWorkspace = false,
 }: Props) {
   const treeRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -296,6 +298,15 @@ export function WorkspaceFileTree({
         const isExpanded = expanded.has(node.path);
         const selected = selectedPath === node.path;
         const isDropTarget = dropTargetPath === node.path;
+        const descendants = nodes.filter(item => item.path.startsWith(node.path + '/'));
+        const hasMarker = descendants.some(item => item.kind === 'file' && isWorkspaceSystemFile(item.name));
+        const hasVisibleContent = descendants.some(item =>
+          item.kind === 'folder' || !isWorkspaceSystemFile(item.name));
+        const folderState = remoteWorkspace && !hasVisibleContent
+          ? hasMarker
+            ? { label: 'порожня · GitHub', title: 'Порожня папка збережеться на GitHub через службовий файл .gitkeep' }
+            : { label: 'лише в браузері', title: 'Порожня папка існує лише в цьому браузері й не збережеться на GitHub. Додайте файл або створіть папку заново.' }
+          : null;
         return (
           <div className="file-tree-branch" key={node.id}>
             <div className={`file-tree-entry${isDropTarget ? ' drop-target' : ''}`}>
@@ -312,11 +323,12 @@ export function WorkspaceFileTree({
                 onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTargetPath(null); }}
                 onDrop={event => !disabled && handleDrop(event, node.path)}
                 onClick={() => selectionMode ? toggleSelected(node) : toggleFolder(node.path)}
-                title={node.path}
+                title={folderState ? `${node.path} · ${folderState.title}` : node.path}
               >
                 {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 {isExpanded ? <FolderOpen size={15} /> : <Folder size={15} />}
-                <span>{node.name}</span>
+                <span className="file-tree-name">{node.name}</span>
+                {folderState && <span className="file-tree-folder-state">{folderState.label}</span>}
               </button>
               {renderActions(node)}
             </div>

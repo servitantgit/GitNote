@@ -49,7 +49,7 @@ function createHarness(overrides: Partial<BinaryDocumentOperationsDependencies> 
     createBinaryDocument: vi.fn().mockResolvedValue(undefined),
     listWorkspaceNodes: vi.fn().mockResolvedValue([]),
     replaceWorkspaceFile: vi.fn(async (_repo: string, path: string, content: Blob) => ({
-      ...binaryDocument, path, title: path.split('/').at(-1), content, size: content.size,
+      ...binaryDocument, path, title: path.split('/').at(-1)!, content, size: content.size,
     })),
     createFolder: vi.fn().mockResolvedValue(undefined),
     setStorageNotice: vi.fn(),
@@ -204,7 +204,7 @@ describe('binary document operations controller', () => {
     expect(harness.dependencies.createFolder).toHaveBeenCalledWith('local-workspace', 'Documents', 'Notes');
     expect(harness.dependencies.createFolder).toHaveBeenCalledWith('local-workspace', 'Documents/Notes', 'Sub');
     expect(harness.dependencies.createBinaryDocument).toHaveBeenCalledTimes(2);
-    const report = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls.at(-1)[0];
+    const report = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
     expect(report.title).toBe('Результат імпорту');
     expect(report.message).toContain('Цільова папка: Documents');
     expect(report.message).toContain('Імпортовано файлів: 2');
@@ -243,7 +243,7 @@ describe('binary document operations controller', () => {
     expect(choice.message).toContain('публічний');
     expect(harness.dependencies.createBinaryDocument).toHaveBeenCalledTimes(1);
     expect(harness.dependencies.createFolder).not.toHaveBeenCalled();
-    const report = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls.at(-1)[0];
+    const report = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
     expect(report.details).toContain('Пропущено: .env — схоже на секрети');
     expect(report.details).toContain('Імпортовано: a.md');
   });
@@ -279,7 +279,7 @@ describe('binary document operations controller', () => {
     const created = (harness.dependencies.createBinaryDocument as ReturnType<typeof vi.fn>).mock.calls
       .map(call => call[1]);
     expect(created).toEqual(['Documents/a.md', 'Documents/.env']);
-    const report = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls.at(-1)[0];
+    const report = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
     expect(report.title).toBe('Результат імпорту');
     expect(report.message).toContain('Схоже на секрети імпортовано лише в цей браузер');
     expect(report.details).toContain('Пропущено: Documents/.git/config — схоже на секрети');
@@ -382,7 +382,7 @@ describe('binary document operations controller', () => {
       'Documents/new.md',
       'Documents/new (2).md',
     ]);
-    const report = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls.at(-1)[0];
+    const report = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
     expect(report.details).toContain('Залишено обидва: Documents/Note.md → Documents/Note (2).md');
     expect(report.details).toContain('дубль у цьому ж імпорті');
     expect(report.details).toContain('Пропущено: Documents/x.exe — непідтримуваний формат');

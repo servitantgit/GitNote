@@ -716,3 +716,20 @@ describe('import replace', () => {
     )).rejects.toThrow('це нотатка');
   });
 });
+
+describe('empty folder preservation', () => {
+  const fileSystem = new LocalWorkspaceFileSystem();
+  beforeEach(() => {
+    Object.values(records).forEach(table => table.clear());
+    vi.clearAllMocks();
+  });
+
+  it('creates a .gitkeep marker only when preserveEmpty is requested', async () => {
+    await fileSystem.createFolder(repositoryId, '', 'Kept', { preserveEmpty: true });
+    await fileSystem.createFolder(repositoryId, '', 'Plain');
+    const paths = [...records.fileNodes.values()].map(node => node.path).sort();
+    expect(paths).toEqual(['Kept', 'Kept/.gitkeep', 'Plain']);
+    const marker = [...records.binaryDocuments.values()][0];
+    expect(marker).toMatchObject({ path: 'Kept/.gitkeep', size: 0, syncState: 'local' });
+  });
+});

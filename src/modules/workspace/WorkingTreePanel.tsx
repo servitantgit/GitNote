@@ -5,6 +5,7 @@ import type { RemoteConflictResolution, RemoteRepositoryChange } from '../../cor
 import { useModalDialog } from '../../shared/ui/use-modal-dialog';
 import { unifiedDiff } from './text-diff';
 import { classifySensitiveWorkspacePath } from '../../core/domain/sensitive-path';
+import { isWorkspaceSystemFile } from '../../core/domain/workspace-file-system';
 import './working-tree.css';
 
 interface Props {
@@ -268,6 +269,9 @@ export function WorkingTreePanel({ changes, unsavedDocuments = [], onSaveUnsaved
                           {change.kind === 'renamed' && change.previousPath && <span className="working-tree-old-path" title={change.previousPath}>{change.previousPath} →</span>}
                           <span className="working-tree-path" title={change.path}>{change.path}</span>
                         </>}
+                        {isWorkspaceSystemFile(change.path) && (
+                          <span className="remote-conflict-label">службовий файл порожньої папки</span>
+                        )}
                         {change.kind !== 'deleted' && (classifySensitiveWorkspacePath(change.path)
                           || (change.previousPath ? classifySensitiveWorkspacePath(change.previousPath) : null)) && (
                           <span className="remote-conflict-label">Схоже на секрети</span>

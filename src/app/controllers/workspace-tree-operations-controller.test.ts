@@ -99,7 +99,7 @@ describe('workspace tree operations controller', () => {
       extension: null,
       siblingNames: expect.arrayContaining(['Note.md']),
     }));
-    expect(harness.dependencies.createFolder).toHaveBeenCalledWith('repo-1', 'Folder', 'Renamed');
+    expect(harness.dependencies.createFolder).toHaveBeenCalledWith('repo-1', 'Folder', 'Renamed', { preserveEmpty: true });
     expect(harness.dependencies.refreshFileNodes).toHaveBeenCalledOnce();
     expect(harness.dependencies.setStorageError).toHaveBeenCalledWith(null);
   });
