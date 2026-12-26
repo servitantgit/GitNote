@@ -767,7 +767,7 @@ test('deletes a note after confirmation', async ({ page }) => {
   await expect(page.getByRole('tab', { name: 'Note to delete' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Видалити нотатку' }).click();
-  const deleteDialog = page.getByRole('dialog', { name: 'Видалити нотатку?' });
+  const deleteDialog = page.getByRole('dialog', { name: 'Видалити файл?' });
   await deleteDialog.getByRole('button', { name: 'Видалити' }).click();
 
   await expect(page.getByRole('tab', { name: 'Note to delete' })).toHaveCount(0);
