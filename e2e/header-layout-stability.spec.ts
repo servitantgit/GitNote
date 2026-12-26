@@ -223,7 +223,10 @@ for (const width of [1440, 1100, 800, 700, 390]) {
     await closeMobileSidebar(page, width);
     expectStable(clean, await headerGeometry(page), 'two unpublished changes', ['tabDotX', 'firstTabCloseX']);
 
-    // Saving both notes removes the badge; the header stays put.
+    // Saving both notes removes the badge; the header stays put. Wait for
+    // autosave to settle first: saving mid-autosave can let the pending
+    // flush reappear as a fresh change after the commit.
+    await expect(page.getByTestId('save-status')).toHaveAttribute('data-state', 'saved', { timeout: 15_000 });
     await closeMobileSidebar(page, width);
     const saveButton = page.locator('.document-actions .document-save-button').first();
     await expect(saveButton).toBeEnabled();

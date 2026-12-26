@@ -1022,3 +1022,4 @@ html[data-theme="black"] .html-document-viewer .de-root {
 .file-tree-row.file-row .file-tree-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .file-tree-change-status{width:12px}
 .file-tree-change-status.is-clean{visibility:hidden}
+.document-tab{flex:none}
