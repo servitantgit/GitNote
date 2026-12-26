@@ -18,11 +18,36 @@ export interface WorkspaceRepository {
   selectedBranch?: string;
   /** Cached GitHub visibility used by the workspace header. */
   isPrivate?: boolean;
+  /**
+   * Cached GitHub push permission. Undefined means unknown (GitHub did not
+   * report permissions); only an explicit false is shown as read-only.
+   */
+  canPush?: boolean;
+  /** Archived repositories are read-only on GitHub regardless of permissions. */
+  archived?: boolean;
   lastKnownHead?: string;
   updatedAt?: number;
 }
 
 export type WorkspaceDocumentType = 'note' | 'binary';
+
+/** Push capability from a GitHub repository payload; undefined stays unknown. */
+export function githubRepositoryCanPush(repository: {
+  archived?: boolean;
+  permissions?: { push?: boolean };
+}): boolean | undefined {
+  if (repository.archived) return false;
+  return typeof repository.permissions?.push === 'boolean'
+    ? repository.permissions.push
+    : undefined;
+}
+
+export function repositoryReadOnlyReason(repository: Pick<WorkspaceRepository, 'owner' | 'name' | 'canPush' | 'archived'>): string | null {
+  if (repository.canPush !== false) return null;
+  return repository.archived
+    ? `Репозиторій ${repository.owner}/${repository.name} архівовано на GitHub, тому він доступний лише для читання. Локальні зміни збережено в цьому браузері, але зберегти їх на GitHub не вдасться.`
+    : `У вас немає доступу на запис до репозиторію ${repository.owner}/${repository.name} (лише читання). Локальні зміни збережено в цьому браузері, але зберегти їх на GitHub не вдасться.`;
+}
 
 export interface WorkspaceTab {
   id: string;

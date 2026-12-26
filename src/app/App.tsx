@@ -25,7 +25,7 @@ import { DEFAULT_PREFERENCES, type AppPreferences } from '../modules/settings/pr
 import type { WorkspaceActionDialogRequest, WorkspaceActionDialogResult, WorkspaceActionDialogProgressRequest, WorkspaceRenameDialogResult } from '../modules/workspace/WorkspaceActionDialog';
 import type { GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
 import { documentVersionOf, StaleDocumentWriteError, type BinaryDocumentRecord, type DocumentRecord, type DocumentVersion } from '../core/domain/document-source';
-import { projectLocalWorkspaceSnapshot, type WorkspaceSnapshot } from '../core/domain/workspace';
+import { githubRepositoryCanPush, projectLocalWorkspaceSnapshot, type WorkspaceSnapshot } from '../core/domain/workspace';
 import type { ApplicationStartupResult } from './controllers/application-startup';
 import { createRemoteRepositoryManifest } from '../core/domain/remote-manifest';
 import { binaryDocumentSource, documentSource } from '../infrastructure/storage/local-document-source';
@@ -376,23 +376,34 @@ export function App() {
     onError: error => setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти стан робочого простору.'),
   }), [workspaceSession.persistCurrentWorkspace]);
 
+  const repositoryMetadataAttemptedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (!activeRepositoryId || activeRepository.id !== activeRepositoryId || activeRepository.id === LOCAL_REPOSITORY_ID || typeof activeRepository.isPrivate === 'boolean') return;
+    if (!activeRepositoryId || activeRepository.id !== activeRepositoryId || activeRepository.id === LOCAL_REPOSITORY_ID) return;
+    if (typeof activeRepository.isPrivate === 'boolean' && typeof activeRepository.canPush === 'boolean') return;
+    // GitHub may omit permissions; ask once per repository per page load
+    // instead of looping on an unknown that stays unknown.
+    if (repositoryMetadataAttemptedRef.current.has(activeRepository.id)) return;
     const token = readGitHubAccessToken();
     if (!token) return;
+    repositoryMetadataAttemptedRef.current.add(activeRepository.id);
     let cancelled = false;
     void new GitHubClient(token, activeRepository.owner, activeRepository.name).getRepository()
       .then(repository => {
         if (cancelled) return;
         const current = workspace?.repositories.find(item => item.id === activeRepository.id);
         if (current) {
-          workspaceSession.commands.registerRepository({ ...current, isPrivate: repository.private });
+          workspaceSession.commands.registerRepository({
+            ...current,
+            isPrivate: repository.private,
+            canPush: githubRepositoryCanPush(repository) ?? current.canPush,
+            archived: repository.archived,
+          });
           persistWorkspace();
         }
       })
-      .catch(() => { /* Keep visibility unknown when GitHub metadata is unavailable. */ });
+      .catch(() => { /* Keep visibility/access unknown when GitHub metadata is unavailable. */ });
     return () => { cancelled = true; };
-  }, [activeRepository.id, activeRepository.isPrivate, activeRepository.name, activeRepository.owner, activeRepositoryId, persistWorkspace]);
+  }, [activeRepository.id, activeRepository.isPrivate, activeRepository.canPush, activeRepository.name, activeRepository.owner, activeRepositoryId, persistWorkspace]);
 
 
   const refreshFileNodes = useCallback(async (repositoryId = activeRepositoryId) => {
@@ -1900,7 +1911,17 @@ export function App() {
     header: (
       <AppHeader
         navigation={{ sidebarOpen, onToggleSidebar: toggleSidebar }}
-        repository={{ name: activeRepository.name, isRemote: isRemoteRepository, isPrivate: activeRepository.isPrivate, pickerOpen: githubConnectionOpen, onOpenPicker: () => setGithubConnectionOpen(true) }}
+        repository={{
+          name: activeRepository.name,
+          owner: isRemoteRepository ? activeRepository.owner : undefined,
+          branch: isRemoteRepository ? activeRepository.selectedBranch ?? activeRepository.defaultBranch : undefined,
+          isRemote: isRemoteRepository,
+          isPrivate: activeRepository.isPrivate,
+          canPush: activeRepository.canPush,
+          archived: activeRepository.archived,
+          pickerOpen: githubConnectionOpen,
+          onOpenPicker: () => setGithubConnectionOpen(true),
+        }}
         activity={{
           busy: saveState === 'loading' || saveState === 'saving' || workingTreeCommitting || remoteChecking || remoteOpen.loadingPaths.size > 0,
           saveState: Object.values(binaryUiState).some(state => state.saveState === 'saving') ? 'saving'

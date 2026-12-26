@@ -21,6 +21,14 @@ export interface GitHubRepository {
   description: string | null;
   default_branch: string;
   pushed_at: string | null;
+  archived?: boolean;
+  permissions?: {
+    admin?: boolean;
+    maintain?: boolean;
+    push?: boolean;
+    triage?: boolean;
+    pull?: boolean;
+  };
   owner: { login: string };
 }
 

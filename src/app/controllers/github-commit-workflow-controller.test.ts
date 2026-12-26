@@ -117,6 +117,29 @@ describe('GitHub commit workflow controller', () => {
     expect(harness.dependencies.commitDocument).not.toHaveBeenCalled();
   });
 
+  it('explains read-only access instead of attempting a doomed GitHub commit', async () => {
+    const readOnlyRepository = { ...repository, canPush: false };
+    const readOnlyWorkspace = { ...workspace, repositories: [readOnlyRepository] };
+    const harness = createHarness({
+      getContext: vi.fn(() => ({
+        ...createHarness().context,
+        workspace: readOnlyWorkspace,
+        activeRepository: readOnlyRepository,
+      })),
+    });
+    await harness.controller.saveActiveDocumentToGitHub(note.id, 'note');
+    expect(harness.dependencies.commitDocument).not.toHaveBeenCalled();
+    expect(harness.dependencies.setStorageError).toHaveBeenCalledWith(
+      expect.stringContaining('owner/repo (лише читання)'),
+    );
+
+    await harness.controller.createWorkingTreeCommit();
+    expect(harness.dependencies.executeTreeCommit).not.toHaveBeenCalled();
+    expect(harness.dependencies.setWorkingTreeError).toHaveBeenCalledWith(
+      expect.stringContaining('Локальні зміни збережено в цьому браузері'),
+    );
+  });
+
   it('refreshes the Working Tree, requests a message and publishes committed document metadata', async () => {
     const harness = createHarness();
     await harness.controller.createWorkingTreeCommit();

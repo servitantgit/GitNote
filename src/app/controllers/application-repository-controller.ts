@@ -1,6 +1,7 @@
 import type { DocumentRecord } from '../../core/domain/document-source';
 import {
   githubBranchWorkspaceId,
+  githubRepositoryCanPush,
   type WorkspaceRepository,
   type WorkspaceSnapshot,
 } from '../../core/domain/workspace';
@@ -91,6 +92,8 @@ export function createApplicationRepositoryController(
           defaultBranch: repository.default_branch,
           selectedBranch: selection.branch,
           isPrivate: repository.private,
+          canPush: githubRepositoryCanPush(repository),
+          archived: repository.archived,
         });
       }
       commands.activateRepository(repositoryId);
@@ -111,6 +114,8 @@ export function createApplicationRepositoryController(
         defaultBranch: repository.default_branch,
         selectedBranch: selection.branch,
         isPrivate: repository.private,
+        canPush: githubRepositoryCanPush(repository),
+        archived: repository.archived,
         lastKnownHead: headSha,
       });
       commands.activateRepository(repositoryId);

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type MouseEvent } from 'react';
-import { Github, LockKeyhole, Plus, X } from 'lucide-react';
+import { GitBranch, Github, LockKeyhole, Plus, X } from 'lucide-react';
 import { useModalDialog } from '../../shared/ui/use-modal-dialog';
 import { GitHubApiError, GitHubClient, validateGitHubRepositoryName, type GitHubRepository } from '../../infrastructure/github/github-client';
 import { readGitHubAccessToken } from '../../infrastructure/github/github-session';
+import { githubRepositoryCanPush } from '../../core/domain/workspace';
 import './github-connection-dialog.css';
 
 export interface GitHubRepositorySelection {
@@ -23,7 +24,7 @@ export function GitHubConnectionDialog({ onConnect, onSelectLocal, onClose }: Pr
   const [search, setSearch] = useState('');
   const [loadingRepositories, setLoadingRepositories] = useState(Boolean(token));
   const [error, setError] = useState<string | null>(null);
-  const [connectingBranch, setConnectingBranch] = useState<string | null>(null);
+  const [connectingRepositoryId, setConnectingRepositoryId] = useState<number | null>(null);
   const [selectingLocal, setSelectingLocal] = useState(false);
   const [creatingOpen, setCreatingOpen] = useState(false);
   const [newRepositoryName, setNewRepositoryName] = useState('');
@@ -59,19 +60,19 @@ export function GitHubConnectionDialog({ onConnect, onSelectLocal, onClose }: Pr
   };
 
   const openRepository = async (repository: GitHubRepository) => {
-    if (connectingBranch) return;
-    setConnectingBranch(repository.default_branch);
+    if (connectingRepositoryId) return;
+    setConnectingRepositoryId(repository.id);
     setError(null);
     try {
       await onConnect({ repository, branch: repository.default_branch });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Не вдалося відкрити репозиторій GitHub.');
-      setConnectingBranch(null);
+      setConnectingRepositoryId(null);
     }
   };
 
   const createRepository = async () => {
-    if (!client || creatingRepository || connectingBranch) return;
+    if (!client || creatingRepository || connectingRepositoryId) return;
     let name: string;
     try {
       name = validateGitHubRepositoryName(newRepositoryName);
@@ -105,7 +106,7 @@ export function GitHubConnectionDialog({ onConnect, onSelectLocal, onClose }: Pr
   };
 
   const selectLocalWorkspace = async () => {
-    if (selectingLocal || connectingBranch) return;
+    if (selectingLocal || connectingRepositoryId) return;
     setSelectingLocal(true);
     setError(null);
     try {
@@ -133,7 +134,7 @@ export function GitHubConnectionDialog({ onConnect, onSelectLocal, onClose }: Pr
             <>
               <div className="github-create-repository">
                 {!creatingOpen ? (
-                  <button type="button" className="github-create-repository-toggle" onClick={() => setCreatingOpen(true)} disabled={Boolean(connectingBranch)}>
+                  <button type="button" className="github-create-repository-toggle" onClick={() => setCreatingOpen(true)} disabled={Boolean(connectingRepositoryId)}>
                     <Plus size={15} />Створити новий приватний репозиторій
                   </button>
                 ) : (
@@ -148,7 +149,7 @@ export function GitHubConnectionDialog({ onConnect, onSelectLocal, onClose }: Pr
                         autoComplete="off"
                         disabled={creatingRepository}
                       />
-                      <button type="submit" className="github-connection-primary" disabled={creatingRepository || Boolean(connectingBranch)}>
+                      <button type="submit" className="github-connection-primary" disabled={creatingRepository || Boolean(connectingRepositoryId)}>
                         {creatingRepository ? 'Створення…' : 'Створити й відкрити'}
                       </button>
                     </div>
@@ -174,11 +175,15 @@ export function GitHubConnectionDialog({ onConnect, onSelectLocal, onClose }: Pr
                             className="github-repository-option"
                             aria-label={`Відкрити ${repository.full_name}`}
                             onClick={() => void openRepository(repository)}
-                            disabled={Boolean(connectingBranch)}
+                            disabled={Boolean(connectingRepositoryId)}
                           >
-                            <span className="github-repository-name">{repository.name}</span>
-                            {repository.private && <span className="github-repository-private">Приватний</span>}
-                            {connectingBranch === repository.default_branch && <span className="github-repository-status">Відкриття…</span>}
+                            <span className="github-repository-name">{repository.full_name}</span>
+                            <span className="github-repository-private">{repository.private ? 'Приватний' : 'Публічний'}</span>
+                            <span className="github-repository-branch"><GitBranch size={12} aria-hidden="true" />{repository.default_branch}</span>
+                            {githubRepositoryCanPush(repository) === false && (
+                              <span className="github-repository-readonly">{repository.archived ? 'Архів · лише читання' : 'Лише читання'}</span>
+                            )}
+                            {connectingRepositoryId === repository.id && <span className="github-repository-status">Відкриття…</span>}
                           </button>
 
                         </div>
@@ -195,7 +200,7 @@ export function GitHubConnectionDialog({ onConnect, onSelectLocal, onClose }: Pr
             className="github-local-workspace-option"
             aria-label="Відкрити локальний робочий простір"
             onClick={() => void selectLocalWorkspace()}
-            disabled={selectingLocal || Boolean(connectingBranch)}
+            disabled={selectingLocal || Boolean(connectingRepositoryId)}
           >
             <span>Локальний робочий простір (додатково)<small>Тільки якщо свідомо переходите сюди; файли лише в цьому браузері на цьому пристрої</small></span>
             {selectingLocal && <span role="status">Відкриття…</span>}

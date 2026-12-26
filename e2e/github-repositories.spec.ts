@@ -19,12 +19,17 @@ test('lists GitHub repositories and connects the selected branch tree', async ({
       await fulfillJson({ id: 12345, login: 'owner', name: 'Test Owner', avatar_url: 'https://avatars.githubusercontent.com/u/12345' });
       return;
     } else if (url.pathname === '/repos/owner/notes') {
-      await fulfillJson({ id: 42, name: 'notes', full_name: 'owner/notes', private: true, description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' } });
+      await fulfillJson({ id: 42, name: 'notes', full_name: 'owner/notes', private: true, description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' }, permissions: { push: true } });
       return;
     } else if (url.pathname === '/user/repos') {
       await fulfillJson([{
         id: 42, name: 'notes', full_name: 'owner/notes', private: true,
         description: null, default_branch: 'main', pushed_at: null, owner: { login: 'owner' },
+        permissions: { push: true },
+      }, {
+        id: 43, name: 'shared', full_name: 'other/shared', private: false,
+        description: null, default_branch: 'develop', pushed_at: null, owner: { login: 'other' },
+        permissions: { push: false },
       }]);
       return;
     }
@@ -57,10 +62,16 @@ test('lists GitHub repositories and connects the selected branch tree', async ({
   await page.goto('/app');
   await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Репозиторії GitHub' })).toBeVisible();
-  await expect(page.getByRole('list', { name: 'Доступні репозиторії' })).toContainText('notes');
-  await expect(page.getByRole('list', { name: 'Доступні репозиторії' })).not.toContainText('owner/notes');
+  const repositoryList = page.getByRole('list', { name: 'Доступні репозиторії' });
+  await expect(repositoryList).toContainText('owner/notes');
+  await expect(repositoryList).toContainText('Приватний');
+  await expect(repositoryList).toContainText('main');
+  await expect(repositoryList).toContainText('other/shared');
+  await expect(repositoryList).toContainText('Публічний');
+  await expect(repositoryList).toContainText('develop');
+  await expect(repositoryList).toContainText('Лише читання');
   await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
-  await expect(page.getByTestId('active-repository-label')).toContainText('notes');
+  await expect(page.getByTestId('active-repository-label')).toContainText('owner/notes · main · Приватний');
   await expect(page.getByLabel('Приватний репозиторій')).toBeVisible();
   await expect(page.getByRole('button', { name: 'main.md', exact: true })).toBeVisible();
 

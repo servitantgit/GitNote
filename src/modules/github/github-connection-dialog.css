@@ -34,3 +34,4 @@
 .github-create-repository input{min-width:0;flex:1;height:36px;padding:7px 10px;border:1px solid var(--border);border-radius:7px;background:var(--panel);color:var(--text);font:inherit;font-size:12px}
 .github-create-repository p{display:flex;align-items:flex-start;gap:5px;margin:8px 0 0;color:var(--muted);font-size:11px;line-height:1.45}
 @media(max-width:520px){.github-create-repository form>div{flex-direction:column}.github-create-repository .github-connection-primary{width:100%}}
+.github-repository-branch{display:inline-flex;align-items:center;gap:3px;flex:none;color:var(--muted);font-size:10px}.github-repository-readonly{flex:none;padding:2px 5px;border:1px solid var(--border);border-radius:4px;color:var(--danger,#c0392b);font-size:10px}
