@@ -77,6 +77,7 @@ import { useApplicationController } from './hooks/useApplicationController';
 import { scanRemoteMarkdownLinkRewrites, isRemoteMarkdownPath, type RemoteMarkdownLinkRewrite, type RemoteMarkdownLinkRewriteProgress } from './services/scan-remote-markdown-link-rewrites';
 import { rewriteWorkspaceMarkdownLinks } from '../infrastructure/storage/markdown-workspace-links';
 import { TemplateDialog } from '../modules/templates/TemplateDialog';
+import { collectExternalDropFiles } from '../modules/workspace/external-drop';
 import { extensionOfPath, saveCustomTemplate, type DocumentTemplate } from '../modules/templates/document-templates';
 import { pruneUndoEntries, pushUndoEntry, UNDO_WINDOW_MS, type UndoQueueEntry } from './undo-queue';
 import './app.css';
@@ -1407,6 +1408,24 @@ export function App() {
     canImport: canImportDocument,
     listFolder: (repositoryId: string, path: string) => workspaceFileSystem.list(repositoryId, path),
     createBinaryDocument: (document: BinaryDocumentRecord, path: string) => workspaceFileSystem.createBinaryDocument(document, path),
+    listWorkspaceNodes: async (repositoryId: string) => {
+      const [nodes, noteMetas, binaryMetas] = await Promise.all([
+        listWorkspaceTree(repositoryId),
+        database.notes.where('repositoryId').equals(repositoryId).toArray(),
+        database.binaryDocuments.where('repositoryId').equals(repositoryId).toArray(),
+      ]);
+      const noteIds = new Set(noteMetas.map(note => note.id));
+      const binaryById = new Map(binaryMetas.map(document => [document.id, document]));
+      return nodes.map(node => ({
+        ...node,
+        documentKind: node.documentId
+          ? noteIds.has(node.documentId) ? 'note' as const : 'binary' as const
+          : 'remote' as const,
+        documentUpdatedAt: node.documentId ? binaryById.get(node.documentId)?.updatedAt : undefined,
+      }));
+    },
+    replaceWorkspaceFile: (repositoryId: string, path: string, content: Blob, mediaType: string, expectedUpdatedAt?: number) =>
+      workspaceFileSystem.replaceWorkspaceFile(repositoryId, path, content, mediaType, expectedUpdatedAt),
     createFolder: (repositoryId: string, parentPath: string, name: string) => workspaceFileSystem.createFolder(repositoryId, parentPath, name),
     setStorageNotice,
     readBinaryDocument: (id: string) => binaryDocumentSource.read(id),
@@ -1760,6 +1779,30 @@ export function App() {
   const { createFolder, renameTreeNode, renameTreeNodeTo, moveTreeNode, moveTreeNodes, deleteTreeNode, deleteTreeNodes } = applicationController.tree;
   const { createOfficeDocument, importBinaryDocument, importExternalFiles, saveBinaryDocument, deleteActiveBinaryDocument } = applicationController.binaryDocuments;
   const { openBinaryDocument, openFileNode, openWorkspaceLink } = applicationController.documentOpen;
+
+  // Global drop guard: a file dropped outside the tree/editor must import
+  // into the selected folder (named in the report), never navigate the
+  // browser away from GitNotes. Tree/editor handlers stopPropagation.
+  useEffect(() => {
+    const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files');
+    const onDragOver = (event: DragEvent) => { if (hasFiles(event)) event.preventDefault(); };
+    const onDrop = (event: DragEvent) => {
+      if (!hasFiles(event) || event.defaultPrevented) return;
+      event.preventDefault();
+      if (!activeRepositoryId || saveState === 'loading') return;
+      const target = selectedFolderPath
+        || (activeRepositoryId === LOCAL_REPOSITORY_ID ? 'Documents' : '');
+      void collectExternalDropFiles(event.dataTransfer!).then(files => {
+        if (files.length) void importExternalFiles(files, target);
+      });
+    };
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, [activeRepositoryId, importExternalFiles, saveState, selectedFolderPath]);
 
   const renameActiveNote = useCallback(async (enteredName: string): Promise<string | null> => {
     if (!activeNote?.path) return 'Нотатка не має файла у робочому просторі.';

@@ -7,7 +7,12 @@ import {
 } from '../../core/domain/sensitive-path';
 import type { WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { OfficeDocumentKind } from '../../modules/documents/create-office-document';
-import { workspaceNameCollisionKey } from '../../core/domain/workspace-file-system';
+import {
+  workspaceNameCollisionKey,
+  workspacePathName,
+  type WorkspaceFileNode,
+} from '../../core/domain/workspace-file-system';
+import { splitWorkspaceRenameName } from '../../core/domain/workspace-rename';
 
 type SaveState = 'loading' | 'saved' | 'pending' | 'saving' | 'error';
 
@@ -39,6 +44,17 @@ export interface BinaryDocumentOperationsDependencies {
   listFolder(repositoryId: string, path: string): Promise<Array<{ name: string }>>;
   requestCreate(options: import('../../modules/workspace/WorkspaceActionDialog').WorkspaceCreateDialogOptions): Promise<string | null>;
   createBinaryDocument(document: BinaryDocumentRecord, path: string): Promise<unknown>;
+  listWorkspaceNodes?(repositoryId: string): Promise<Array<WorkspaceFileNode & {
+    documentKind?: 'note' | 'binary' | 'remote';
+    documentUpdatedAt?: number;
+  }>>;
+  replaceWorkspaceFile?(
+    repositoryId: string,
+    path: string,
+    content: Blob,
+    mediaType: string,
+    expectedUpdatedAt?: number,
+  ): Promise<BinaryDocumentRecord>;
   createFolder(repositoryId: string, parentPath: string, name: string): Promise<unknown>;
   setStorageNotice(value: string | null): void;
   readBinaryDocument(id: string): Promise<BinaryDocumentRecord>;
@@ -106,11 +122,8 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
     if (context.activeRepositoryId === dependencies.localRepositoryId) {
       // Proportionate locally: nothing is sent anywhere, but name them.
       const named = [...confirmable.map(c => c.path), ...hardPaths];
-      dependencies.setStorageNotice(
-        `Схоже на секрети: ${named.join(', ')}. `
-        + (confirmable.length ? 'Імпортовані файли лише в цьому браузері й на GitHub не надсилаються. ' : '')
-        + (hard.length ? 'Файли .git і секретний матеріал не імпортуються.' : ''),
-      );
+      // Named in the import report; do not set a notice the report replaces.
+      void named;
       return {
         proceed: new Set(candidates.filter(c => !hardPaths.includes(c.path)).map(c => c.path)),
         skippedSensitive: hardPaths,
@@ -220,6 +233,329 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
     }
   };
 
+  type ImportOutcome =
+    | 'imported' | 'replaced' | 'kept-both' | 'skipped' | 'failed';
+  interface ImportReportEntry {
+    sourcePath: string;
+    destinationPath?: string;
+    outcome: ImportOutcome;
+    reason?: string;
+  }
+  interface PreparedImport {
+    file: File;
+    name: string;
+    folderPath: string;
+    path: string;
+    sourcePath: string;
+    reason: SensitivePathReason | null;
+    duplicate: boolean;
+  }
+
+  const reportLines = (entries: ImportReportEntry[]): string[] => entries.map(entry => {
+    const destination = entry.destinationPath && entry.destinationPath !== entry.sourcePath
+      ? ` → ${entry.destinationPath}` : '';
+    const label = {
+      imported: 'Імпортовано',
+      replaced: 'Замінено',
+      'kept-both': 'Залишено обидва',
+      skipped: 'Пропущено',
+      failed: 'Не вдалося',
+    }[entry.outcome];
+    return `• ${label}: ${entry.sourcePath}${destination}${entry.reason ? ` — ${entry.reason}` : ''}`;
+  });
+
+  const importBatch = async (
+    files: Array<{ file: File; relativePath: string }>,
+    targetFolderPath: string,
+    options: { openSingle: boolean; showReportDialog: boolean },
+  ): Promise<void> => {
+    const context = dependencies.getContext();
+    const report: ImportReportEntry[] = [];
+    const prepared: PreparedImport[] = [];
+    const preparedKeys = new Set<string>();
+    for (const { file, relativePath } of files) {
+      const sourcePath = [targetFolderPath, relativePath].filter(Boolean).join('/');
+      try {
+        const segments = relativePath.split('/').filter(Boolean).map(segment => dependencies.validateName(segment));
+        const name = segments[segments.length - 1];
+        if (!name) {
+          report.push({ sourcePath, outcome: 'skipped', reason: 'порожня назва' });
+          continue;
+        }
+        const folderPath = [targetFolderPath, ...segments.slice(0, -1)].filter(Boolean).join('/');
+        const path = folderPath ? `${folderPath}/${name}` : name;
+        const reason = classifySensitiveWorkspacePath(path);
+        if (!dependencies.canImport(name, file.type) && !(reason && !isConfirmableSensitiveReason(reason))) {
+          report.push({ sourcePath: path, outcome: 'skipped', reason: 'непідтримуваний формат' });
+          continue;
+        }
+        const key = path.split('/').map(part => workspaceNameCollisionKey(part)).join('/');
+        const duplicate = preparedKeys.has(key);
+        preparedKeys.add(key);
+        prepared.push({ file, name, folderPath, path, sourcePath: path, reason, duplicate });
+      } catch (error) {
+        report.push({
+          sourcePath,
+          outcome: 'skipped',
+          reason: error instanceof Error ? error.message : 'неприпустима назва',
+        });
+      }
+    }
+
+    const quarantine = await quarantineSensitiveImports(
+      [...new Map(prepared.map(item => [item.path, { path: item.path, reason: item.reason }])).values()],
+    );
+    if (quarantine.cancelled) {
+      dependencies.setStorageNotice('Імпорт скасовано. Жодного файла не створено.');
+      return;
+    }
+    const active: PreparedImport[] = [];
+    for (const item of prepared) {
+      if (quarantine.proceed.has(item.path)) active.push(item);
+      else report.push({ sourcePath: item.path, outcome: 'skipped', reason: 'схоже на секрети' });
+    }
+
+    // Preflight against one tree snapshot, before creating folders/files.
+    const existingNodes = dependencies.listWorkspaceNodes
+      ? await dependencies.listWorkspaceNodes(context.activeRepositoryId)
+      : [];
+    const nodeByKey = new Map(existingNodes.map(node => [
+      node.path.split('/').map(part => workspaceNameCollisionKey(part)).join('/'), node,
+    ]));
+    const pathKey = (path: string) => path.split('/').map(part => workspaceNameCollisionKey(part)).join('/');
+    // Canonicalize folder segments to an existing folder's real spelling.
+    for (const item of active) {
+      if (!item.folderPath) continue;
+      const segments = item.folderPath.split('/');
+      let current = '';
+      const canonical: string[] = [];
+      for (const segment of segments) {
+        const candidate = current ? `${current}/${segment}` : segment;
+        const existing = nodeByKey.get(pathKey(candidate));
+        const realSegment = existing?.kind === 'folder' ? existing.name : segment;
+        canonical.push(realSegment);
+        current = canonical.join('/');
+      }
+      item.folderPath = canonical.join('/');
+      item.path = `${item.folderPath}/${item.name}`;
+    }
+    interface Collision {
+      item: PreparedImport;
+      existingPath: string;
+      replaceable: boolean;
+      keepBoth: boolean;
+      reason: string;
+    }
+    const collisions: Collision[] = [];
+    for (const item of active) {
+      const existing = nodeByKey.get(pathKey(item.path));
+      const ancestorFile = item.folderPath
+        ? item.folderPath.split('/').map((_, index, all) => all.slice(0, index + 1).join('/'))
+          .map(path => nodeByKey.get(pathKey(path))).find(node => node?.kind === 'file')
+        : undefined;
+      if (item.duplicate) {
+        collisions.push({
+          item, existingPath: item.path, replaceable: false, keepBoth: true,
+          reason: 'дубль у цьому ж імпорті',
+        });
+      } else if (ancestorFile) {
+        collisions.push({
+          item, existingPath: ancestorFile.path, replaceable: false, keepBoth: false,
+          reason: `шлях блокує файл «${ancestorFile.path}»`,
+        });
+      } else if (existing?.kind === 'folder') {
+        collisions.push({
+          item, existingPath: existing.path, replaceable: false, keepBoth: true,
+          reason: 'на цьому шляху вже є папка',
+        });
+      } else if (existing) {
+        const isNote = existing.documentKind === 'note';
+        collisions.push({
+          item,
+          existingPath: existing.path,
+          replaceable: !isNote && Boolean(dependencies.replaceWorkspaceFile),
+          keepBoth: !splitWorkspaceRenameName(item.name, 'file').wholeNameProtected,
+          reason: isNote
+            ? 'на цьому шляху нотатка; заміна не перетворює її на інший тип файла'
+            : 'файл уже існує',
+        });
+      }
+    }
+
+    let collisionChoice = 'skip' as 'skip' | 'keep-both' | 'replace';
+    if (collisions.length > 0) {
+      const choice = await dependencies.requestChoice({
+        title: 'Файли вже існують',
+        message: `Цільова папка: ${targetFolderPath || 'корінь робочого простору'}. `
+          + 'Нічого ще не записано. Оберіть, що робити з колізіями; решта файлів імпортується у будь-якому разі.',
+        details: collisions.map(collision =>
+          `• ${collision.item.path} — ${collision.reason}`
+          + (collision.existingPath !== collision.item.path ? ` (наявний шлях: ${collision.existingPath})` : ''),
+        ).join('\n'),
+        warning: true,
+        choices: [
+          { id: 'skip', label: 'Пропустити ці файли', tone: 'primary', autofocus: true },
+          { id: 'keep-both', label: 'Залишити обидва' },
+          ...(collisions.some(collision => collision.replaceable)
+            ? [{ id: 'replace', label: 'Замінити наявні', tone: 'danger' as const }]
+            : []),
+        ],
+        cancelLabel: 'Скасувати весь імпорт',
+      });
+      if (choice === null) {
+        dependencies.setStorageNotice('Імпорт скасовано. Жодного файла не створено.');
+        return;
+      }
+      collisionChoice = choice as typeof collisionChoice;
+    }
+    const collisionByItem = new Map(collisions.map(collision => [collision.item, collision]));
+    const reservedKeys = new Set(existingNodes.map(node => pathKey(node.path)));
+    for (const item of active) {
+      if (!collisionByItem.has(item)) reservedKeys.add(pathKey(item.path));
+    }
+    const uniqueKeepBothPath = (item: PreparedImport): string | null => {
+      const parts = splitWorkspaceRenameName(item.name, 'file');
+      if (parts.wholeNameProtected) return null;
+      for (let suffix = 2; suffix < 1000; suffix += 1) {
+        try {
+          const name = dependencies.validateName(`${parts.baseName} (${suffix})${parts.suffix}`);
+          const path = item.folderPath ? `${item.folderPath}/${name}` : name;
+          if (classifySensitiveWorkspacePath(path) && !item.reason) return null;
+          if (!reservedKeys.has(pathKey(path))) {
+            reservedKeys.add(pathKey(path));
+            return path;
+          }
+        } catch {
+          return null;
+        }
+      }
+      return null;
+    };
+
+    const ensuredFolders = new Set(existingNodes.filter(node => node.kind === 'folder').map(node => node.path));
+    const ensureFolder = async (folderPath: string): Promise<void> => {
+      if (!folderPath || ensuredFolders.has(folderPath)) return;
+      let current = '';
+      for (const segment of folderPath.split('/')) {
+        const parent = current;
+        current = current ? `${current}/${segment}` : segment;
+        if (ensuredFolders.has(current)) continue;
+        await dependencies.createFolder(context.activeRepositoryId, parent, segment);
+        ensuredFolders.add(current);
+      }
+    };
+
+    let opened: BinaryDocumentRecord | null = null;
+    for (const item of active) {
+      const collision = collisionByItem.get(item);
+      try {
+        if (collision && collisionChoice === 'skip') {
+          report.push({ sourcePath: item.path, outcome: 'skipped', reason: collision.reason });
+          continue;
+        }
+        if (collision && collisionChoice === 'replace' && !collision.replaceable) {
+          report.push({
+            sourcePath: item.path, outcome: 'skipped',
+            reason: `${collision.reason}; заміна для цього файла недоступна`,
+          });
+          continue;
+        }
+        await ensureFolder(item.folderPath);
+        if (collision && collisionChoice === 'replace') {
+          const existing = nodeByKey.get(pathKey(item.path));
+          const replaced = await dependencies.replaceWorkspaceFile!(
+            context.activeRepositoryId,
+            collision.existingPath,
+            item.file,
+            item.file.type || 'application/octet-stream',
+            existing?.documentUpdatedAt,
+          );
+          dependencies.setBinaryDocuments(current => ({ ...current, [replaced.id]: replaced }));
+          dependencies.setBinaryUiState(current => ({ ...current, [replaced.id]: initialBinaryUiState() }));
+          report.push({
+            sourcePath: item.path, destinationPath: collision.existingPath, outcome: 'replaced',
+          });
+          opened = replaced;
+          continue;
+        }
+        let destinationPath = item.path;
+        let outcome: ImportOutcome = 'imported';
+        if (collision && collisionChoice === 'keep-both') {
+          const unique = collision.keepBoth ? uniqueKeepBothPath(item) : null;
+          if (!unique) {
+            report.push({
+              sourcePath: item.path, outcome: 'skipped',
+              reason: `${collision.reason}; безпечну другу назву для цього файла не підібрати`,
+            });
+            continue;
+          }
+          destinationPath = unique;
+          outcome = 'kept-both';
+        }
+        const now = Date.now();
+        const document: BinaryDocumentRecord = {
+          id: crypto.randomUUID(),
+          repositoryId: context.activeRepositoryId,
+          title: workspacePathName(destinationPath),
+          path: destinationPath,
+          content: item.file,
+          mediaType: item.file.type || 'application/octet-stream',
+          size: item.file.size,
+          syncState: 'local',
+          createdAt: now,
+          updatedAt: now,
+        };
+        await dependencies.createBinaryDocument(document, destinationPath);
+        const stored = await dependencies.readBinaryDocument(document.id);
+        dependencies.setBinaryDocuments(current => ({ ...current, [document.id]: stored }));
+        dependencies.setBinaryUiState(current => ({ ...current, [document.id]: initialBinaryUiState() }));
+        report.push({ sourcePath: item.path, destinationPath, outcome, reason: collision?.reason });
+        opened = stored;
+      } catch (error) {
+        report.push({
+          sourcePath: item.path,
+          outcome: 'failed',
+          reason: error instanceof Error ? error.message : 'невідома помилка',
+        });
+      }
+    }
+
+    await dependencies.refreshFileNodes();
+    dependencies.setStorageError(null);
+    if (options.openSingle && opened && report.length === 1 && report[0].outcome !== 'skipped') {
+      dependencies.openTab(binaryTab(opened, context.selectedBranch ?? context.defaultBranch ?? 'main'));
+      dependencies.persistWorkspace();
+    }
+    const counts = {
+      imported: report.filter(entry => entry.outcome === 'imported').length,
+      replaced: report.filter(entry => entry.outcome === 'replaced').length,
+      kept: report.filter(entry => entry.outcome === 'kept-both').length,
+      skipped: report.filter(entry => entry.outcome === 'skipped').length,
+      failed: report.filter(entry => entry.outcome === 'failed').length,
+    };
+    const summary = `Імпортовано файлів: ${counts.imported}.`
+      + (counts.replaced ? ` Замінено: ${counts.replaced}.` : '')
+      + (counts.kept ? ` Залишено обидва: ${counts.kept}.` : '')
+      + (counts.skipped ? ` Пропущено: ${counts.skipped}.` : '')
+      + (counts.failed ? ` Не вдалося: ${counts.failed}.` : '');
+    const sensitiveNote = context.activeRepositoryId === dependencies.localRepositoryId
+      && active.some(item => item.reason)
+      ? ' Схоже на секрети імпортовано лише в цей браузер; на GitHub вони не надсилаються.'
+      : '';
+    if (options.showReportDialog) {
+      await dependencies.requestChoice({
+        title: 'Результат імпорту',
+        message: `Цільова папка: ${targetFolderPath || 'корінь робочого простору'}. ${summary}${sensitiveNote}`,
+        details: reportLines(report).join('\n') || 'Файлів для імпорту не було.',
+        warning: counts.failed > 0,
+        choices: [{ id: 'ok', label: 'Зрозуміло', tone: 'primary', autofocus: true }],
+        cancelLabel: 'Закрити',
+      });
+    } else {
+      dependencies.setStorageNotice(`${summary} ${reportLines(report).join(' ')}${sensitiveNote}`);
+    }
+  };
+
   const importBinaryDocument = async (file: File): Promise<void> => {
     try {
       const name = dependencies.validateName(file.name);
@@ -228,37 +564,13 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
         throw new Error('Підтримуються формати DOCX, XLSX, PPTX, MD, TXT і текстові конфіги (JSON, YAML, TOML, INI, XML, .gitignore), HTML, SVG, PDF та поширені формати зображень.');
       }
       const context = dependencies.getContext();
-      const targetFolder = context.selectedFolderPath || (context.activeRepositoryId === dependencies.localRepositoryId ? 'Documents' : '');
-      const path = targetFolder ? `${targetFolder}/${name}` : name;
-      const quarantine = await quarantineSensitiveImports([
-        { path, reason: classifySensitiveWorkspacePath(path) },
-      ]);
-      if (quarantine.cancelled) return;
-      if (!quarantine.proceed.has(path)) {
-        dependencies.setStorageNotice(`Файл «${path}» пропущено: схоже на секрети.`);
-        return;
-      }
-      const now = Date.now();
-      const document: BinaryDocumentRecord = {
-        id: crypto.randomUUID(),
-        repositoryId: context.activeRepositoryId,
-        title: name,
-        path,
-        content: file,
-        mediaType: file.type || 'application/octet-stream',
-        size: file.size,
-        syncState: 'local',
-        createdAt: now,
-        updatedAt: now,
-      };
-      await dependencies.createBinaryDocument(document, path);
-      const stored = await dependencies.readBinaryDocument(document.id);
-      await dependencies.refreshFileNodes();
-      dependencies.setBinaryDocuments(current => ({ ...current, [document.id]: stored }));
-      dependencies.openTab(binaryTab(stored, context.selectedBranch ?? context.defaultBranch ?? 'main'));
-      dependencies.persistWorkspace();
-      dependencies.setBinaryUiState(current => ({ ...current, [document.id]: initialBinaryUiState() }));
-      dependencies.setStorageError(null);
+      const targetFolder = context.selectedFolderPath
+        || (context.activeRepositoryId === dependencies.localRepositoryId ? 'Documents' : '');
+      await importBatch(
+        [{ file, relativePath: name }],
+        targetFolder,
+        { openSingle: true, showReportDialog: false },
+      );
     } catch (error) {
       dependencies.setStorageError(error instanceof Error ? error.message : 'Не вдалося імпортувати документ.');
     }
@@ -330,107 +642,7 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
     files: Array<{ file: File; relativePath: string }>,
     targetFolderPath: string,
   ): Promise<void> => {
-    const context = dependencies.getContext();
-    // Preflight: decide the fate of sensitive paths before creating any
-    // folder or document, so "cancel" really creates nothing.
-    interface Prepared { file: File; name: string; folderPath: string; path: string; reason: SensitivePathReason | null }
-    const prepared: Prepared[] = [];
-    const preparedFileKeys = new Set<string>();
-    const canonicalFolderSegments = new Map<string, string>();
-    let skipped = 0;
-    for (const { file, relativePath } of files) {
-      try {
-        const segments = relativePath.split('/').filter(Boolean).map(segment => dependencies.validateName(segment));
-        const name = segments[segments.length - 1];
-        if (!name) { skipped += 1; continue; }
-        const folderSegments = segments.slice(0, -1).map((segment, index, all) => {
-          const parentKey = all.slice(0, index).map(part => workspaceNameCollisionKey(part)).join('/');
-          const key = `${workspaceNameCollisionKey(targetFolderPath)}/${parentKey}/${workspaceNameCollisionKey(segment)}`;
-          const canonical = canonicalFolderSegments.get(key) ?? segment;
-          canonicalFolderSegments.set(key, canonical);
-          return canonical;
-        });
-        const folderPath = [targetFolderPath, ...folderSegments].filter(Boolean).join('/');
-        const path = folderPath ? `${folderPath}/${name}` : name;
-        const fileKey = `${folderPath.split('/').map(part => workspaceNameCollisionKey(part)).join('/')}/${workspaceNameCollisionKey(name)}`;
-        if (preparedFileKeys.has(fileKey)) { skipped += 1; continue; }
-        preparedFileKeys.add(fileKey);
-        const reason = classifySensitiveWorkspacePath(path);
-        if (!dependencies.canImport(name, file.type) && !(reason && !isConfirmableSensitiveReason(reason))) {
-          skipped += 1;
-          continue;
-        }
-        prepared.push({ file, name, folderPath, path, reason });
-      } catch {
-        skipped += 1;
-      }
-    }
-    const quarantine = await quarantineSensitiveImports(
-      prepared.map(item => ({ path: item.path, reason: item.reason })),
-    );
-    if (quarantine.cancelled) {
-      dependencies.setStorageNotice('Імпорт скасовано. Жодного файла не створено.');
-      return;
-    }
-    let imported = 0;
-    const ensuredFolders = new Set<string>();
-    const ensureFolder = async (folderPath: string): Promise<void> => {
-      if (!folderPath || ensuredFolders.has(folderPath)) return;
-      const segments = folderPath.split('/');
-      let current = '';
-      for (const segment of segments) {
-        const parent = current;
-        current = current ? `${current}/${segment}` : segment;
-        if (ensuredFolders.has(current)) continue;
-        try {
-          await dependencies.createFolder(context.activeRepositoryId, parent, segment);
-        } catch {
-          // Folder may already exist; file creation below is the real check.
-        }
-        ensuredFolders.add(current);
-      }
-    };
-    for (const item of prepared) {
-      if (!quarantine.proceed.has(item.path)) continue;
-      try {
-        await ensureFolder(item.folderPath);
-        const now = Date.now();
-        const document: BinaryDocumentRecord = {
-          id: crypto.randomUUID(),
-          repositoryId: context.activeRepositoryId,
-          title: item.name,
-          path: item.path,
-          content: item.file,
-          mediaType: item.file.type || 'application/octet-stream',
-          size: item.file.size,
-          syncState: 'local',
-          createdAt: now,
-          updatedAt: now,
-        };
-        await dependencies.createBinaryDocument(document, item.path);
-        const stored = await dependencies.readBinaryDocument(document.id);
-        dependencies.setBinaryDocuments(current => ({ ...current, [document.id]: stored }));
-        dependencies.setBinaryUiState(current => ({ ...current, [document.id]: initialBinaryUiState() }));
-        imported += 1;
-      } catch {
-        skipped += 1;
-      }
-    }
-    await dependencies.refreshFileNodes();
-    dependencies.setStorageError(null);
-    const parts = [`Імпортовано файлів: ${imported}.`];
-    if (quarantine.skippedSensitive.length > 0) {
-      parts.push(`Пропущено схоже на секрети: ${quarantine.skippedSensitive.join(', ')}.`);
-    }
-    if (skipped > 0) {
-      parts.push(`Пропущено: ${skipped} (непідтримуваний формат або шлях уже існує).`);
-    }
-    // Local quarantine already set a named notice; keep it when nothing else to add.
-    if (!(context.activeRepositoryId === dependencies.localRepositoryId
-      && quarantine.skippedSensitive.length === 0
-      && prepared.some(item => item.reason))) {
-      dependencies.setStorageNotice(parts.join(' '));
-    }
+    await importBatch(files, targetFolderPath, { openSingle: false, showReportDialog: true });
   };
 
   return { createOfficeDocument, importBinaryDocument, importExternalFiles, saveBinaryDocument, deleteActiveBinaryDocument };

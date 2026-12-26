@@ -671,3 +671,48 @@ describe('applyRemoteWorkspaceChanges from another device', () => {
   });
 
 });
+
+describe('import replace', () => {
+  const fileSystem = new LocalWorkspaceFileSystem();
+  beforeEach(() => {
+    Object.values(records).forEach(table => table.clear());
+    vi.clearAllMocks();
+  });
+
+  it('replaces a binary in place preserving id and GitHub baseline', async () => {
+    records.fileNodes.set('node-1', { ...remoteNode('node-1', 'docs/report.docx'), documentId: 'binary-1' });
+    records.binaryDocuments.set('binary-1', {
+      id: 'binary-1', repositoryId, title: 'report.docx', path: 'docs/report.docx',
+      content: new Blob(['old']), mediaType: 'application/octet-stream', size: 3,
+      baseSha: 'sha-old', baseMode: '100644', syncState: 'clean', createdAt: 1, updatedAt: 5,
+    });
+    const replaced = await fileSystem.replaceWorkspaceFile(
+      repositoryId, 'docs/report.docx', new Blob(['new-content']), 'application/octet-stream', 5,
+    );
+    expect(replaced).toMatchObject({ id: 'binary-1', baseSha: 'sha-old', syncState: 'dirty', size: 11 });
+    await expect(fileSystem.replaceWorkspaceFile(
+      repositoryId, 'docs/report.docx', new Blob(['stale']), 'application/octet-stream', 5,
+    )).rejects.toThrow('змінився в іншому вікні');
+  });
+
+  it('materializes a remote-only file onto its node with the baseline', async () => {
+    records.fileNodes.set('remote-1', remoteNode('remote-1', 'docs/report.docx'));
+    records.remoteFiles.set('baseline-1', {
+      id: 'baseline-1', repositoryId, path: 'docs/report.docx',
+      sha: 'sha-remote', mode: '100644', size: 3,
+    });
+    const replaced = await fileSystem.replaceWorkspaceFile(
+      repositoryId, 'docs/report.docx', new Blob(['new']), 'application/octet-stream',
+    );
+    expect(replaced).toMatchObject({ baseSha: 'sha-remote', syncState: 'dirty' });
+    expect(records.fileNodes.get('remote-1')?.documentId).toBe(replaced.id);
+  });
+
+  it('refuses to convert a note', async () => {
+    records.fileNodes.set('node-1', { ...remoteNode('node-1', 'docs/note.md'), documentId: 'note-1' });
+    records.notes.set('note-1', { id: 'note-1', repositoryId, path: 'docs/note.md' });
+    await expect(fileSystem.replaceWorkspaceFile(
+      repositoryId, 'docs/note.md', new Blob(['x']), 'text/markdown',
+    )).rejects.toThrow('це нотатка');
+  });
+});
