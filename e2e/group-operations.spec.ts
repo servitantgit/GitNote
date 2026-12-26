@@ -13,7 +13,7 @@ test('selects, sorts, bulk deletes and undoes local files', async ({ page }) => 
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('Видалити файл?');
   await dialog.getByRole('button', { name: 'Видалити', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Скасувати' })).toBeVisible();
-  await page.getByRole('button', { name: 'Скасувати' }).click();
+  await expect(page.locator('.undo-notice').first().getByRole('button', { name: 'Скасувати' })).toBeVisible();
+  await page.locator('.undo-notice').first().getByRole('button', { name: 'Скасувати' }).click();
   await expect(tree.getByRole('button', { name: /Демонстраційна вкладка\.md|welcome/i }).first()).toBeVisible();
 });
