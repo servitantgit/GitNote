@@ -39,7 +39,7 @@ test('deleting a note removes its owned attachments', async ({ page }) => {
   await expect(dialog.getByTestId('attachment-item')).toHaveCount(1);
   await dialog.getByRole('button', { name: 'Закрити', exact: true }).click();
   await page.getByRole('button', { name: 'Видалити нотатку' }).click();
-  const deleteDialog = page.getByRole('dialog', { name: 'Видалити нотатку?' });
+  const deleteDialog = page.getByRole('dialog', { name: 'Видалити файл?' });
   await deleteDialog.getByRole('button', { name: 'Видалити' }).click();
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
   const count = await page.evaluate(async () => {
