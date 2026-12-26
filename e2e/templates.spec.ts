@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
+import { openLocalWorkspace } from './local-workspace';
 
 test('creates from a built-in template and saves current note as a device-local template', async ({ page }) => {
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
   await page.getByRole('button', { name: 'Створити', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Створити з шаблону' }).click();

@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import { App } from './app/App';
-import { isWorkspaceRoute, shouldRenderAuthenticatedWorkspace, shouldRenderWorkspace } from './app/route-access';
+import { isWorkspaceRoute, shouldRenderAuthenticatedWorkspace, shouldRenderEntryGate, shouldRenderWorkspace } from './app/route-access';
+import { chooseLocalWorkspace, clearLocalWorkspaceChoice, hasChosenLocalWorkspace } from './app/entry-choice';
+import { EntryGate } from './modules/entry/EntryGate';
 import { LandingPage } from './modules/landing/LandingPage';
 import './shared/styles/global.css';
 import { clearGitHubAccessToken, GITHUB_ACCOUNT_ID_STORAGE_KEY, GITHUB_REPOSITORY_PICKER_PENDING_KEY, GITHUB_SESSION_GENERATION_STORAGE_KEY, GITHUB_TOKEN_STORAGE_KEY, readGitHubAccessToken, subscribeToGitHubTokenInvalid, subscribeToGitNotesLogout } from './infrastructure/github/github-session';
@@ -65,8 +67,10 @@ async function consumeGitHubOAuthCallback(): Promise<boolean> {
       window.sessionStorage.setItem(GITHUB_TOKEN_STORAGE_KEY, data.access_token);
       window.sessionStorage.setItem(GITHUB_REPOSITORY_PICKER_PENDING_KEY, 'true');
       window.sessionStorage.setItem(GITHUB_SESSION_GENERATION_STORAGE_KEY, String(generation));
+      clearLocalWorkspaceChoice();
     } catch {
       clearGitHubAccessToken();
+      clearLocalWorkspaceChoice();
       return false;
     }
     return true;
@@ -75,6 +79,7 @@ async function consumeGitHubOAuthCallback(): Promise<boolean> {
   if (!readGitHubAccessToken()) return false;
   if (readCurrentTabSessionGeneration() === null) {
     clearGitHubAccessToken();
+    clearLocalWorkspaceChoice();
     return false;
   }
   return true;
@@ -90,6 +95,19 @@ type AccountIdentityState =
 function AppEntry() {
   const [pathname, setPathname] = useState(window.location.pathname);
   const [identity, setIdentity] = useState<AccountIdentityState | null>(null);
+  const [localWorkspaceChosen, setLocalWorkspaceChosen] = useState(hasChosenLocalWorkspace);
+  const [sessionEnded] = useState(() => {
+    try {
+      return window.sessionStorage.getItem(SESSION_ENDED_NOTICE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    if (!sessionEnded) return;
+    try { window.sessionStorage.removeItem(SESSION_ENDED_NOTICE_KEY); } catch { /* notice only */ }
+  }, [sessionEnded]);
 
   useEffect(() => {
     let handled = false;
@@ -98,6 +116,7 @@ function AppEntry() {
       handled = true;
       database.lockWrites();
       clearGitHubAccessToken();
+      clearLocalWorkspaceChoice();
       database.close();
       allowUnloadOnce();
       window.location.replace('/app');
@@ -116,6 +135,7 @@ function AppEntry() {
       void flushUnsavedWork()
         .then(() => {
           clearGitHubAccessToken();
+          clearLocalWorkspaceChoice();
           markSessionEnded();
           allowUnloadOnce();
           window.location.replace('/app');
@@ -200,6 +220,7 @@ function AppEntry() {
         if (cancelled) return;
         if (isInvalidGitHubTokenError(error)) {
           clearGitHubAccessToken();
+          clearLocalWorkspaceChoice();
           markSessionEnded();
           window.location.replace('/app');
           return;
@@ -228,13 +249,25 @@ function AppEntry() {
           <h1>Не вдалося перевірити GitHub-акаунт</h1>
           <p>{identity.message}</p>
           <button type="button" onClick={() => window.location.reload()}>Повторити</button>
-          <button type="button" onClick={() => { clearGitHubAccessToken(); window.location.replace('/app'); }}>Працювати локально</button>
+          <button type="button" onClick={() => { clearGitHubAccessToken(); chooseLocalWorkspace(); window.location.replace('/app'); }}>Працювати локально</button>
         </main>
       );
     }
   }
 
-  return shouldRenderWorkspace(pathname)
+  if (shouldRenderEntryGate(pathname, token, localWorkspaceChosen)) {
+    return (
+      <EntryGate
+        sessionEnded={sessionEnded}
+        onOpenLocal={() => {
+          chooseLocalWorkspace();
+          setLocalWorkspaceChosen(true);
+        }}
+      />
+    );
+  }
+
+  return shouldRenderWorkspace(pathname, token, localWorkspaceChosen)
     ? <App />
     : <LandingPage githubAuthorized={githubAuthorized && Boolean(token)} />;
 }

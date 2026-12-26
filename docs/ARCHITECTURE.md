@@ -16,7 +16,7 @@
 GitNotes is a multi-format browser workspace with two independent workspace types and an explicit entry priority:
 
 - **GitHub workspace (primary):** each repository/branch workspace is remote-first. GitHub is canonical for repository content; IndexedDB stores the branch-scoped cache, materialized files, editor state and staged/unsaved changes. A full local clone is not required. After sign-in and on signed-in startup/reload, the last/active connected GitHub repository opens; with none connected, the repository picker/create flow opens instead of local.
-- **Local workspace (secondary):** persistent user documents, folders and note-owned attachments are stored in browser storage. It remains a supported account-free mode with templates and ZIP backup, not a temporary guest/import mode or a migration target. While signed in it appears only after an explicit picker/tab switch; while signed out or after a dead token it is the entry workspace.
+- **Local workspace (secondary):** persistent user documents, folders and note-owned attachments are stored in browser storage. It remains a supported account-free mode with templates and ZIP backup, not a temporary guest/import mode or a migration target. While signed in it appears only after an explicit picker/tab switch; a cold signed-out/dead-token launch shows the GitHub-first entry gate, and local opens only after an explicit choice remembered in sessionStorage for that browser session.
 
 Keep both workspace types available and isolated. Lower entry priority does not make local data disposable: do not remove or migrate away from the persistent local workspace as an architectural cleanup. Workspace-owned documents, file trees, attachments, search indexes and Working Tree state remain scoped to their workspace. The approved tab strip is global, but every tab retains its repository/branch identity and inactive tabs cannot silently activate remote operations. Explicitly activating a repository selects that repository's latest tab, or no tab, so the previous workspace's document does not remain above its tree.
 
@@ -43,7 +43,7 @@ The cleanup guarantee covers storage and caches controlled by GitNotes. It must 
 
 ## Current implementation
 
-- `src/main.tsx`: lightweight entry routing. `/` renders the public landing page and `/app` renders the existing workspace; no routing dependency is introduced.
+- `src/main.tsx`: lightweight entry routing. `/` renders the public landing page; signed-in `/app` renders the GitHub workspace after identity verification, cold signed-out `/app` renders `src/modules/entry/EntryGate.tsx`, and signed-out local renders only after the explicit session-scoped choice in `src/app/entry-choice.ts`; no routing dependency is introduced.
 - `src/modules/landing`: responsive product landing page, GitHub sign-in entry and local-workspace entry. It does not own OAuth transport or Git repository state.
 - `src/app`: application composition, typed presentation regions and controller wiring. `App.tsx` owns React-level composition and ephemeral UI adapters; use-case workflows are delegated to `src/app/controllers` and the existing feature hooks.
 - `src/app/controllers/document-open-workflow-controller.ts`: coordinates opening binary documents and VFS file nodes, resolves workspace-internal links, lazily fetches uncached GitHub targets using the source tab's repository/branch context, and rejects stale opens/session-exit continuations. It returns structured diagnostics for internal-link failures; it does not own React presentation state.

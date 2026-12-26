@@ -9,7 +9,7 @@
 
 GitHub is the primary workspace. After GitHub sign-in and on every signed-in startup/reload, GitNotes lands in the last/active connected GitHub repository; if none is connected, it opens the repository picker/create flow. It never lands in local merely because local was active before sign-in, reload or a previous logout.
 
-The local workspace remains supported and persistent, with documents, templates, ZIP backup and tabs preserved. It is secondary: while signed in it appears only after an explicit picker/tab switch; while signed out or after a dead token it is the entry workspace. Picker/copy present GitHub first and local as an additional browser/device-only option.
+The local workspace remains supported and persistent, with documents, templates, ZIP backup and tabs preserved. It is secondary: while signed in it appears only after an explicit picker/tab switch; a cold signed-out/dead-token launch shows the GitHub-first login gate; local opens only after an explicit choice remembered for that browser session, so reload does not trap the user at the gate but a new cold launch returns to it. Picker/copy present GitHub first and local as an additional browser/device-only option.
 
 Unchanged, opened/viewed, demo/seed and autosaved-to-IndexedDB local notes are saved local data, not unsaved or GitHub-unpublished work, and must not warn during GitHub logout/account actions. Only genuinely dirty in-window local edits may be named as unsaved, separately from GitHub-unpublished changes and saved browser data deleted by clear-all.
 

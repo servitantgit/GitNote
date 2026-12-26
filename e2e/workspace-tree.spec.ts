@@ -2,7 +2,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('hides .gitkeep files from the workspace tree without deleting them', async ({ page }) => {
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
 
   await page.evaluate(async () => {
@@ -52,9 +52,10 @@ test('hides .gitkeep files from the workspace tree without deleting them', async
 });
 
 import { expect, test } from '@playwright/test';
+import { openLocalWorkspace } from './local-workspace';
 
 test('shows the destination and creates folders and notes with the requested names', async ({ page }) => {
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
 
   await page.getByLabel('Створити папку').click();
@@ -95,7 +96,7 @@ test('shows the destination and creates folders and notes with the requested nam
 });
 
 test('renames, moves by drag and drop, and recursively deletes workspace tree entries', async ({ page }) => {
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
 
   await page.getByLabel('Створити папку').click();
@@ -256,7 +257,7 @@ test('renames, moves by drag and drop, and recursively deletes workspace tree en
 
 test('mobile file selection closes the navigation drawer for notes and binary documents', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
 
   const sidebar = page.locator('.sidebar');
@@ -282,7 +283,7 @@ test('mobile file selection closes the navigation drawer for notes and binary do
 
 test('desktop file selection keeps the navigation sidebar open', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
 
   const sidebar = page.locator('.sidebar');
@@ -296,7 +297,7 @@ test('desktop file selection keeps the navigation sidebar open', async ({ page }
 
 test('move destination dialog is a bottom sheet on mobile and Escape restores focus', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   await expect(page.getByLabel('Назва нотатки')).toBeVisible();
 
   await page.getByLabel('Створити папку').click();
@@ -346,7 +347,7 @@ test('move destination dialog is a bottom sheet on mobile and Escape restores fo
 
 
 test('safe rename locks extensions and requires advanced mode to change file type', async ({ page }) => {
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
 
   await page.getByLabel('Файл для імпорту').setInputFiles({

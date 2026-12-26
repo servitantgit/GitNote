@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
+import { openLocalWorkspace } from './local-workspace';
 
 test('selects, sorts, bulk deletes and undoes local files', async ({ page }) => {
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
   const tree = page.getByTestId('workspace-file-tree');
   await tree.getByLabel('Сортування файлів').selectOption('name');

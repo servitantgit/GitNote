@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openLocalWorkspace } from './local-workspace';
 const databaseName = 'gitnote-local';
 const repositoryId = 'local-workspace';
 
@@ -275,7 +276,7 @@ test('upgrades a version 6 database with search and remote baseline stores witho
     }],
   });
 
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   // One name: header shows the file name, not the legacy stored title.
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('version-six');
   const stored = await readDatabase(page);
@@ -328,7 +329,7 @@ test('upgrades a version 1 database without losing existing drafts', async ({ pa
     },
   });
 
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
   const stored = await readDatabase(page);
   expect(stored.nativeVersion).toBe(160);
@@ -356,7 +357,7 @@ test('upgrades version 2 notes into VFS files without changing document IDs or c
     }],
   });
 
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('legacy-note-legacy-n');
   const stored = await readDatabase(page);
   const note = stored.notes.find(item => item.id === 'legacy-note-v2');
@@ -394,7 +395,7 @@ test('upgrades version 3 while preserving the saved workspace and open tab', asy
     workspace: { id: 'default', snapshot, updatedAt: 400 },
   });
 
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('workspace-note-legacy-n');
   await expect(page.getByRole('button', { name: 'Активний репозиторій' })).toContainText('Legacy workspace');
   const stored = await readDatabase(page);
@@ -448,7 +449,7 @@ test('upgrades version 4 paths safely, resolves duplicate paths and preserves sy
     ],
   });
 
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   // The app opens the most recently updated note first; all three records are
   // checked below, so this assertion does not depend on insertion order.
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('traversal-legacy-v4-c');
@@ -502,7 +503,7 @@ test('upgrades schema v13 to v14 by adding remote path operations without changi
     mutationLocks: [mutationLock],
   });
 
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   await expect(page.getByRole('button', { name: 'Активний репозиторій' })).toBeVisible();
   const stored = await readDatabase(page);
   expect(stored.nativeVersion).toBe(160);
@@ -542,7 +543,7 @@ test('upgrades schema v14 search rows to workspace-scoped index entries without 
     ],
   });
 
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   await expect(page.getByRole('button', { name: 'Активний репозиторій' })).toBeVisible();
   const stored = await readDatabase(page);
   expect(stored.nativeVersion).toBe(160);
@@ -584,7 +585,7 @@ test('adds remote manifest and mutation lock stores to schema version 11 without
     remoteFiles: [baseline],
   });
 
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   await expect(page.getByRole('button', { name: 'Активний репозиторій' })).toBeVisible();
   const stored = await readDatabase(page);
   expect(stored.nativeVersion).toBe(160);

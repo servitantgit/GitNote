@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('a dead stored token clears the session and returns to local workspace without the error gate', async ({ page }) => {
+test('a dead stored token clears the session and returns to the login gate without the error gate', async ({ page }) => {
   await page.addInitScript(() => {
     if (!sessionStorage.getItem('dead-token-seeded')) {
       sessionStorage.setItem('dead-token-seeded', '1');
@@ -28,15 +28,18 @@ test('a dead stored token clears the session and returns to local workspace with
   await page.goto('/app');
 
   await expect(page).toHaveURL(/\/app$/, { timeout: 15_000 });
-  await expect(page.getByTestId('workspace-file-tree')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('heading', { name: 'Увійдіть до GitNotes' })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Сесію GitHub завершено.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Увійти через GitHub' })).toBeVisible();
+  await expect(page.getByTestId('workspace-file-tree')).toHaveCount(0);
   await expect(page.getByText('Bad credentials')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Повернутися до входу' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Відкрити локальний простір' }).click();
+  await expect(page.getByTestId('workspace-file-tree')).toBeVisible({ timeout: 15_000 });
   const storedToken = await page.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'));
   expect(storedToken).toBeNull();
 });
 
-test('a token dying mid-session returns to local workspace instead of a dead-end error', async ({ page }) => {
+test('a token dying mid-session returns to the login gate instead of a dead-end error', async ({ page }) => {
   // Laptop session: identity verifies, workspace opens a GitHub note.
   // Then the token dies (phone login/expiry) and the next GitHub call 401s.
   let tokenDead = false;
@@ -75,6 +78,10 @@ test('a token dying mid-session returns to local workspace instead of a dead-end
   await page.reload({ waitUntil: 'commit' }).catch(() => undefined);
 
   await expect(page).toHaveURL(/\/app$/, { timeout: 15_000 });
+  await expect(page.getByRole('heading', { name: 'Увійдіть до GitNotes' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Сесію GitHub завершено.')).toBeVisible();
+  await expect(page.getByTestId('workspace-file-tree')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Відкрити локальний простір' }).click();
   await expect(page.getByTestId('workspace-file-tree')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: 'README.md', exact: true })).toHaveCount(0);
   await expect(page.getByText('Bad credentials')).toHaveCount(0);
@@ -122,8 +129,11 @@ test('a token dying mid-session flushes the pending edit and explains itself', a
   await page.getByRole('button', { name: 'Save', exact: true }).click();
 
   await expect(page).toHaveURL(/\/app$/, { timeout: 15_000 });
-  await expect(page.getByText('Сесію GitHub завершено.')).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText(/ще не збережені на GitHub, залишаться в цьому браузері/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Увійдіть до GitNotes' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Сесію GitHub завершено.')).toBeVisible();
+  await expect(page.getByText(/зміни, ще не збережені на GitHub, залишилися в цьому браузері/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Увійти через GitHub' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Відкрити локальний простір' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'README.md', exact: true })).toHaveCount(0);
   const stored = await page.evaluate(async () => {
     const { database } = await import('/src/infrastructure/storage/database.ts');

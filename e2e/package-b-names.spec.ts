@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openLocalWorkspace } from './local-workspace';
 
 async function createNote(page: import('@playwright/test').Page, name: string) {
   await page.locator('.create-menu > button[aria-label="Створити"]').click();
@@ -10,7 +11,7 @@ async function createNote(page: import('@playwright/test').Page, name: string) {
 }
 
 test('create form keeps input on foreign extension and previews the final path', async ({ page }) => {
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
 
   await page.locator('.create-menu > button[aria-label="Створити"]').click();
@@ -32,7 +33,7 @@ test('create form keeps input on foreign extension and previews the final path',
 });
 
 test('header title is the file name: Enter renames, Esc cancels, collision stays inline', async ({ page }) => {
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
   await createNote(page, 'Рахунок');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Рахунок');
@@ -60,7 +61,7 @@ test('header title is the file name: Enter renames, Esc cancels, collision stays
 });
 
 test('folder create rejects Windows reserved names inline and move shows occupied destinations', async ({ page }) => {
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
 
   await page.getByLabel('Створити папку').click();

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openLocalWorkspace } from './local-workspace';
 async function createNoteFromMenu(page: import('@playwright/test').Page) {
   const tabs = page.locator('.document-tabs [role="tab"]');
   const previousTabCount = await tabs.count();
@@ -38,7 +39,7 @@ test('keeps Markdown images rendered during mobile page zoom in Live and Preview
     body: svg,
   }));
 
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   await expect(page).toHaveURL(/\/app$/);
   await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(390);
   await expect(page.evaluate(() => window.innerHeight)).resolves.toBe(844);

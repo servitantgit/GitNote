@@ -8,7 +8,7 @@
 
 ## Workspace model
 
-- GitHub-backed workspaces are primary; the persistent local workspace is secondary but supported and independent. After sign-in/signed-in startup/reload land in the last/active GitHub repository or picker/create flow, never local merely because it was previously active. Local appears signed-out/dead-token or by explicit switch while signed in; it is not temporary, guest-only or scheduled for removal.
+- GitHub-backed workspaces are primary; the persistent local workspace is secondary but supported and independent. After sign-in/signed-in startup/reload land in the last/active GitHub repository or picker/create flow, never local merely because it was previously active. On a cold signed-out/dead-token launch the GitHub-first login gate appears and local opens only by explicit choice remembered for that browser session; while signed in local appears only by explicit switch; it is not temporary, guest-only or scheduled for removal.
 - A GitHub workspace is remote-first: repository tree/metadata first, selected file bodies on demand. Browser storage is its local cache/working area; it is not a full independent clone of the remote repository.
 - The local workspace is persistent local storage, separate from GitHub workspaces.
 - Workspace-owned documents, trees, attachments, search indexes and Working Tree state must not leak between workspaces. Tabs remain global but preserve repository/branch identity.

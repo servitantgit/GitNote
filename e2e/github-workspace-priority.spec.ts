@@ -62,8 +62,12 @@ test('GitHub is primary after sign-in and reload; local is explicit and preserve
   await mockOAuthHandoff(page);
   await mockGitHub(page, state);
 
-  // Signed out: local entry remains and its data is real persistent data.
+  // Signed-out cold launch is the GitHub-first gate; local data remains
+  // available only after an explicit choice and is real persistent data.
   await page.goto('/app');
+  await expect(page.getByRole('heading', { name: 'Увійдіть до GitNotes' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('workspace-file-tree')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Відкрити локальний простір' }).click();
   await expect(page.getByTestId('active-repository-label')).toContainText('Локальний робочий простір');
   await page.getByLabel('Назва нотатки').fill('Локальна нотатка');
   await page.locator('.cm-content').fill('# Локальні дані');
@@ -139,6 +143,9 @@ test('GitHub is primary after sign-in and reload; local is explicit and preserve
       return true; // navigation still in flight
     }
   }).toBeUndefined();
+  await expect(page.getByRole('heading', { name: 'Увійдіть до GitNotes' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('workspace-file-tree')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Відкрити локальний простір' }).click();
   await expect(page.getByTestId('active-repository-label')).toContainText('Локальний робочий простір');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Локальна нотатка');
   await expect(page.getByTestId('save-status')).toHaveText('Збережено');

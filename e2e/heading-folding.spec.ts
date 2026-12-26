@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
+import { openLocalWorkspace } from './local-workspace';
 test.beforeEach(async ({ page }) => {
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   await expect.poll(async () => {
     if (await page.getByRole('alert').count()) return 'error';
     if (await page.getByLabel('Назва нотатки').count()) return 'ready';

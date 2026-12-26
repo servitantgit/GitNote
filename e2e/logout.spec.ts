@@ -178,7 +178,7 @@ test('logout warns about local-only data, clears account data and preserves devi
   await logoutButtonAfterCancel.click();
   await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити всі дані' }).click();
   await expect(page).toHaveURL('/');
-  await expect(page.getByRole('link', { name: 'Увійти через GitHub' }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Увійти через GitHub' }).first()).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'))).toBeNull();
 
   const counts = await readGitNotesStorage(page);
@@ -280,7 +280,8 @@ test('logout in one tab ends the session and closes the workspace in other tabs'
 
   await expect(page).toHaveURL('/');
   await expect(second).toHaveURL('/app');
-  await expect(second.getByTestId('workspace-file-tree')).toBeVisible({ timeout: 15_000 });
+  await expect(second.getByRole('heading', { name: 'Увійдіть до GitNotes' })).toBeVisible({ timeout: 15_000 });
+  await expect(second.getByTestId('workspace-file-tree')).toHaveCount(0);
   await expect.poll(() => second.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'))).toBeNull();
   await second.close();
 });
@@ -421,6 +422,7 @@ test('prevents a different GitHub account from mounting the shared workspace in 
   await page.getByRole('dialog').getByRole('button', { name: 'Вийти й очистити всі дані' }).click();
   await expect(page).toHaveURL('/');
   await expect(second).toHaveURL('/app');
+  await expect(second.getByRole('heading', { name: 'Увійдіть до GitNotes' })).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => second.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'))).toBeNull();
 
   // A fresh OAuth session can claim the workspace after the previous logout cleared its owner.
@@ -588,7 +590,7 @@ test('clears a GitHub note edited through the UI before a different account open
 });
 
 
-test('GitHub logout returns to the local workspace and keeps local files', async ({ page }) => {
+test('GitHub logout returns to the login gate and keeps local files behind explicit choice', async ({ page }) => {
   await page.route('https://api.github.com/user', route => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify({ id: 1, login: 'test-user', name: 'Test User', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' }),
@@ -603,6 +605,9 @@ test('GitHub logout returns to the local workspace and keeps local files', async
   await expect(dialog).toContainText('Локальний робочий простір залишиться');
   await dialog.getByRole('button', { name: 'Вийти з GitHub' }).click();
   await expect(page).toHaveURL('/app');
+  await expect(page.getByRole('heading', { name: 'Увійдіть до GitNotes' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('workspace-file-tree')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Відкрити локальний простір' }).click();
   await expect(page.getByRole('button', { name: 'Активний репозиторій' })).toContainText('Локальний робочий простір');
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'))).toBeNull();
