@@ -2,6 +2,14 @@ import { expect, test } from '@playwright/test';
 import { mockOAuthHandoff } from './authenticated-workspace';
 
 test.beforeEach(async ({ context }) => {
+  // Signed-in startup without a connected repository now auto-opens the
+  // GitHub picker, which lists repositories. Keep that request hermetic:
+  // the fake tokens in this spec must never reach the real GitHub API,
+  // whose 401 would correctly trigger dead-token recovery mid-test.
+  // Specs that need repositories register their own route afterwards.
+  await context.route('https://api.github.com/user/repos**', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: '[]',
+  }));
   await context.route('**/auth/handoff', async route => {
     const body = route.request().postDataJSON() as { handle?: string };
     await route.fulfill({
