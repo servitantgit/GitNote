@@ -214,7 +214,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
               <button role="tab" aria-selected={tab.id === workspaceSnapshot.activeTabId} onClick={() => actions.onSelectTab(tab)} title={tabContextTitle}>
                 {inactive && <LockKeyhole size={12} />}
                 <span>{title}</span>
-                {hasUncommittedChanges && <span className="tab-dirty-indicator" aria-label="Є незбережені зміни" title="Є незбережені зміни">•</span>}
+                <span className={`tab-dirty-indicator${hasUncommittedChanges ? '' : ' is-clean'}`} aria-label={hasUncommittedChanges ? 'Є незбережені зміни' : undefined} aria-hidden={!hasUncommittedChanges} title={hasUncommittedChanges ? 'Є незбережені зміни' : undefined}>•</span>
               </button>
               <button className="tab-close" aria-label="Закрити вкладку" title={`Закрити ${title}`} onClick={() => actions.onCloseTab(tab.id)}><X size={13} /></button>
             </div>

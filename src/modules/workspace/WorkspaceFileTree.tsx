@@ -346,7 +346,7 @@ export function WorkspaceFileTree({
           >
             {isLoading ? <LoaderCircle className="file-tree-loading-icon" size={15} aria-hidden="true" /> : <WorkspaceFileIcon name={node.name} />}
             <span className="file-tree-name">{node.name}</span>
-            {changeStatus && <span className="file-tree-change-status" aria-hidden="true" title={changeLabel}>{changeStatus}</span>}
+            <span className={`file-tree-change-status${changeStatus ? '' : ' is-clean'}`} aria-hidden="true" title={changeLabel || undefined}>{changeStatus ?? ''}</span>
           </button>
           {renderActions(node)}
         </div>

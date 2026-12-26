@@ -111,7 +111,7 @@ test('GitHub is primary after sign-in and reload; local is explicit and preserve
   await expect(page.getByTestId('save-status')).toHaveText('Збережено');
   await expect(page.getByTestId('unpublished-badge')).toHaveCount(0);
   const localFile = page.getByRole('button', { name: 'Локальна нотатка.md', exact: true });
-  await expect(localFile.locator('.file-tree-change-status')).toHaveCount(0);
+  await expect(localFile.locator('.file-tree-change-status')).toBeHidden();
 
   // Signed-in reload resets priority to GitHub and auto-refreshes it, even
   // though local was explicitly active before reload.

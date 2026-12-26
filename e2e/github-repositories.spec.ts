@@ -372,8 +372,8 @@ test('shows MD-Editor-style modified markers only after a remote document is edi
   await expect(file).toBeVisible();
   await file.click();
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('README');
-  await expect(file.locator('.file-tree-change-status')).toHaveCount(0);
-  await expect(page.locator('.document-tab .tab-dirty-indicator')).toHaveCount(0);
+  await expect(file.locator('.file-tree-change-status')).toBeHidden();
+  await expect(page.locator('.document-tab .tab-dirty-indicator')).toBeHidden();
   await expect(page.locator('.save-indicator')).toHaveCount(0);
   await expect(page.getByText('Збережено локально', { exact: true })).toHaveCount(0);
   await expect(page.locator('.local-only-indicator, .sidebar-footer')).toHaveCount(0);
