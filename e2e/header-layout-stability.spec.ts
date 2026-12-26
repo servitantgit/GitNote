@@ -114,7 +114,7 @@ async function createNote(page: Page, name: string) {
   await trigger.click();
   await page.getByRole('menuitem', { name: 'Створити нотатку' }).click();
   const dialog = page.getByRole('dialog', { name: 'Створити нотатку' });
-  await dialog.getByLabel('Назва файлу').fill(name);
+  await dialog.getByLabel('Назва нотатки').fill(name);
   await dialog.getByRole('button', { name: 'Створити' }).click();
   await expect(page.getByLabel('Назва нотатки', { exact: true })).toHaveValue(name);
 }

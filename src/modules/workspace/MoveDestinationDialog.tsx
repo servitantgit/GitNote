@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Folder, FolderInput, FolderOpen, Search, X } from 'lucide-react';
-import type { WorkspaceFileNode } from '../../core/domain/workspace-file-system';
+import { findWorkspaceNameCollision, workspaceNameCollisionKey, type WorkspaceFileNode } from '../../core/domain/workspace-file-system';
 import { useModalDialog } from '../../shared/ui/use-modal-dialog';
 import './workspace-move-dialog.css';
 
@@ -15,6 +15,8 @@ export interface MoveDestinationFolder {
 interface Props {
   node: WorkspaceFileNode;
   nodes?: WorkspaceFileNode[];
+  /** Every workspace node, so occupied destinations can be disabled with a reason. */
+  allNodes?: WorkspaceFileNode[];
   folders: MoveDestinationFolder[];
   returnFocusTo: HTMLElement | null;
   onCancel: () => void;
@@ -25,23 +27,41 @@ interface DestinationOption extends MoveDestinationFolder {
   disabledReason: string | null;
 }
 
-export function MoveDestinationDialog({ node, nodes, folders, returnFocusTo, onCancel, onConfirm }: Props) {
+export function MoveDestinationDialog({ node, nodes, allNodes, folders, returnFocusTo, onCancel, onConfirm }: Props) {
   const movingNodes = nodes?.length ? nodes : [node];
   const dialogRef = useModalDialog<HTMLElement>(true, returnFocusTo);
   const listRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
 
-  const options = useMemo<DestinationOption[]>(() => [
-    { path: '', name: 'Корінь робочого простору', depth: 0 },
-    ...folders,
-  ].map(option => {
-    let disabledReason: string | null = null;
-    if (movingNodes.every(item => item.parentPath === option.path)) disabledReason = 'Поточна папка';
-    else if (movingNodes.some(item => item.kind === 'folder' && option.path === item.path)) disabledReason = 'Не можна перемістити папку в себе';
-    else if (movingNodes.some(item => item.kind === 'folder' && option.path.startsWith(`${item.path}/`))) disabledReason = 'Не можна перемістити папку у власну підпапку';
-    return { ...option, disabledReason };
-  }), [folders, movingNodes]);
+  const options = useMemo<DestinationOption[]>(() => {
+    const movingIds = new Set(movingNodes.map(item => item.id));
+    const duplicateRoot = movingNodes.find((item, index) =>
+      movingNodes.some((other, otherIndex) => otherIndex < index
+        && workspaceNameCollisionKey(other.name) === workspaceNameCollisionKey(item.name)));
+    return [
+      { path: '', name: 'Корінь робочого простору', depth: 0 },
+      ...folders,
+    ].map(option => {
+      let disabledReason: string | null = null;
+      if (movingNodes.every(item => item.parentPath === option.path)) disabledReason = 'Поточна папка';
+      else if (movingNodes.some(item => item.kind === 'folder' && option.path === item.path)) disabledReason = 'Не можна перемістити папку в себе';
+      else if (movingNodes.some(item => item.kind === 'folder' && option.path.startsWith(`${item.path}/`))) disabledReason = 'Не можна перемістити папку у власну підпапку';
+      else if (duplicateRoot) disabledReason = `Серед вибраних повторюється назва «${duplicateRoot.name}»`;
+      else if (allNodes) {
+        const occupied = movingNodes
+          .map(item => findWorkspaceNameCollision(
+            item.name,
+            allNodes
+              .filter(candidate => candidate.parentPath === option.path && !movingIds.has(candidate.id))
+              .map(candidate => candidate.name),
+          ))
+          .find(Boolean);
+        if (occupied) disabledReason = `У цій папці вже є «${occupied}»`;
+      }
+      return { ...option, disabledReason };
+    });
+  }, [allNodes, folders, movingNodes]);
 
   const normalizedQuery = query.trim().toLocaleLowerCase('uk');
   const visibleOptions = normalizedQuery

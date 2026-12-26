@@ -16,6 +16,8 @@ import { database } from '../../infrastructure/storage/database';
 import { persistRemoteManifestWorkspace } from '../../infrastructure/storage/remote-manifest-store';
 import { resolveRemoteWorkspaceConflict } from '../../infrastructure/storage/remote-workspace-conflicts';
 import { GitHubClient as DefaultGitHubClient } from '../../infrastructure/github/github-client';
+import { noteTitleFromPath } from '../../core/domain/workspace-rename';
+import { workspacePathName } from '../../core/domain/workspace-file-system';
 
 type BinaryUiState = {
   dirty: boolean;
@@ -509,12 +511,12 @@ export function createRemoteWorkspaceSyncController(dependencies: RemoteWorkspac
         const snapshotTabs = dependencies.commands.getSnapshot().tabs;
         for (const note of refreshedNotes) {
           if (applied.updatedDocumentIds.includes(note.id) && snapshotTabs.some(tab => tab.id === `note:${note.id}`)) {
-            dependencies.commands.updateTab(`note:${note.id}`, { title: note.title || 'Без назви' });
+            dependencies.commands.updateTab(`note:${note.id}`, { title: noteTitleFromPath(note.path, note.title || 'Без назви') });
           }
         }
         for (const document of refreshedBinaries) {
           if (applied.updatedDocumentIds.includes(document.id) && snapshotTabs.some(tab => tab.id === `binary:${document.id}`)) {
-            dependencies.commands.updateTab(`binary:${document.id}`, { title: document.title });
+            dependencies.commands.updateTab(`binary:${document.id}`, { title: document.path ? workspacePathName(document.path) : document.title });
           }
         }
       }

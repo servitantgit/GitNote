@@ -120,7 +120,7 @@ describe('remote-only workspace path operations', () => {
     expect(databaseMock.transaction).toHaveBeenCalledWith(
       'rw', [
         tables.fileNodes, tables.notes, tables.binaryDocuments,
-        tables.remoteManifests, tables.remotePathOperations,
+        tables.remoteFiles, tables.remoteManifests, tables.remotePathOperations,
         tables.workspaceLinkIndex, tables.workspaceLinkDependencies, tables.workspaceLinkIndexVersions,
       ],
       expect.any(Function),
@@ -612,4 +612,62 @@ describe('applyRemoteWorkspaceChanges from another device', () => {
     expect(records.fileNodes.get('local-node')).toMatchObject({ documentId: 'local-note', path: 'collision.md' });
     expect(records.remoteFiles.size).toBe(0);
   });
+  it('rejects case and Unicode-normalization sibling collisions on create, rename and move', async () => {
+    const fileSystem = new LocalWorkspaceFileSystem();
+    records.fileNodes.set('report-node', { ...remoteNode('report-node', 'Report.md'), documentId: 'report-note' });
+    records.fileNodes.set('cafe-node', { ...remoteNode('cafe-node', 'Café.md'), documentId: 'cafe-note' });
+    records.fileNodes.set('archive', folder('archive', 'Archive'));
+    records.fileNodes.set('archived-report', { ...remoteNode('archived-report', 'Archive/report.md'), documentId: 'archived-note' });
+
+    await expect(fileSystem.createFolder(repositoryId, '', 'report.md'))
+      .rejects.toThrow('вже є «Report.md»');
+    await expect(fileSystem.createDocument({
+      id: 'new-note', repositoryId, title: 'Cafe', content: '', path: 'Cafe\u0301.md',
+      syncState: 'local', createdAt: 1, updatedAt: 1,
+    } as never, 'Cafe\u0301.md')).rejects.toThrow('«Café.md» вже існує');
+    await expect(fileSystem.rename(repositoryId, 'Café.md', 'report.md'))
+      .rejects.toThrow('вже є «Report.md»');
+    await expect(fileSystem.move(repositoryId, 'Report.md', 'Archive'))
+      .rejects.toThrow('вже є «report.md»');
+    // A case-only rename of the same file is a real rename, not a collision.
+    await fileSystem.rename(repositoryId, 'Report.md', 'REPORT.md');
+    expect([...records.fileNodes.values()].map(node => node.path)).toContain('REPORT.md');
+  });
+
+  it('keeps one name on rename: stored title follows the file and a clean note becomes dirty', async () => {
+    const fileSystem = new LocalWorkspaceFileSystem();
+    records.fileNodes.set('note-node', { ...remoteNode('note-node', 'docs/Old name.md'), documentId: 'note-1' });
+    records.fileNodes.set('docs', folder('docs', 'docs'));
+    records.notes.set('note-1', {
+      id: 'note-1', repositoryId, path: 'docs/Old name.md', title: 'Divergent legacy title',
+      content: '# Hello', baseSha: 'sha-old', syncState: 'clean', createdAt: 1, updatedAt: 1,
+    });
+    records.remoteFiles.set('baseline', {
+      id: 'baseline', repositoryId, path: 'docs/Old name.md', sha: 'sha-old',
+      mode: '100644', documentId: 'note-1', kind: 'note',
+    });
+
+    await fileSystem.rename(repositoryId, 'docs/Old name.md', 'New name.md');
+
+    expect(records.notes.get('note-1')).toMatchObject({
+      path: 'docs/New name.md', title: 'New name', syncState: 'dirty', content: '# Hello',
+    });
+  });
+
+  it('still projects and materializes legacy remote names Windows would reject', async () => {
+    const result = await applyRemoteWorkspaceChanges(repositoryId, {
+      added: [
+        { path: 'CON.txt', sha: 'sha-con', size: 3, mode: '100644', kind: 'binary' },
+        { path: '2026: грудень*.md', sha: 'sha-star', size: 3, mode: '100644', kind: 'note' },
+      ],
+      updated: [],
+      deletedPaths: [],
+      conflictingPaths: new Set(),
+    });
+    expect(result.added).toBe(2);
+    expect([...records.fileNodes.values()].map(node => node.path)).toEqual(expect.arrayContaining([
+      'CON.txt', '2026: грудень*.md',
+    ]));
+  });
+
 });

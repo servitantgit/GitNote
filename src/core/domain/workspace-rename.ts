@@ -1,5 +1,5 @@
-import { PLAIN_TEXT_FILE_NAMES } from './document-format';
-import { validateWorkspaceName, type WorkspaceNodeKind } from './workspace-file-system';
+import { detectDocumentFormat, PLAIN_TEXT_FILE_NAMES } from './document-format';
+import { validateWorkspaceName, workspacePathName, type WorkspaceNodeKind } from './workspace-file-system';
 
 export type WorkspaceRenameKind = 'folder' | 'file' | 'whole-name' | 'extensionless';
 
@@ -164,5 +164,73 @@ export function composeWorkspaceRenameName(input: WorkspaceRenameInput): Workspa
     typedSuffixKeptInBaseName: typedEnding && typedEnding.toLowerCase() !== parts.suffix.toLowerCase()
       ? typedEnding
       : null,
+  };
+}
+
+const MARKDOWN_SUFFIX = /\.(?:md|markdown|mdown|mkd)$/iu;
+
+/**
+ * The one name of a note: its file name without the Markdown suffix.
+ * Stored legacy titles may diverge; every display surface derives the
+ * title from the path instead of trusting that separate field.
+ */
+export function noteTitleFromPath(path: string | undefined, fallback = 'Без назви'): string {
+  if (!path) return fallback;
+  const name = workspacePathName(path);
+  return name.replace(MARKDOWN_SUFFIX, '') || name || fallback;
+}
+
+export interface WorkspaceCreateNameResult {
+  /** Final file or folder name, exactly as it will be created. */
+  name: string;
+  baseName: string;
+  /** Locked extension for files, empty for folders. */
+  extension: string;
+  removedTypedExtension: boolean;
+}
+
+/**
+ * Builds the final name for create dialogs at rename quality. A typed copy
+ * of the required extension is not duplicated; a different known extension
+ * is an inline error instead of silently producing `Рахунок.docx.md`; an
+ * unknown dotted ending (a date such as `2026.12`) stays part of the base
+ * name and the dialog preview shows the exact final name.
+ */
+export function composeWorkspaceCreateName(input: {
+  enteredName: string;
+  /** Required extension including its dot, or null for a folder. */
+  extension: string | null;
+}): WorkspaceCreateNameResult {
+  if (!input.extension) {
+    const name = validateWorkspaceName(input.enteredName);
+    return { name, baseName: name, extension: '', removedTypedExtension: false };
+  }
+  const extension = input.extension.startsWith('.')
+    ? input.extension.toLowerCase()
+    : `.${input.extension.toLowerCase()}`;
+  const entered = input.enteredName.trim().normalize('NFC');
+  if (!entered) throw new Error('Введіть назву.');
+  let baseName = entered;
+  let removedTypedExtension = false;
+  if (entered.toLowerCase().endsWith(extension)) {
+    baseName = entered.slice(0, -extension.length);
+    removedTypedExtension = true;
+    if (!baseName.trim()) {
+      throw new Error(`Назва не може складатися лише з розширення ${extension}. Введіть назву перед ним.`);
+    }
+  } else {
+    const detected = detectDocumentFormat(entered);
+    if (detected.id !== 'unknown' && detected.extension) {
+      throw new Error(
+        `«${entered}» виглядає як назва файла .${detected.extension}. Тут створюється файл ${extension}: приберіть .${detected.extension} з назви або створіть документ відповідного типу.`,
+      );
+    }
+  }
+  baseName = validateWorkspaceName(baseName);
+  return {
+    name: validateWorkspaceName(`${baseName}${extension}`),
+    baseName,
+    extension,
+    removedTypedExtension,
   };
 }

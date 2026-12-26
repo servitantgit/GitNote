@@ -1,4 +1,4 @@
-import { normalizeWorkspacePath, validateWorkspaceName } from './workspace-file-system';
+import { isSafeLegacyWorkspacePath, normalizeWorkspacePath } from './workspace-file-system';
 
 export interface RemoteManifestFile {
   path: string;
@@ -35,7 +35,7 @@ export function createRemoteRepositoryManifest(
   const paths = new Set<string>();
   for (const file of files) {
     const path = normalizeWorkspacePath(file.path);
-    if (!path || path !== file.path || path.split('/').some(segment => validateWorkspaceName(segment) !== segment)) {
+    if (!isSafeLegacyWorkspacePath(file.path)) {
       throw new Error(`Unsafe repository path in remote manifest: ${file.path}`);
     }
     if (!file.sha.trim()) throw new Error(`Missing blob SHA for "${path}".`);

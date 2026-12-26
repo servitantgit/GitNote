@@ -5,7 +5,8 @@ import type { RemotePathOperation } from '../../core/domain/remote-path-operatio
 import type { DocumentAttachmentRecord } from '../../core/domain/document-source';
 import type { RemoteManifestFile } from '../../core/domain/remote-manifest';
 import { createRemotePathOperation, deleteRemotePathOperation, moveRemotePathOperation } from '../../core/domain/remote-path-operations';
-import { normalizeWorkspacePath, parentWorkspacePath, validateWorkspaceName, workspacePathName } from '../../core/domain/workspace-file-system';
+import { isSafeLegacyWorkspacePath, normalizeWorkspacePath, parentWorkspacePath, validateWorkspaceName, workspaceNameCollisionKey, workspacePathName } from '../../core/domain/workspace-file-system';
+import { noteTitleFromPath } from '../../core/domain/workspace-rename';
 import { database } from './database';
 import { rewriteWorkspaceMarkdownLinks } from './markdown-workspace-links';
 import {
@@ -35,7 +36,7 @@ export async function importRemoteWorkspaceFiles(
   const paths = new Set<string>();
   for (const file of files) {
     const normalized = normalizeWorkspacePath(file.path);
-    if (!normalized || normalized !== file.path || normalized.split('/').some(segment => validateWorkspaceName(segment) !== segment)) {
+    if (!isSafeLegacyWorkspacePath(file.path)) {
       throw new Error(`Unsafe repository path: ${file.path}`);
     }
     if (!file.sha.trim()) throw new Error(`Missing remote blob SHA for "${normalized}".`);
@@ -256,7 +257,7 @@ export async function cacheRemoteWorkspaceFile(
   if (!repositoryId.trim()) throw new Error('A repository ID is required.');
   const normalized = normalizeWorkspacePath(file.path);
   if (!normalized || normalized !== file.path
-    || normalized.split('/').some(segment => validateWorkspaceName(segment) !== segment)) {
+    || !isSafeLegacyWorkspacePath(file.path)) {
     throw new Error(`Unsafe repository path: ${file.path}`);
   }
   if (!file.sha.trim()) throw new Error(`Missing remote blob SHA for "${file.path}".`);
@@ -388,6 +389,43 @@ function nextPath(parentPath: string, name: string): string {
   return parentPath ? `${parentPath}/${name}` : name;
 }
 
+function siblingNameCollision(
+  nodes: WorkspaceFileNode[],
+  parentPath: string,
+  name: string,
+  excludeNodeIds: ReadonlySet<string> = new Set(),
+): WorkspaceFileNode | undefined {
+  const key = workspaceNameCollisionKey(name);
+  return nodes.find(node => node.parentPath === parentPath
+    && !excludeNodeIds.has(node.id)
+    && workspaceNameCollisionKey(node.name) === key);
+}
+
+function assertNoSiblingNameCollision(
+  nodes: WorkspaceFileNode[],
+  parentPath: string,
+  name: string,
+  excludeNodeIds?: ReadonlySet<string>,
+): void {
+  const collision = siblingNameCollision(nodes, parentPath, name, excludeNodeIds);
+  if (collision) {
+    throw new Error(collision.name === name
+      ? `«${name}» вже існує у цій папці. Виберіть іншу назву.`
+      : `У цій папці вже є «${collision.name}». Назви, що відрізняються лише регістром літер або формою Unicode, вважаються однаковими.`);
+  }
+}
+
+/**
+ * A newly created file gets a strict Windows-safe leaf name; its parent may
+ * be a legacy remote folder whose own name predates that rule.
+ */
+function validateNewFilePath(path: string): string {
+  const normalized = normalizeWorkspacePath(path);
+  if (!normalized) throw new Error('Назва файла не може бути порожньою.');
+  const safeName = validateWorkspaceName(workspacePathName(normalized));
+  return nextPath(parentWorkspacePath(normalized), safeName);
+}
+
 async function assertNoPendingRemoteDeletion(repositoryId: string, paths: Iterable<string>): Promise<void> {
   const destinations = new Set(paths);
   if (destinations.size === 0) return;
@@ -425,8 +463,8 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
     return database.transaction('rw', database.fileNodes, database.remotePathOperations, async () => {
       const nodes = await database.fileNodes.where('repositoryId').equals(repositoryId).toArray();
       assertParentFolder(nodes, parent);
+      assertNoSiblingNameCollision(nodes, parent, safeName);
       const path = nextPath(parent, safeName);
-      if (nodes.some(node => node.path === path)) throw new Error(`Файл або папка «${path}» уже існує. Оберіть іншу назву.`);
       await assertNoPendingRemoteDeletion(repositoryId, [path]);
       const now = Date.now();
       const node: WorkspaceFileNode = {
@@ -439,9 +477,8 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
   }
 
   async createDocument(document: import('../../core/domain/document-source').DocumentRecord, path: string): Promise<WorkspaceFileNode> {
-    const normalized = normalizeWorkspacePath(path);
-    if (!normalized) throw new Error('A document path is required.');
-    if (document.path && normalizeWorkspacePath(document.path) !== normalized) {
+    const normalized = validateNewFilePath(path);
+    if (document.path && validateNewFilePath(document.path) !== normalized) {
       throw new Error('The document path does not match the requested workspace path.');
     }
     const node = await database.transaction(
@@ -452,15 +489,13 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
       const nodes = await database.fileNodes.where('repositoryId').equals(document.repositoryId).toArray();
       const parent = parentWorkspacePath(normalized);
       assertParentFolder(nodes, parent);
-      if (nodes.some(node => node.path === normalized)) {
-        throw new Error(`Файл або папка «${normalized}» уже існує. Оберіть іншу назву.`);
-      }
+      assertNoSiblingNameCollision(nodes, parent, workspacePathName(normalized));
       await assertNoPendingRemoteDeletion(document.repositoryId, [normalized]);
       if (await database.notes.get(document.id)) {
         throw new Error(`Document already exists: ${document.id}`);
       }
       const now = Date.now();
-      const note = { ...document, path: normalized, syncState: 'local' as const, updatedAt: now };
+      const note = { ...document, title: noteTitleFromPath(normalized), path: normalized, syncState: 'local' as const, updatedAt: now };
       const node: WorkspaceFileNode = {
         id: makeId(), repositoryId: document.repositoryId, path: normalized,
         parentPath: parent, name: workspacePathName(normalized), kind: 'file',
@@ -475,22 +510,21 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
   }
 
   async createBinaryDocument(document: BinaryDocumentRecord, path: string): Promise<WorkspaceFileNode> {
-    const normalized = normalizeWorkspacePath(path);
-    if (!normalized) throw new Error('A document path is required.');
-    if (document.path && normalizeWorkspacePath(document.path) !== normalized) {
+    const normalized = validateNewFilePath(path);
+    if (document.path && validateNewFilePath(document.path) !== normalized) {
       throw new Error('The document path does not match the requested workspace path.');
     }
     return database.transaction('rw', database.fileNodes, database.notes, database.binaryDocuments, database.remotePathOperations, async () => {
       const nodes = await database.fileNodes.where('repositoryId').equals(document.repositoryId).toArray();
       const parent = parentWorkspacePath(normalized);
       assertParentFolder(nodes, parent);
-      if (nodes.some(node => node.path === normalized)) throw new Error(`Файл або папка «${normalized}» уже існує. Оберіть іншу назву.`);
+      assertNoSiblingNameCollision(nodes, parent, workspacePathName(normalized));
       await assertNoPendingRemoteDeletion(document.repositoryId, [normalized]);
       if (await database.notes.get(document.id) || await database.binaryDocuments.get(document.id)) {
         throw new Error(`Document already exists: ${document.id}`);
       }
       const now = Date.now();
-      const record = { ...document, path: normalized, mediaType: document.content.type || document.mediaType, size: document.content.size, syncState: 'local' as const, updatedAt: now };
+      const record = { ...document, title: workspacePathName(normalized), path: normalized, mediaType: document.content.type || document.mediaType, size: document.content.size, syncState: 'local' as const, updatedAt: now };
       const node: WorkspaceFileNode = {
         id: makeId(), repositoryId: document.repositoryId, path: normalized,
         parentPath: parent, name: workspacePathName(normalized), kind: 'file',
@@ -511,9 +545,10 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
       const nodes = await database.fileNodes.where('repositoryId').equals(repositoryId).toArray();
       const parent = parentWorkspacePath(normalized);
       assertParentFolder(nodes, parent);
-      if (nodes.some(node => node.path === normalized && node.documentId !== documentId)) {
-        throw new Error(`Файл або папка «${normalized}» уже існує. Оберіть іншу назву.`);
-      }
+      assertNoSiblingNameCollision(
+        nodes, parent, workspacePathName(normalized),
+        new Set(nodes.filter(node => node.documentId === documentId).map(node => node.id)),
+      );
       await assertNoPendingRemoteDeletion(repositoryId, [normalized]);
       const existing = nodes.find(node => node.documentId === documentId);
       if (existing && existing.path !== normalized) await database.fileNodes.delete(existing.id);
@@ -525,6 +560,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
       };
       await database.fileNodes.put(node);
       note.path = normalized;
+      note.title = noteTitleFromPath(normalized);
       note.syncState = 'local';
       note.updatedAt = now;
       await database.notes.put(note);
@@ -623,7 +659,9 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
       database.noteAttachments, database.remotePathOperations,
     ], async () => {
       const existing = await database.fileNodes.where('repositoryId').equals(snapshot.repositoryId).toArray();
-      if (existing.some(node => within(node.path))) {
+      const snapshotRoot = snapshot.nodes.find(node => node.path === snapshot.path);
+      if (existing.some(node => within(node.path))
+        || (snapshotRoot && siblingNameCollision(existing, snapshotRoot.parentPath, snapshotRoot.name))) {
         throw new Error('Не вдалося скасувати видалення: шлях уже зайнято.');
       }
       const operations = await database.remotePathOperations.where('repositoryId').equals(snapshot.repositoryId).toArray();
@@ -652,7 +690,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
     await database.transaction(
       'rw', [
         database.fileNodes, database.notes, database.binaryDocuments,
-        database.remoteManifests, database.remotePathOperations,
+        database.remoteFiles, database.remoteManifests, database.remotePathOperations,
         database.workspaceLinkIndex, database.workspaceLinkDependencies, database.workspaceLinkIndexVersions,
       ],
       async () => {
@@ -666,8 +704,9 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
       const movingIds = new Set(moving.map(node => node.id));
       const destinationPaths = new Set(moving.map(node => normalizedNew + node.path.slice(oldPath.length)));
       await assertNoPendingRemoteDeletion(repositoryId, destinationPaths);
+      assertNoSiblingNameCollision(nodes, targetParent, workspacePathName(normalizedNew), movingIds);
       if (nodes.some(node => !movingIds.has(node.id) && destinationPaths.has(node.path))) {
-        throw new Error(`Destination already exists: ${normalizedNew}`);
+        throw new Error(`«${normalizedNew}» вже існує. Виберіть іншу назву або папку.`);
       }
       if (source.kind === 'folder' && (normalizedNew === oldPath || normalizedNew.startsWith(`${oldPath}/`))) {
         throw new Error('A folder cannot be moved into itself or one of its descendants.');
@@ -743,6 +782,10 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
         database.notes.where('[repositoryId+path]').equals([repositoryId, path]).first(),
       ))).filter((note): note is DocumentRecord => Boolean(note));
 
+      const baselinePathByDocumentId = new Map(
+        (await database.remoteFiles.where('repositoryId').equals(repositoryId).toArray())
+          .flatMap(file => file.documentId ? [[file.documentId, file.path] as const] : []),
+      );
       for (const note of candidateNotes) {
         if (!note.path) continue;
         const previousPath = note.path;
@@ -751,10 +794,16 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
           note.content, note.path, updatedPath, pathChanges, existingPaths,
         );
         if (updatedPath !== note.path || updatedContent !== note.content) {
-          if (updatedContent !== note.content && note.syncState !== 'conflict') {
-            note.syncState = note.baseSha ? 'dirty' : 'local';
+          if (note.syncState !== 'conflict') {
+            const baselinePath = baselinePathByDocumentId.get(note.id);
+            if (updatedContent !== note.content || (baselinePath && updatedPath !== baselinePath)) {
+              note.syncState = note.baseSha ? 'dirty' : 'local';
+            } else if (baselinePath && updatedPath === baselinePath && note.syncState === 'clean') {
+              note.syncState = 'clean';
+            }
           }
           note.path = updatedPath;
+          note.title = noteTitleFromPath(updatedPath);
           note.content = updatedContent;
           note.updatedAt = now;
           await database.notes.put(note);
@@ -774,6 +823,12 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
           if (binaryDocument) {
             binaryDocument.path = updatedPath;
             binaryDocument.title = workspacePathName(updatedPath);
+            if (binaryDocument.syncState !== 'conflict') {
+              const baselinePath = baselinePathByDocumentId.get(binaryDocument.id);
+              if (baselinePath && updatedPath !== baselinePath) {
+                binaryDocument.syncState = binaryDocument.baseSha ? 'dirty' : 'local';
+              }
+            }
             binaryDocument.updatedAt = now;
             await database.binaryDocuments.put(binaryDocument);
           }
@@ -830,7 +885,7 @@ export async function applyRemoteWorkspaceRefresh(
   const remoteByPath = new Map<string, RemoteWorkspaceImportFile>();
   for (const file of files) {
     const normalized = normalizeWorkspacePath(file.path);
-    if (!normalized || normalized !== file.path || normalized.split('/').some(segment => validateWorkspaceName(segment) !== segment)) {
+    if (!isSafeLegacyWorkspacePath(file.path)) {
       throw new Error(`Unsafe repository path: ${file.path}`);
     }
     if (!file.sha.trim()) throw new Error(`Missing remote blob SHA for "${normalized}".`);
@@ -1071,7 +1126,7 @@ export async function applyRemoteWorkspaceChanges(
   if (!repositoryId.trim()) throw new Error('A repository ID is required.');
   const validatePath = (path: string) => {
     const normalized = normalizeWorkspacePath(path);
-    if (!normalized || normalized !== path || normalized.split('/').some(segment => validateWorkspaceName(segment) !== segment)) {
+    if (!isSafeLegacyWorkspacePath(path)) {
       throw new Error(`Unsafe repository path: ${path}`);
     }
     return normalized;

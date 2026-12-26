@@ -51,11 +51,11 @@ const baseNote: DocumentRecord = {
 };
 
 describe('LocalIndexedDbDocumentSource compare-and-swap', () => {
-  it('writes content and title together and returns the new version', async () => {
+  it('writes content, keeps the title equal to the file name, and returns the new version', async () => {
     const { db, noteRows } = fakeDatabase([baseNote]);
     const source = new LocalIndexedDbDocumentSource(db);
     const result = await source.writeNote('note-1', { content: 'mine', title: 'Mine' }, documentVersionOf(baseNote));
-    expect(noteRows.get('note-1')).toMatchObject({ content: 'mine', title: 'Mine', baseSha: 'sha-old', syncState: 'dirty' });
+    expect(noteRows.get('note-1')).toMatchObject({ content: 'mine', title: 'note', baseSha: 'sha-old', syncState: 'dirty' });
     expect(result.version.updatedAt).toBeGreaterThan(10);
     expect(result.version.baseSha).toBe('sha-old');
   });

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { FilePlus2, Trash2, X } from 'lucide-react';
 import { useModalDialog } from '../../shared/ui/use-modal-dialog';
-import { validateWorkspaceName } from '../../core/domain/workspace-file-system';
+import { findWorkspaceNameCollision } from '../../core/domain/workspace-file-system';
 import {
   BUILT_IN_TEMPLATES,
   deleteCustomTemplate,
@@ -35,8 +35,16 @@ export function TemplateDialog({ folderPath, siblingNames, onCreate, onClose }: 
   const selected = templates.find(template => template.id === selectedId) ?? BUILT_IN_TEMPLATES[0];
   const preview = useMemo(() => {
     try {
-      const fileName = templateFileName(selected, validateWorkspaceName(name || selected.name));
-      return { fileName, error: siblingNames.includes(fileName) ? `У цій папці вже є «${fileName}». Виберіть іншу назву.` : '' };
+      const fileName = templateFileName(selected, name || selected.name);
+      const collision = findWorkspaceNameCollision(fileName, siblingNames);
+      return {
+        fileName,
+        error: collision
+          ? collision === fileName
+            ? `У цій папці вже є «${fileName}». Виберіть іншу назву.`
+            : `У цій папці вже є «${collision}». Назви, що відрізняються лише регістром літер або формою Unicode, вважаються однаковими.`
+          : '',
+      };
     } catch (caught) {
       return { fileName: '', error: caught instanceof Error ? caught.message : 'Назва неприпустима.' };
     }

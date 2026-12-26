@@ -393,6 +393,7 @@ export function WorkspaceFileTree({
       <MoveDestinationDialog
         node={selectedNodes[0]}
         nodes={selectedNodes}
+        allNodes={nodes}
         folders={folderOptions}
         returnFocusTo={null}
         onCancel={() => setBulkMoveOpen(false)}
@@ -407,6 +408,7 @@ export function WorkspaceFileTree({
     {moveNode && (
       <MoveDestinationDialog
         node={moveNode}
+        allNodes={nodes}
         folders={folderOptions}
         returnFocusTo={moveReturnFocus}
         onCancel={() => setMoveNode(null)}

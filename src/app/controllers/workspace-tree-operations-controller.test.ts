@@ -55,7 +55,7 @@ function createHarness(overrides: Partial<WorkspaceTreeOperationsDependencies> =
   };
   const dependencies: WorkspaceTreeOperationsDependencies = {
     getContext: vi.fn(() => context),
-    requestPrompt: vi.fn().mockResolvedValue('Renamed'),
+    requestCreate: vi.fn().mockResolvedValue('Renamed'),
     requestRename: vi.fn().mockResolvedValue({
       name: 'Renamed.md', extensionChanged: false, removedTypedSuffix: false,
       typedSuffixKeptInBaseName: null, advanced: false,
@@ -92,9 +92,12 @@ describe('workspace tree operations controller', () => {
     const harness = createHarness();
     await harness.controller.createFolder();
 
-    expect(harness.dependencies.requestPrompt).toHaveBeenCalledWith(expect.objectContaining({
+    expect(harness.dependencies.requestCreate).toHaveBeenCalledWith(expect.objectContaining({
       title: 'Створити папку',
       label: 'Назва папки',
+      targetFolder: 'Folder',
+      extension: null,
+      siblingNames: expect.arrayContaining(['Note.md']),
     }));
     expect(harness.dependencies.createFolder).toHaveBeenCalledWith('repo-1', 'Folder', 'Renamed');
     expect(harness.dependencies.refreshFileNodes).toHaveBeenCalledOnce();
@@ -117,6 +120,33 @@ describe('workspace tree operations controller', () => {
     expect(harness.dependencies.setStorageError).toHaveBeenCalledWith(null);
   });
 
+
+  it('keeps content typed during a header rename instead of reverting to storage', async () => {
+    const onNotesRefreshed = vi.fn();
+    const harness = createHarness({
+      onNotesRefreshed,
+      // Storage still holds the pre-edit content; readNotes returns every
+      // note, including unrelated ones that must not replace memory state.
+      readNotes: vi.fn().mockResolvedValue([
+        { ...note, path: 'Folder/Renamed.md', title: 'Renamed', content: '', updatedAt: 2 },
+        { ...note, id: 'other', path: 'Other.md', title: 'Other', content: 'stored' },
+      ]),
+    });
+    harness.context.dirtyNoteIds.add(note.id);
+    const error = await harness.controller.renameTreeNodeTo(noteNode, 'Renamed.md');
+    expect(error).toBeNull();
+    const updater = vi.mocked(harness.dependencies.setNotes).mock.calls.at(-1)![0] as
+      (notes: DocumentRecord[]) => DocumentRecord[];
+    const typed = { ...note, content: 'typed while renaming' };
+    const other = { ...note, id: 'other', path: 'Other.md', title: 'Other', content: 'unsaved other' };
+    expect(updater([typed, other])).toEqual([
+      { ...typed, path: 'Folder/Renamed.md', title: 'Renamed', updatedAt: 2 },
+      other,
+    ]);
+    expect(onNotesRefreshed).toHaveBeenCalledWith([
+      expect.objectContaining({ id: note.id, updatedAt: 2 }),
+    ]);
+  });
 
   it('renames an Office file without changing its extension and updates its tab title', async () => {
     const harness = createHarness({
