@@ -65,7 +65,7 @@ test('a token dying mid-session returns to local workspace instead of a dead-end
   });
 
   await page.goto('/app');
-  await page.getByRole('button', { name: 'Активний репозиторій' }).click();
+  await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
   await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
   await page.getByRole('button', { name: 'README.md', exact: true }).click();
   await expect(page.locator('.cm-content')).toContainText('# Original');
@@ -109,7 +109,7 @@ test('a token dying mid-session flushes the pending edit and explains itself', a
   });
 
   await page.goto('/app');
-  await page.getByRole('button', { name: 'Активний репозиторій' }).click();
+  await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
   await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
   await page.getByRole('button', { name: 'README.md', exact: true }).click();
   await expect(page.locator('.cm-content')).toContainText('# Original');
@@ -117,6 +117,7 @@ test('a token dying mid-session flushes the pending edit and explains itself', a
 
   // Edit inside the autosave window, then the token dies on the next call.
   await page.locator('.cm-content').fill('# Edited before the token died');
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
   tokenDead = true;
   await page.getByRole('button', { name: 'Save', exact: true }).click();
 

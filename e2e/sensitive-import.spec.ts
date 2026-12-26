@@ -28,7 +28,7 @@ test('sensitive import into a public GitHub workspace is quarantined and re-warn
   });
 
   await page.goto('/app');
-  await page.getByRole('button', { name: 'Активний репозиторій' }).click();
+  await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
   await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
   await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
   await page.waitForLoadState('networkidle');

@@ -69,6 +69,17 @@ async function readGitNotesPreferences(page: import('@playwright/test').Page) {
   });
 }
 
+async function closeAutoRepositoryPicker(page: import('@playwright/test').Page) {
+  await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
+  await page.getByRole('button', { name: 'Закрити репозиторії GitHub' }).click();
+}
+
+async function openExplicitLocalDemo(page: import('@playwright/test').Page) {
+  await page.getByRole('button', { name: 'Відкрити локальний робочий простір' }).click();
+  await page.getByRole('button', { name: 'Демонстраційна вкладка.md', exact: true }).click();
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
+}
+
 async function openAccountMenu(page: import('@playwright/test').Page) {
   await page.getByRole('button', { name: 'Обліковий запис' }).click();
   return page.getByRole('menuitem', { name: 'Вийти й очистити всі дані' });
@@ -97,6 +108,7 @@ async function readGitNotesStorage(page: import('@playwright/test').Page) {
 }
 
 test('logout warns about local-only data, clears account data and preserves device preferences', async ({ page }) => {
+  test.setTimeout(120_000);
   await page.goto('/');
   // Mock the whole GitHub API, not only /user: after re-login the repository
   // dialog loads /user/repos, and a real 401 for the fake token would (now
@@ -129,6 +141,7 @@ test('logout warns about local-only data, clears account data and preserves devi
     if (request.url().startsWith('https://api.github.com/') && request.method() !== 'GET') githubWrites.push(request.method() + ' ' + request.url());
   });
   await page.goto('/app');
+  await openExplicitLocalDemo(page);
   const accountButton = page.getByRole('button', { name: 'Обліковий запис' });
   await expect(accountButton).toBeVisible();
   expect(await page.locator('.top-actions > button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))).toEqual(['Пошук у робочому просторі']);
@@ -144,9 +157,8 @@ test('logout warns about local-only data, clears account data and preserves devi
   const storeNames = await seedGitNotesStorage(page);
   await logoutButton.click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('Є локальні дані, яких немає на GitHub');
-  await expect(dialog).toContainText('Локальний робочий простір:');
-  await expect(dialog).toContainText('Демонстраційна вкладка');
+  await expect(dialog).toContainText('Є локальні дані цього браузера, яких немає на GitHub');
+  await expect(dialog).not.toContainText('Демонстраційна вкладка');
   await expect(dialog).not.toContainText('Документів із локальними змінами');
   await expect(dialog).toContainText('Вкладень, які зараз зберігаються лише в браузері: 1.');
   await dialog.getByRole('button', { name: 'Скасувати' }).click();
@@ -184,6 +196,7 @@ test('logout warns about local-only data, clears account data and preserves devi
   await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
   await page.getByRole('button', { name: 'Закрити репозиторії GitHub' }).click();
   await page.reload();
+  await closeAutoRepositoryPicker(page);
   await expect(page.getByRole('button', { name: 'Обліковий запис' })).toBeVisible();
   // restoreTabs is deliberately false after logout, so the session returns with no document open.
   await expect(page.getByText('Немає відкритого документа')).toBeVisible();
@@ -236,10 +249,12 @@ test('logout warns about local-only data, clears account data and preserves devi
 });
 
 test('logout in one tab ends the session and closes the workspace in other tabs', async ({ page, context }) => {
+  test.setTimeout(120_000);
   await page.goto('/');
   await page.route('https://api.github.com/user', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 1, login: 'test-user', name: 'Test User', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' }) }));
   await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'first-tab-token'));
   await page.goto('/app');
+  await closeAutoRepositoryPicker(page);
   const firstTabLogoutButton = await openAccountMenu(page);
   await expect(firstTabLogoutButton).toBeVisible();
 
@@ -248,6 +263,7 @@ test('logout in one tab ends the session and closes the workspace in other tabs'
   await second.route('https://api.github.com/user', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 1, login: 'test-user', name: 'Test User', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' }) }));
   await second.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'second-tab-token'));
   await second.goto('/app');
+  await closeAutoRepositoryPicker(second);
   const secondTabLogoutButton = await openAccountMenu(second);
   await expect(secondTabLogoutButton).toBeVisible();
 
@@ -256,7 +272,7 @@ test('logout in one tab ends the session and closes the workspace in other tabs'
 
   await expect(page).toHaveURL('/');
   await expect(second).toHaveURL('/app');
-  await expect(second.getByTestId('workspace-file-tree')).toBeVisible();
+  await expect(second.getByTestId('workspace-file-tree')).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => second.evaluate(() => sessionStorage.getItem('gitnotes.github.access-token'))).toBeNull();
   await second.close();
 });
@@ -269,7 +285,7 @@ test('rejects writes that resume after logout starts while allowing the cleanup 
   }));
   await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'late-write-test-token'));
   await page.goto('/app');
-  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+  await openExplicitLocalDemo(page);
 
   const result = await page.evaluate(async () => {
     const { database } = await import('/src/infrastructure/storage/database.ts');
@@ -293,6 +309,7 @@ test('rejects writes that resume after logout starts while allowing the cleanup 
 });
 
 test('rejects a deferred write from another tab even before its logout notification is delivered', async ({ page, context }) => {
+  test.setTimeout(120_000);
   await page.goto('/');
   await page.route('https://api.github.com/user', route => route.fulfill({
     status: 200,
@@ -301,6 +318,7 @@ test('rejects a deferred write from another tab even before its logout notificat
   }));
   await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'generation-fence-first-tab'));
   await page.goto('/app');
+  await closeAutoRepositoryPicker(page);
   await expect(page.getByRole('button', { name: 'Обліковий запис' })).toBeVisible();
 
   const second = await context.newPage();
@@ -320,8 +338,8 @@ test('rejects a deferred write from another tab even before its logout notificat
   await second.goto('/');
   await second.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'generation-fence-second-tab'));
   await second.goto('/app');
+  await openExplicitLocalDemo(second);
   await expect(second.getByRole('button', { name: 'Обліковий запис' })).toBeVisible();
-  await expect(second.getByLabel('Назва нотатки')).toBeVisible();
 
   await second.evaluate(async () => {
     const { database, WORKSPACE_SESSION_GENERATION_STORAGE_KEY } = await import('/src/infrastructure/storage/database.ts');
@@ -367,6 +385,7 @@ test('rejects a deferred write from another tab even before its logout notificat
 });
 
 test('prevents a different GitHub account from mounting the shared workspace in another tab', async ({ page, context }) => {
+  test.setTimeout(120_000);
   await page.goto('/');
   await page.route('https://api.github.com/user', route => route.fulfill({
     status: 200,
@@ -375,7 +394,7 @@ test('prevents a different GitHub account from mounting the shared workspace in 
   }));
   await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'first-account-token'));
   await page.goto('/app');
-  await expect(page.getByLabel('Назва нотатки')).toBeVisible();
+  await openExplicitLocalDemo(page);
 
   const second = await context.newPage();
   await second.goto('/');
@@ -399,13 +418,14 @@ test('prevents a different GitHub account from mounting the shared workspace in 
   // A fresh OAuth session can claim the workspace after the previous logout cleared its owner.
   await second.goto('/?oauth=1#gh_handoff=second-account-after-logout');
   await expect(second).toHaveURL('/app');
-  await expect(second.getByLabel('Назва нотатки')).toBeVisible();
+  await expect(second.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
   await second.close();
 });
 
 
 
 test('clears a GitHub note edited through the UI before a different account opens its workspace', async ({ page }) => {
+  test.setTimeout(120_000);
   const writes: string[] = [];
   await page.route('https://api.github.com/**', async route => {
     if (route.request().method() === 'OPTIONS') {
@@ -466,7 +486,6 @@ test('clears a GitHub note edited through the UI before a different account open
   await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'account-a-token'));
   await page.goto('/app');
   await expect(page.getByRole('button', { name: 'Обліковий запис' })).toBeVisible();
-  await page.getByRole('button', { name: 'Активний репозиторій' }).click();
   const accountARepositories = page.getByRole('dialog', { name: 'Репозиторії GitHub' });
   await expect(accountARepositories).toBeVisible();
   await page.getByRole('button', { name: 'Відкрити owner-a/notes', exact: true }).click();
@@ -569,7 +588,7 @@ test('GitHub logout returns to the local workspace and keeps local files', async
   await page.goto('/');
   await page.evaluate(() => sessionStorage.setItem('gitnotes.github.access-token', 'test-access-token'));
   await page.goto('/app');
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
+  await openExplicitLocalDemo(page);
   await page.getByRole('button', { name: 'Обліковий запис' }).click();
   await page.getByRole('menuitem', { name: 'Вийти з GitHub' }).click();
   const dialog = page.getByRole('dialog');

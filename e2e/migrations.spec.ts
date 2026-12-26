@@ -1,10 +1,4 @@
 import { expect, test, type Page } from '@playwright/test';
-import { authenticateTestUser } from './authenticated-workspace';
-test.beforeEach(async ({ page }) => {
-  await authenticateTestUser(page);
-});
-
-
 const databaseName = 'gitnote-local';
 const repositoryId = 'local-workspace';
 

@@ -3,6 +3,7 @@ import { DEMONSTRATION_NOTE_CONTENT, DEMONSTRATION_NOTE_PATH, DEMONSTRATION_NOTE
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import type { WorkspaceFileNode } from '../../core/domain/workspace-file-system';
 import {
+  prioritizeGitHubWorkspaceSnapshot,
   workspaceTabDocumentId,
   workspaceTabDocumentType,
   type WorkspaceRepository,
@@ -19,6 +20,8 @@ export interface ApplicationWorkspaceCommands {
 }
 
 export interface ApplicationStartupDependencies {
+  /** True only for a verified GitHub session; signed-out startup stays local. */
+  preferGitHubWorkspace?: boolean;
   ensureWorkspaceFolders(): Promise<void>;
   loadNotes(): Promise<DocumentRecord[]>;
   loadWorkspace(): Promise<WorkspaceSnapshot | undefined>;
@@ -104,9 +107,14 @@ export async function initializeApplicationWorkspace(
         : tab),
     }
     : workspaceToRestore;
-  commands.replaceWorkspace(workspaceWithUpdatedWelcomeTitle ?? {
+  const emptyWorkspace: WorkspaceSnapshot = {
     repositories: [], tabs: [], activeRepositoryId: null, activeTabId: null,
-  });
+  };
+  // Apply GitHub priority before publishing the restored snapshot, so a
+  // signed-in reload never flashes the secondary local workspace first.
+  commands.replaceWorkspace(dependencies.preferGitHubWorkspace
+    ? prioritizeGitHubWorkspaceSnapshot(workspaceWithUpdatedWelcomeTitle ?? emptyWorkspace)
+    : workspaceWithUpdatedWelcomeTitle ?? emptyWorkspace);
   if (!commands.getSnapshot().repositories.some(repository => repository.id === 'local-workspace')) {
     commands.registerRepository({
       id: 'local-workspace',
@@ -115,6 +123,11 @@ export async function initializeApplicationWorkspace(
       defaultBranch: 'main',
       selectedBranch: 'main',
     });
+    if (dependencies.preferGitHubWorkspace) {
+      // Registering the preserved local repository must not activate it in
+      // a signed-in window with no connected GitHub repository yet.
+      commands.replaceWorkspace(prioritizeGitHubWorkspaceSnapshot(commands.getSnapshot()));
+    }
   }
 
   const validNoteIds = new Set(notes.map(note => note.id));
@@ -130,7 +143,7 @@ export async function initializeApplicationWorkspace(
 
   const restoredSnapshot = commands.getSnapshot();
   const activeExists = restoredSnapshot.tabs.some(tab => tab.id === restoredSnapshot.activeTabId);
-  if (!activeExists && !savedWorkspace && notes[0]) {
+  if (!dependencies.preferGitHubWorkspace && !activeExists && !savedWorkspace && notes[0]) {
     commands.openTab({
       id: `note:${notes[0].id}`,
       repositoryId: notes[0].repositoryId,
@@ -150,7 +163,7 @@ export async function initializeApplicationWorkspace(
   const result: ApplicationStartupResult = {
     preferences,
     notes,
-    fileNodes: await dependencies.listWorkspaceTree(current.activeRepositoryId ?? 'local-workspace'),
+    fileNodes: await dependencies.listWorkspaceTree(current.activeRepositoryId ?? (dependencies.preferGitHubWorkspace ? '' : 'local-workspace')),
     binaryDocumentRecords: Object.fromEntries(openedBinary.map(document => [document.id, document])),
   };
   callbacks.onWorkspaceLoaded?.(result);

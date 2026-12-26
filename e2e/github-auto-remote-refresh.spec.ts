@@ -50,7 +50,7 @@ test('reload shows a folder and files added on another device without logout', a
   });
 
   await page.goto('/app');
-  await page.getByRole('button', { name: 'Активний репозиторій' }).click();
+  await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
   await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
   await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toHaveCount(0);
@@ -94,9 +94,10 @@ test('reload shows a folder and files added on another device without logout', a
 
   await page.reload();
 
-  // The active tab is still the local demonstration note. Freshness must not
-  // depend on a GitHub document tab being active after reload.
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
+  // Signed-in reload lands in GitHub, not the preserved local demo. Freshness
+  // must not depend on a GitHub document tab being active after reload.
+  await expect(page.getByTestId('active-repository-label')).toContainText('notes');
+  await expect(page.getByLabel('Назва нотатки')).toHaveCount(0);
   const folder = page.getByRole('button', { name: 'Нова папка', exact: true });
   await expect(folder).toBeVisible();
   await folder.click();
@@ -178,7 +179,7 @@ test('reload applies clean remote changes and preserves a dirty conflict', async
   });
 
   await page.goto('/app');
-  await page.getByRole('button', { name: 'Активний репозиторій' }).click();
+  await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
   await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toHaveCount(0);
   for (const name of ['README.md', 'clean.md', 'deleted.md']) {
@@ -311,7 +312,7 @@ test('focus, visibility and periodic return checks refresh without reload and de
   };
 
   await page.goto('/app');
-  await page.getByRole('button', { name: 'Активний репозиторій' }).click();
+  await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
   await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
   await expect(page.getByRole('button', { name: 'README.md', exact: true })).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toHaveCount(0);

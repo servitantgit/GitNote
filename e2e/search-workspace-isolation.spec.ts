@@ -42,6 +42,8 @@ test('search results are isolated to the active local or GitHub workspace', asyn
   });
 
   await page.goto('/app');
+  await page.getByRole('button', { name: 'Відкрити локальний робочий простір' }).click();
+  await page.getByRole('button', { name: 'Демонстраційна вкладка.md', exact: true }).click();
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
   await page.locator('.cm-content').fill('# shared needle from local workspace');
   await expect.poll(async () => page.evaluate(async () => {

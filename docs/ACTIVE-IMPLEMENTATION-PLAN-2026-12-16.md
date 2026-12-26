@@ -2,7 +2,7 @@
 
 **Status:** Active execution plan. This document replaces earlier competing execution/refactor plans for the current work sequence.
 **Repository:** `servitantgit/GitNote`, target branch `main`
-**Product boundary:** local workspace and GitHub-backed workspaces are equally first-class, independent workspaces. Browser storage for a GitHub workspace is its local cache/working area; the local workspace is a separate persistent workspace.
+**Product boundary (priority corrected 2026-12-26):** GitHub-backed workspaces are primary; local workspace is secondary/explicit while signed in, independent and preserved. Browser storage for a GitHub workspace is its local cache/working area; the local workspace is a separate persistent workspace.
 **Scope rule:** complete stages in order. Do not start unrelated refactors or expand scope without explicit approval.
 
 ## Stage 3 — Close open stage documents (P1)

@@ -260,3 +260,75 @@ describe('initializeApplicationWorkspace', () => {
   });
 
 });
+
+describe('GitHub-first startup priority', () => {
+  const githubRepository: WorkspaceRepository = {
+    id: 'github:owner/notes#main', owner: 'owner', name: 'notes',
+    defaultBranch: 'main', selectedBranch: 'main', updatedAt: 20,
+  };
+  const localTab: WorkspaceTab = {
+    id: 'note:note-1', repositoryId: 'local-workspace', branch: 'main',
+    documentType: 'note', documentId: 'note-1', noteId: 'note-1', title: 'Welcome', openedAt: 10,
+  };
+  const githubTab: WorkspaceTab = {
+    id: 'note:github-note', repositoryId: githubRepository.id, branch: 'main',
+    documentType: 'note', documentId: 'github-note', noteId: 'github-note', title: 'GitHub', openedAt: 5,
+  };
+  const staleLocalSnapshot: WorkspaceSnapshot = {
+    repositories: [localRepository, githubRepository],
+    tabs: [localTab, githubTab],
+    activeRepositoryId: 'local-workspace',
+    activeTabId: localTab.id,
+  };
+
+  it('lands in GitHub, not stale local, on signed-in startup and lists the GitHub tree', async () => {
+    const commands = createCommands(staleLocalSnapshot);
+    const dependencies = createDependencies({
+      preferGitHubWorkspace: true,
+      loadWorkspace: vi.fn().mockResolvedValue(staleLocalSnapshot),
+      listWorkspaceTree: vi.fn().mockResolvedValue([{ id: 'github-file' } as never]),
+    });
+
+    const result = await initializeApplicationWorkspace(commands, dependencies);
+
+    expect(commands.getSnapshot().activeRepositoryId).toBe(githubRepository.id);
+    expect(commands.getSnapshot().activeTabId).toBe(githubTab.id);
+    expect(commands.getSnapshot().tabs).toEqual([localTab, githubTab]);
+    expect(dependencies.listWorkspaceTree).toHaveBeenCalledWith(githubRepository.id);
+    expect(result?.fileNodes).toEqual([{ id: 'github-file' }]);
+  });
+
+  it('keeps local active on signed-out startup', async () => {
+    const commands = createCommands(staleLocalSnapshot);
+    const dependencies = createDependencies({
+      preferGitHubWorkspace: false,
+      loadWorkspace: vi.fn().mockResolvedValue(staleLocalSnapshot),
+    });
+
+    await initializeApplicationWorkspace(commands, dependencies);
+
+    expect(commands.getSnapshot().activeRepositoryId).toBe('local-workspace');
+    expect(commands.getSnapshot().activeTabId).toBe(localTab.id);
+    expect(dependencies.listWorkspaceTree).toHaveBeenCalledWith('local-workspace');
+  });
+
+  it('leaves no repository active on signed-in startup without GitHub, preserving local tabs for explicit entry', async () => {
+    const localOnlySnapshot: WorkspaceSnapshot = {
+      repositories: [localRepository], tabs: [localTab],
+      activeRepositoryId: 'local-workspace', activeTabId: localTab.id,
+    };
+    const commands = createCommands(localOnlySnapshot);
+    const dependencies = createDependencies({
+      preferGitHubWorkspace: true,
+      loadWorkspace: vi.fn().mockResolvedValue(localOnlySnapshot),
+    });
+
+    await initializeApplicationWorkspace(commands, dependencies);
+
+    expect(commands.getSnapshot().activeRepositoryId).toBeNull();
+    expect(commands.getSnapshot().activeTabId).toBeNull();
+    expect(commands.getSnapshot().repositories).toEqual([localRepository]);
+    expect(commands.getSnapshot().tabs).toEqual([localTab]);
+    expect(dependencies.listWorkspaceTree).toHaveBeenCalledWith('');
+  });
+});

@@ -1,7 +1,7 @@
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import type { WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { WorkingTreeChange } from '../../core/domain/working-tree';
-import { isPristineWelcomeNote } from '../welcome-note';
+import { isPristineDemonstrationNote, isPristineWelcomeNote } from '../welcome-note';
 
 export type ApplicationLogoutSaveState = 'loading' | 'saved' | 'pending' | 'saving' | 'error';
 
@@ -15,6 +15,13 @@ export interface ApplicationLogoutState {
   githubConnectionOpen: boolean;
   workspace: WorkspaceSnapshot | null;
   notes: DocumentRecord[];
+  /**
+   * Notes whose latest edit exists only in this window (pending autosave,
+   * paused stale-window conflict or failed save). Stored/autosaved local
+   * notes are deliberately absent: their mere existence, title, timestamp,
+   * index entry or legacy syncState is not unsaved work.
+   */
+  unsavedNoteIds?: readonly string[];
 }
 
 export interface ApplicationLogoutConfirmation {
@@ -125,8 +132,13 @@ export function createApplicationLogoutController(
           ...state.notes.map(note => note.repositoryId),
           ...binaryMetas.map(document => document.repositoryId),
         ].filter(repositoryId => mode === 'all' || repositoryId !== dependencies.localRepositoryId));
-        // Startup creates this untouched placeholder automatically. It is not user work and is recreated when needed.
-        const workingTreeNotes = state.notes.filter(note => !isPristineWelcomeNote(note, dependencies.localRepositoryId));
+        // Startup creates untouched welcome/demo placeholders automatically.
+        // They are not user work, are recreated when needed, and must never
+        // be reported as unsaved or as local data loss.
+        const workingTreeNotes = state.notes.filter(note => (
+          !isPristineWelcomeNote(note, dependencies.localRepositoryId)
+          && !isPristineDemonstrationNote(note, dependencies.localRepositoryId)
+        ));
         const repositoryIdList = [...repositoryIds];
         const changesByRepository = await Promise.all(
           repositoryIdList.map(repositoryId => dependencies.readWorkingTree(repositoryId, workingTreeNotes)),
@@ -138,42 +150,50 @@ export function createApplicationLogoutController(
         const listedDocumentIds = new Set(
           changesByRepository.flatMap(changes => changes.map(change => change.documentId).filter((id): id is string => Boolean(id))),
         );
-        const unsavedDocumentIds = new Set(listedDocumentIds);
+        const genuinelyUnsavedLocalIds = new Set<string>(
+          (state.unsavedNoteIds ?? []).filter(id => state.notes.some(note => (
+            note.id === id && note.repositoryId === dependencies.localRepositoryId
+          ))),
+        );
         // A dirty binary viewer edit may not be in the Working Tree yet; it is
         // still data the logout would delete, so name it under its repository.
+        // For the local workspace this is the only binary state that counts
+        // as unsaved on GitHub logout: a stored local document does not.
         const extraBinaryByRepository = new Map<string, string[]>();
+        const unsavedLocalBinaryLabels: string[] = [];
         let unpublishedChangeCount = changesByRepository.reduce(
           (total, changes, index) => total + (repositoryIdList[index] === dependencies.localRepositoryId ? 0 : changes.length),
           0,
         );
         for (const [id, binaryState] of Object.entries(state.binaryUiState)) {
           if (!binaryState.dirty && binaryState.saveState !== 'error') continue;
-          unsavedDocumentIds.add(id);
-          if (listedDocumentIds.has(id)) continue;
           const binary = binaryMetas.find(document => document.id === id);
           const repositoryId = binary?.repositoryId ?? dependencies.localRepositoryId;
           const isLocal = repositoryId === dependencies.localRepositoryId;
+          if (isLocal) genuinelyUnsavedLocalIds.add(id);
+          if (listedDocumentIds.has(id)) continue;
           const path = binary?.path ?? binary?.title ?? 'документ без назви';
-          if (isLocal && mode === 'github') continue;
           const label = isLocal
             ? (binary?.title ? `• «${binary.title}» — ${path}` : `• ${path}`)
             : `• змінено, ще не збережено: ${path}${titleSuffix(path, binary?.title)}`;
-          extraBinaryByRepository.set(repositoryId, [...(extraBinaryByRepository.get(repositoryId) ?? []), label]);
+          if (isLocal && mode === 'github') {
+            unsavedLocalBinaryLabels.push(label);
+          } else {
+            extraBinaryByRepository.set(repositoryId, [...(extraBinaryByRepository.get(repositoryId) ?? []), label]);
+          }
           if (!isLocal) unpublishedChangeCount += 1;
         }
-        const orderedRepositoryIds = [
+        const githubRepositoryIds = [
           ...repositoryIdList.filter(id => id !== dependencies.localRepositoryId),
-          ...repositoryIdList.filter(id => id === dependencies.localRepositoryId),
-          ...[...extraBinaryByRepository.keys()].filter(id => !repositoryIdList.includes(id)),
+          ...[...extraBinaryByRepository.keys()].filter(id => id !== dependencies.localRepositoryId && !repositoryIdList.includes(id)),
         ];
-        const changeGroups = orderedRepositoryIds.flatMap(repositoryId => {
+        const githubGroups = githubRepositoryIds.flatMap(repositoryId => {
           const index = repositoryIdList.indexOf(repositoryId);
-          const isLocal = repositoryId === dependencies.localRepositoryId;
           const labels = [
             ...(index >= 0 ? changesByRepository[index].map(change => changeLabel(
               change,
               change.documentId ? titleByDocumentId.get(change.documentId) : undefined,
-              isLocal,
+              false,
             )) : []),
             ...(extraBinaryByRepository.get(repositoryId) ?? []),
           ];
@@ -181,37 +201,78 @@ export function createApplicationLogoutController(
             ? [{ label: repositoryLabel(repositoryId, state.workspace, dependencies.localRepositoryId), labels }]
             : [];
         });
-        const totalListedChanges = changeGroups.reduce((total, group) => total + group.labels.length, 0);
+        const localIndex = repositoryIdList.indexOf(dependencies.localRepositoryId);
+        const localDataLabels = mode === 'all' ? [
+          ...(localIndex >= 0 ? changesByRepository[localIndex].map(change => {
+            const label = changeLabel(
+              change,
+              change.documentId ? titleByDocumentId.get(change.documentId) : undefined,
+              true,
+            );
+            return change.documentId && genuinelyUnsavedLocalIds.has(change.documentId)
+              ? `${label} (останні правки ще не збережено навіть у браузері)`
+              : label;
+          }) : []),
+          ...(extraBinaryByRepository.get(dependencies.localRepositoryId) ?? []),
+        ] : [];
+        const unsavedLocalNoteLabels = mode === 'github'
+          ? state.notes
+            .filter(note => genuinelyUnsavedLocalIds.has(note.id))
+            .map(note => note.path ? `• «${note.title}» — ${note.path}` : `• «${note.title}»`)
+          : [];
+        const unsavedLocalLabels = [...unsavedLocalNoteLabels, ...unsavedLocalBinaryLabels];
+        const groups = [
+          ...(githubGroups.length ? [{ label: 'Що саме зникне', labels: githubGroups.flatMap(group => [`${group.label}:`, ...group.labels]) }] : []),
+          ...(unsavedLocalLabels.length ? [{ label: 'Незбережені локальні правки', labels: unsavedLocalLabels }] : []),
+          ...(localDataLabels.length ? [{ label: 'Локальні дані цього браузера, які буде очищено', labels: localDataLabels }] : []),
+        ];
+        const totalListedChanges = groups.reduce((total, group) => total + group.labels.filter(label => label.startsWith('•')).length, 0);
         let shownChanges = 0;
-        const changeList = changeGroups.flatMap(group => {
-          const shown = group.labels.slice(0, Math.max(0, MAX_LISTED_CHANGES - shownChanges));
-          shownChanges += shown.length;
-          return shown.length ? [`${group.label}:`, ...shown] : [];
+        const changeList = groups.flatMap(group => {
+          const shown: string[] = [];
+          for (const label of group.labels) {
+            if (label.startsWith('•')) {
+              if (shownChanges >= MAX_LISTED_CHANGES) continue;
+              shownChanges += 1;
+            }
+            shown.push(label);
+          }
+          return shown.some(label => label.startsWith('•')) ? [`${group.label}:`, ...shown] : [];
         });
         if (totalListedChanges > shownChanges) {
           changeList.push(remainingChangesLabel(totalListedChanges - shownChanges));
         }
         const attachmentCount = await dependencies.countAttachments(mode);
-        const hasUnsavedData = unsavedDocumentIds.size > 0 || totalListedChanges > 0 || attachmentCount > 0;
+        const unsavedLocalCount = genuinelyUnsavedLocalIds.size;
+        const hasLocalDataToClear = mode === 'all' && (localDataLabels.length > 0 || attachmentCount > 0);
         const details = [
           unpublishedChangeCount ? 'Змін ще не збережено на GitHub: ' + unpublishedChangeCount + '. Після виходу вони зникнуть назавжди.' : '',
-          changeList.length ? 'Що саме зникне:\n' + changeList.join('\n') : '',
+          changeList.length ? changeList.join('\n') : '',
+          mode === 'all' && unsavedLocalCount
+            ? 'З локальних даних вище ще не збережено навіть у браузері: ' + unsavedLocalCount + '.'
+            : '',
           attachmentCount ? 'Вкладень, які зараз зберігаються лише в браузері: ' + attachmentCount + '.' : '',
           mode === 'github'
-            ? 'Буде очищено кеш і незбережені зміни GitHub-просторів у цьому браузері. Локальний робочий простір залишиться на цьому пристрої. Вміст репозиторіїв GitHub не змінюється.'
+            ? unsavedLocalCount
+              ? 'Локальні правки вище існують тільки в цьому вікні й зникнуть; уже збережений локальний робочий простір залишиться на цьому пристрої. Кеш GitHub-просторів буде очищено, вміст репозиторіїв GitHub не змінюється.'
+              : 'Буде очищено кеш і незбережені зміни GitHub-просторів у цьому браузері. Локальний робочий простір залишиться на цьому пристрої. Вміст репозиторіїв GitHub не змінюється.'
             : 'Після підтвердження буде очищено локальні документи, Blobs, індекси, manifests, Git-базові версії та стан робочого простору. Вміст репозиторіїв GitHub не змінюється.',
         ].filter(Boolean).join('\n\n');
         const confirmed = await dependencies.requestConfirmation({
           title: mode === 'github' ? 'Вийти з GitHub?' : 'Вийти й очистити всі дані?',
-          message: unpublishedChangeCount
-            ? 'Є зміни, які ще не збережено на GitHub. Якщо продовжити, їх буде видалено з цього браузера назавжди.'
-            : hasUnsavedData
-              ? mode === 'github'
-                ? 'Кеш GitHub-просторів буде видалено з цього браузера. Локальний робочий простір залишиться.'
-                : 'Є локальні дані, яких немає на GitHub. Якщо продовжити, їх буде видалено з цього браузера назавжди.'
-              : mode === 'github'
-                ? 'Завершити сеанс GitHub? Локальний робочий простір залишиться на цьому пристрої.'
-                : 'Завершити сеанс і очистити всі локальні дані GitNotes?',
+          message: unpublishedChangeCount && unsavedLocalCount
+            ? 'Є зміни, які ще не збережено на GitHub, і локальні правки, які ще не збережено навіть у цьому браузері. Якщо продовжити, вони зникнуть назавжди.'
+            : unpublishedChangeCount
+              ? 'Є зміни, які ще не збережено на GitHub. Якщо продовжити, їх буде видалено з цього браузера назавжди.'
+              : unsavedLocalCount && mode === 'github'
+                ? 'Є локальні правки, які ще не збережено навіть у цьому браузері. Якщо продовжити, вони зникнуть; уже збережений локальний простір залишиться.'
+                : hasLocalDataToClear
+                  ? 'Є локальні дані цього браузера, яких немає на GitHub. Якщо продовжити, їх буде видалено назавжди.'
+                  : attachmentCount && mode === 'github'
+                    ? 'Кеш GitHub-просторів і вкладення, які зберігаються лише в цьому браузері, буде видалено. Локальний робочий простір залишиться.'
+                    : mode === 'github'
+                      ? 'Завершити сеанс GitHub? Локальний робочий простір залишиться на цьому пристрої.'
+                      : 'Завершити сеанс і очистити всі локальні дані GitNotes?',
           details,
           confirmLabel: mode === 'github' ? 'Вийти з GitHub' : 'Вийти й очистити всі дані',
           danger: true,

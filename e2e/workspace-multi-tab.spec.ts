@@ -1,5 +1,4 @@
 import { expect, test, type Page } from '@playwright/test';
-import { authenticateTestUser } from './authenticated-workspace';
 
 async function createNote(page: Page, name: string) {
   const trigger = page.locator('.create-menu > button[aria-label="Створити"]');
@@ -13,12 +12,10 @@ async function createNote(page: Page, name: string) {
 
 test('shared tabs merge across browser tabs while active tab stays per-window', async ({ context }) => {
   const first = await context.newPage();
-  await authenticateTestUser(first);
   await first.goto('/app');
   await expect(first.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
 
   const second = await context.newPage();
-  await authenticateTestUser(second);
   await second.goto('/app');
   await expect(second.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
 
@@ -52,11 +49,9 @@ async function storedNoteContent(page: Page, title: string): Promise<string | nu
 
 test('a stale window cannot silently overwrite a newer note version', async ({ context }) => {
   const first = await context.newPage();
-  await authenticateTestUser(first);
   await first.goto('/app');
   await expect(first.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
   const second = await context.newPage();
-  await authenticateTestUser(second);
   await second.goto('/app');
   await expect(second.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
 
@@ -105,11 +100,9 @@ test('a stale window cannot silently overwrite a newer note version', async ({ c
 
 test('a stale window cannot silently overwrite a newer TXT document', async ({ context }) => {
   const first = await context.newPage();
-  await authenticateTestUser(first);
   await first.goto('/app');
   await expect(first.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
   const second = await context.newPage();
-  await authenticateTestUser(second);
   await second.goto('/app');
   await expect(second.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
 

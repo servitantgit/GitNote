@@ -68,6 +68,40 @@ export function projectLocalWorkspaceSnapshot(
   };
 }
 
+/**
+ * Signed-in startup/login priority: GitHub is the primary workspace and the
+ * persistent local workspace is secondary. A stale active local selection
+ * from before sign-in (or from an explicit local visit in a previous page
+ * load) must not become the landing workspace again. Local repositories,
+ * tabs and documents are preserved untouched for an explicit switch; when
+ * no GitHub repository is connected yet, no repository is active and the
+ * caller shows the repository picker/create flow instead of local files.
+ */
+export function prioritizeGitHubWorkspaceSnapshot(
+  snapshot: WorkspaceSnapshot,
+  localRepositoryId = 'local-workspace',
+): WorkspaceSnapshot {
+  const githubRepositories = snapshot.repositories.filter(repository => repository.id !== localRepositoryId);
+  if (!githubRepositories.length) {
+    return { ...snapshot, activeRepositoryId: null, activeTabId: null };
+  }
+  const activeGitHubRepository = githubRepositories.find(repository => repository.id === snapshot.activeRepositoryId);
+  const chosenRepository = activeGitHubRepository ?? githubRepositories.reduce((latest, repository) => (
+    (repository.updatedAt ?? 0) >= (latest.updatedAt ?? 0) ? repository : latest
+  ));
+  const activeTab = snapshot.tabs.find(tab => tab.id === snapshot.activeTabId);
+  const chosenTab = activeTab?.repositoryId === chosenRepository.id
+    ? activeTab
+    : snapshot.tabs
+      .filter(tab => tab.repositoryId === chosenRepository.id)
+      .reduce<WorkspaceTab | null>((latest, tab) => (!latest || tab.openedAt >= latest.openedAt ? tab : latest), null);
+  return {
+    ...snapshot,
+    activeRepositoryId: chosenRepository.id,
+    activeTabId: chosenTab?.id ?? null,
+  };
+}
+
 export interface WorkspaceTombstone { id: string; closedAt: number; }
 
 export interface WorkspaceSnapshot {
@@ -131,12 +165,19 @@ export function mergeWorkspaceSnapshots(
   return {
     repositories: [...repositories.values()],
     tabs: mergedTabs,
-    activeRepositoryId: incoming.activeRepositoryId
-      && repositories.has(incoming.activeRepositoryId)
-      ? incoming.activeRepositoryId : mergedTabs[0]?.repositoryId ?? null,
-    activeTabId: incoming.activeTabId
-      && mergedTabs.some(tab => tab.id === incoming.activeTabId)
-      ? incoming.activeTabId : mergedTabs[0]?.id ?? null,
+    // An explicit null is a real per-window state (signed in, repository
+    // picker not chosen yet; or active repository removed). Do not let the
+    // shared merge silently reactivate the first tab's repository — that
+    // would resurrect the secondary local workspace after GitHub-first
+    // startup. Only an invalid non-null selection falls back to a tab.
+    activeRepositoryId: incoming.activeRepositoryId === null
+      ? null
+      : repositories.has(incoming.activeRepositoryId)
+        ? incoming.activeRepositoryId : mergedTabs[0]?.repositoryId ?? null,
+    activeTabId: incoming.activeTabId === null
+      ? null
+      : mergedTabs.some(tab => tab.id === incoming.activeTabId)
+        ? incoming.activeTabId : mergedTabs[0]?.id ?? null,
     closedTabs: closedTabs.filter(t => !mergedTabs.some(tab => tab.id === t.id)),
     removedRepositories: removedRepositories.filter(t => !repositories.has(t.id)),
   };
@@ -227,6 +268,16 @@ export class WorkspaceManager {
   activateRepository(repositoryId: string): void {
     if (!this.repositories.has(repositoryId)) throw new Error(`Unknown repository: ${repositoryId}`);
     this.activeRepositoryId = repositoryId;
+    const activeTab = this.tabs.find(tab => tab.id === this.activeTabId);
+    if (activeTab?.repositoryId !== repositoryId) {
+      // Landing in a workspace means landing in its document too, not
+      // leaving the previous workspace's tab on screen above its tree.
+      // Other repositories' tabs stay open and preserved.
+      this.activeTabId = this.tabs
+        .filter(tab => tab.repositoryId === repositoryId)
+        .reduce<WorkspaceTab | null>((latest, tab) => (!latest || tab.openedAt >= latest.openedAt ? tab : latest), null)
+        ?.id ?? null;
+    }
   }
 
   canUseRemote(repositoryId: string, _operation: RemoteOperation): boolean {

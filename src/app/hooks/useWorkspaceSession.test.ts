@@ -39,16 +39,29 @@ describe('useWorkspaceSession', () => {
     expect([...result.current.inactiveTabIds]).toEqual(['a-note']);
   });
 
-  it('falls back to the local workspace when no remote session is loaded', () => {
-    const { result } = renderHook(() => useWorkspaceSession());
+  it('falls back to the local workspace only in a signed-out window', () => {
+    const { result } = renderHook(() => useWorkspaceSession(true));
     act(() => result.current.commands.replaceWorkspace(null));
     expect(result.current.activeRepository.id).toBe('local-workspace');
     expect(result.current.activeTab).toBeNull();
     expect(result.current.inactiveTabIds.size).toBe(0);
   });
 
+  it('shows a GitHub placeholder, never local, before signed-in hydration or repository choice', () => {
+    const { result } = renderHook(() => useWorkspaceSession(false));
+    act(() => result.current.commands.replaceWorkspace(null));
+    expect(result.current.activeRepositoryId).toBe('');
+    expect(result.current.activeRepository.name).toBe('Оберіть репозиторій GitHub');
+    act(() => result.current.commands.replaceWorkspace({
+      repositories: [{ id: 'local-workspace', owner: 'local', name: 'Локальний робочий простір', defaultBranch: 'main' }],
+      tabs: [], activeRepositoryId: null, activeTabId: null,
+    }));
+    expect(result.current.activeRepositoryId).toBe('');
+    expect(result.current.activeRepository.name).toBe('Оберіть репозиторій GitHub');
+  });
+
   it('initializes an empty snapshot before registering the local repository on first launch', () => {
-    const { result } = renderHook(() => useWorkspaceSession());
+    const { result } = renderHook(() => useWorkspaceSession(true));
     act(() => {
       result.current.commands.replaceWorkspace({
         repositories: [], tabs: [], activeRepositoryId: null, activeTabId: null,
