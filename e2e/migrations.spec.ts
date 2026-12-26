@@ -276,7 +276,8 @@ test('upgrades a version 6 database with search and remote baseline stores witho
   });
 
   await page.goto('/app');
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Version six note');
+  // One name: header shows the file name, not the legacy stored title.
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('version-six');
   const stored = await readDatabase(page);
   expect(stored.nativeVersion).toBe(160);
   expect(stored.remotePathOperationsStoreExists).toBe(true);
@@ -356,7 +357,7 @@ test('upgrades version 2 notes into VFS files without changing document IDs or c
   });
 
   await page.goto('/app');
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Legacy note');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('legacy-note-legacy-n');
   const stored = await readDatabase(page);
   const note = stored.notes.find(item => item.id === 'legacy-note-v2');
   expect(note).toMatchObject({
@@ -394,7 +395,7 @@ test('upgrades version 3 while preserving the saved workspace and open tab', asy
   });
 
   await page.goto('/app');
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Workspace note');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('workspace-note-legacy-n');
   await expect(page.getByRole('button', { name: 'Активний репозиторій' })).toContainText('Legacy workspace');
   const stored = await readDatabase(page);
   // A-10 merge persistence adds empty tombstone collections; the saved
@@ -450,7 +451,7 @@ test('upgrades version 4 paths safely, resolves duplicate paths and preserves sy
   await page.goto('/app');
   // The app opens the most recently updated note first; all three records are
   // checked below, so this assertion does not depend on insertion order.
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Traversal');
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('traversal-legacy-v4-c');
   const stored = await readDatabase(page);
   const migrated = stored.notes.filter(item => String(item.id).startsWith('legacy-v4-'));
   expect(migrated).toHaveLength(3);

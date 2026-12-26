@@ -199,6 +199,8 @@ export function App() {
     pauseNoteSave,
     resumeNoteSave,
   } = documentSave;
+  const relocationCountRef = useRef(0);
+  const [relocationTick, setRelocationTick] = useState(0);
   const [staleConflicts, setStaleConflicts] = useState<Array<{
     documentId: string;
     kind: 'note' | 'binary';
@@ -861,6 +863,9 @@ export function App() {
   const autosaveReady = saveState !== 'loading';
   useEffect(() => {
     if (!autosaveReady) return;
+    // While a rename/move bumps storage versions, writing would false-stale
+    // against our own relocation; relocationTick reschedules afterwards.
+    if (relocationCountRef.current > 0) return;
     const pendingNotes = notes.filter(note =>
       (dirtyNoteIds.current.has(note.id) || dirtyTitleNoteIds.current.has(note.id))
       && !pausedNoteIdsRef.current.has(note.id));
@@ -884,7 +889,7 @@ export function App() {
     // scheduleAutosave changes saved -> pending -> saving, and depending on
     // those transitions reschedules/invalidates its own write under load,
     // leaving an autosaved note hanging as unsaved forever.
-  }, [autosaveReady, clearDirty, dirtyNoteIds, dirtyTitleNoteIds, notes, pausedNoteIds, pausedNoteIdsRef, scheduleAutosave, writeNoteWithCas]);
+  }, [autosaveReady, clearDirty, dirtyNoteIds, dirtyTitleNoteIds, notes, pausedNoteIds, pausedNoteIdsRef, relocationTick, scheduleAutosave, writeNoteWithCas]);
 
   const createNote = useCallback(async () => {
     if (saveState === 'loading' || !activeRepositoryId) return;
@@ -1158,7 +1163,9 @@ export function App() {
     getContext: () => ({
       activeRepositoryId,
       fileNodes,
-      notes,
+      // Header rename is not modal: context must see edits typed while the
+      // relocation is in flight, not the render that started it.
+      notes: notesRef.current,
       binaryDocuments: binaryDocumentRecords,
       binaryUiState,
       dirtyNoteIds: dirtyNoteIds.current,
@@ -1326,6 +1333,13 @@ export function App() {
       return Promise.all(metadata.map(async meta => ({ ...meta, ...await documentSource.read(meta.id) })));
     },
     readBinaryDocument: (id: string) => binaryDocumentSource.read(id),
+    onRelocationChange: (active: boolean) => {
+      relocationCountRef.current = Math.max(0, relocationCountRef.current + (active ? 1 : -1));
+      if (relocationCountRef.current === 0) setRelocationTick(tick => tick + 1);
+    },
+    onNotesRefreshed: (refreshed: DocumentRecord[]) => {
+      for (const note of refreshed) rememberPersistedVersion(note.id, documentVersionOf(note), true);
+    },
     commands: workspaceSession.commands,
     deleteEditorState: (id: string) => { editorStatesRef.current.delete(id); },
     deleteScrollPosition: (id: string) => { scrollPositionsRef.current.delete(id); },
@@ -1342,7 +1356,7 @@ export function App() {
     dirtyNoteIds, dirtyTitleNoteIds, saveState, workspace, attachmentsNoteId, selectedFolderPath,
     requestWorkspaceCreate, requestWorkspaceRename, requestWorkspaceConfirmation, flushPendingNoteSaves,
     documentSave.invalidatePendingSave, workspaceSession.commands, persistWorkspace, refreshFileNodes,
-    setLinkRewriteProgress, setStorageNotice,
+    setLinkRewriteProgress, setStorageNotice, rememberPersistedVersion,
   ]);
 
   const binaryDocumentOperationsDependencies = useMemo(() => ({
