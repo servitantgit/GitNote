@@ -398,4 +398,30 @@ describe('binary document operations controller', () => {
     expect(cancelled.dependencies.createFolder).not.toHaveBeenCalled();
   });
 
+  it('keep-both skips blocked and whole-name collisions without creating parent folders', async () => {
+    const nodes = [
+      existingNode('Documents/blocker'),
+      existingNode('Documents/Nested/.gitignore'),
+    ];
+    const harness = createHarness({
+      listWorkspaceNodes: vi.fn().mockResolvedValue(nodes),
+      requestChoice: vi.fn()
+        .mockResolvedValueOnce('keep-both')
+        .mockResolvedValueOnce('ok'),
+    });
+    await harness.controller.importExternalFiles([
+      { file: new File(['a'], 'inside.txt'), relativePath: 'blocker/inside.txt' },
+      { file: new File(['b'], '.gitignore'), relativePath: 'Nested/.gitignore' },
+    ], 'Documents');
+
+    expect(harness.dependencies.createFolder).not.toHaveBeenCalled();
+    expect(harness.dependencies.createBinaryDocument).not.toHaveBeenCalled();
+    const report = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
+    expect(report.details).toContain(
+      'Пропущено: Documents/blocker/inside.txt — шлях блокує файл «Documents/blocker»',
+    );
+    expect(report.details).toContain('Пропущено: Documents/Nested/.gitignore');
+    expect(report.details).not.toContain('Не вдалося');
+  });
+
 });

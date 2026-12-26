@@ -460,7 +460,6 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
           });
           continue;
         }
-        await ensureFolder(item.folderPath);
         if (collision && collisionChoice === 'replace') {
           const existing = nodeByKey.get(pathKey(item.path));
           const replaced = await dependencies.replaceWorkspaceFile!(
@@ -492,6 +491,7 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
           destinationPath = unique;
           outcome = 'kept-both';
         }
+        await ensureFolder(item.folderPath);
         const now = Date.now();
         const document: BinaryDocumentRecord = {
           id: crypto.randomUUID(),
