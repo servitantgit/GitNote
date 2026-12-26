@@ -9,6 +9,8 @@ import {
   type DocumentWriteResult,
   type MutableDocumentSource,
 } from '../../core/domain/document-source';
+import { noteTitleFromPath } from '../../core/domain/workspace-rename';
+import { workspacePathName } from '../../core/domain/workspace-file-system';
 import { database, type GitNotesDatabase } from './database';
 import { indexWorkspaceMarkdownNote, removeWorkspaceMarkdownIndexNote } from './workspace-link-index-store';
 
@@ -18,7 +20,7 @@ export class LocalIndexedDbDocumentSource implements MutableDocumentSource {
 
   async list(): Promise<DocumentMeta[]> {
     const notes = await this.database.notes.orderBy('updatedAt').reverse().toArray();
-    return notes.map(({ content: _content, ...meta }) => meta);
+    return notes.map(({ content: _content, ...meta }) => ({ ...meta, title: noteTitleFromPath(meta.path, meta.title || 'Без назви') }));
   }
 
   async read(id: string): Promise<{ content: string; baseSha?: string }> {
@@ -46,7 +48,9 @@ export class LocalIndexedDbDocumentSource implements MutableDocumentSource {
         throw new StaleDocumentWriteError(id, expected, note ?? null);
       }
       if (updates.content !== undefined) note.content = updates.content;
-      if (updates.title !== undefined) note.title = updates.title;
+      // One name: a path-backed note's title is its file name. A separate
+      // title write can never diverge from the path again.
+      note.title = noteTitleFromPath(note.path, updates.title ?? note.title);
       // baseSha belongs to the stored record: a stale window must never roll
       // back the baseline another window committed.
       note.syncState = note.syncState === 'conflict' ? 'conflict' : note.baseSha ? 'dirty' : 'local';
@@ -81,7 +85,7 @@ export class LocalIndexedDbDocumentSource implements MutableDocumentSource {
   }
 
   async create(meta: DocumentMeta, content: string): Promise<void> {
-    const note = { ...meta, content };
+    const note = { ...meta, title: noteTitleFromPath(meta.path, meta.title || 'Без назви'), content };
     if (this.database === database) {
       await database.transaction(
         'rw', database.notes, database.workspaceLinkIndex,
@@ -108,13 +112,13 @@ export class LocalIndexedDbBinaryDocumentSource implements BinaryDocumentSource 
 
   async list(): Promise<Omit<BinaryDocumentRecord, 'content'>[]> {
     const documents = await this.database.binaryDocuments.orderBy('updatedAt').reverse().toArray();
-    return documents.map(({ content: _content, ...meta }) => meta);
+    return documents.map(({ content: _content, ...meta }) => ({ ...meta, title: meta.path ? workspacePathName(meta.path) : meta.title }));
   }
 
   async read(id: string): Promise<BinaryDocumentRecord> {
     const document = await this.database.binaryDocuments.get(id);
     if (!document) throw new Error(`Binary document not found: ${id}`);
-    return document;
+    return document.path ? { ...document, title: workspacePathName(document.path) } : document;
   }
 
   async write(id: string, content: Blob, expected: DocumentVersion): Promise<DocumentWriteResult> {
@@ -139,7 +143,7 @@ export class LocalIndexedDbBinaryDocumentSource implements BinaryDocumentSource 
   }
 
   async create(document: BinaryDocumentRecord): Promise<void> {
-    await this.database.binaryDocuments.add(document);
+    await this.database.binaryDocuments.add(document.path ? { ...document, title: workspacePathName(document.path) } : document);
   }
 }
 

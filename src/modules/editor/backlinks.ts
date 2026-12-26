@@ -1,6 +1,7 @@
 import { markdownLanguage } from '@codemirror/lang-markdown';
 import type { DocumentRecord } from '../../core/domain/document-source';
 import { resolveWorkspaceAssetPath } from '../../core/domain/workspace-file-system';
+import { noteTitleFromPath } from '../../core/domain/workspace-rename';
 import {
   extractLegacyWikiLinkTargets,
   legacyWikiLinkMatchesPath,
@@ -59,6 +60,6 @@ export function findBacklinks(
       return references.markdown.has(targetNote.path!)
         || [...references.wiki].some(target => legacyWikiLinkMatchesPath(target, targetNote.path!));
     })
-    .map(note => ({ id: note.id, title: note.title || 'Без назви', path: note.path! }))
+    .map(note => ({ id: note.id, title: noteTitleFromPath(note.path, note.title || 'Без назви'), path: note.path! }))
     .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
 }

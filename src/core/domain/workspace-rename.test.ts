@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { composeWorkspaceRenameName, splitWorkspaceRenameName } from './workspace-rename';
+import { composeWorkspaceCreateName, composeWorkspaceRenameName, noteTitleFromPath, splitWorkspaceRenameName } from './workspace-rename';
 
 describe('workspace rename name splitting', () => {
   it.each([
@@ -110,5 +110,39 @@ describe('composeWorkspaceRenameName', () => {
     expect(() => composeWorkspaceRenameName({
       originalName: 'data.csv', nodeKind: 'file', baseName: 'data', extension: 'tar..gz', advanced: true,
     })).toThrow('Розширення має бути');
+  });
+});
+
+
+describe('one note name and create names', () => {
+  it('derives the note title from the file name, never a separate title field', () => {
+    expect(noteTitleFromPath('Рахунки/Грудень.md')).toBe('Грудень');
+    expect(noteTitleFromPath('README.markdown')).toBe('README');
+    expect(noteTitleFromPath(undefined)).toBe('Без назви');
+  });
+
+  it('creates notes and office files without doubled or foreign extensions', () => {
+    expect(composeWorkspaceCreateName({ enteredName: 'Рахунок', extension: '.md' }).name).toBe('Рахунок.md');
+    expect(composeWorkspaceCreateName({ enteredName: 'Рахунок.md', extension: '.md' }))
+      .toMatchObject({ name: 'Рахунок.md', removedTypedExtension: true });
+    expect(() => composeWorkspaceCreateName({ enteredName: 'Рахунок.docx', extension: '.md' }))
+      .toThrow('Тут створюється файл .md');
+    expect(() => composeWorkspaceCreateName({ enteredName: 'Рахунок.xlsx', extension: '.docx' }))
+      .toThrow('Тут створюється файл .docx');
+    expect(composeWorkspaceCreateName({ enteredName: 'Звіт 2026.12', extension: '.md' }).name)
+      .toBe('Звіт 2026.12.md');
+    expect(() => composeWorkspaceCreateName({ enteredName: '.md', extension: '.md' })).toThrow('лише з розширення');
+  });
+
+  it('validates folder create names with the shared validator', () => {
+    expect(composeWorkspaceCreateName({ enteredName: 'Reports.2026', extension: null }).name).toBe('Reports.2026');
+    expect(() => composeWorkspaceCreateName({ enteredName: 'CON', extension: null })).toThrow('службова назва Windows');
+    expect(() => composeWorkspaceCreateName({ enteredName: 'Рахунки.', extension: null })).toThrow('закінчуватися крапкою');
+  });
+
+  it('rejects Windows-unsafe advanced extensions through the final name', () => {
+    expect(() => composeWorkspaceRenameName({
+      originalName: 'data.csv', nodeKind: 'file', baseName: 'data', extension: 't:sv', advanced: true,
+    })).toThrow('Windows');
   });
 });

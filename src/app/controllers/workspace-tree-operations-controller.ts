@@ -3,10 +3,12 @@ import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/doc
 import { workspaceTabDocumentId } from '../../core/domain/workspace';
 import type { WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { RemoteMarkdownLinkRewrite, RemoteMarkdownLinkRewriteProgress } from '../services/scan-remote-markdown-link-rewrites';
-import { splitWorkspaceRenameName, type WorkspaceRenameResult } from '../../core/domain/workspace-rename';
+import { noteTitleFromPath, splitWorkspaceRenameName, type WorkspaceRenameResult } from '../../core/domain/workspace-rename';
 import { classifySensitiveWorkspacePath } from '../../core/domain/sensitive-path';
 import {
+  findWorkspaceNameCollision,
   parentWorkspacePath,
+  workspaceNameCollisionKey,
   validateWorkspaceName,
   workspacePathName,
   type WorkspaceFileNode,
@@ -50,7 +52,7 @@ export interface PreparedRemoteMarkdownLinkRewrite {
 export interface WorkspaceTreeOperationsDependencies {
   localRepositoryId?: string;
   getContext(): WorkspaceTreeOperationsContext;
-  requestPrompt(options: { title: string; label: string; initialValue: string; placeholder?: string; details?: string; confirmLabel: string }): Promise<string | null>;
+  requestCreate(options: import('../../modules/workspace/WorkspaceActionDialog').WorkspaceCreateDialogOptions): Promise<string | null>;
   requestRename(options: {
     title: string;
     originalName: string;
@@ -136,6 +138,12 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       const knownIds = new Set(merged.map(note => note.id));
       return [...merged, ...refreshedNotes.filter(note => !knownIds.has(note.id))];
     });
+    for (const note of context.notes) {
+      const nextPath = note.path ? pathChanges.get(note.path) : undefined;
+      if (nextPath && context.workspace?.tabs.some(tab => tab.id === `note:${note.id}`)) {
+        dependencies.commands.updateTab(`note:${note.id}`, { title: noteTitleFromPath(nextPath) });
+      }
+    }
     for (const document of Object.values(context.binaryDocuments)) {
       const nextPath = document.path ? pathChanges.get(document.path) : undefined;
       if (nextPath && context.workspace?.tabs.some(tab => tab.id === `binary:${document.id}`)) {
@@ -245,11 +253,16 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
 
   const createFolder = async (): Promise<void> => {
     const context = dependencies.getContext();
-    const name = await dependencies.requestPrompt({
+    const name = await dependencies.requestCreate({
       title: 'Створити папку',
       label: 'Назва папки',
       initialValue: '',
-      details: `Розташування: ${context.selectedFolderPath || 'Корінь робочого простору'}`,
+      placeholder: 'Наприклад, Рахунки',
+      targetFolder: context.selectedFolderPath,
+      extension: null,
+      siblingNames: context.fileNodes
+        .filter(node => node.parentPath === context.selectedFolderPath)
+        .map(node => node.name),
       confirmLabel: 'Створити',
     });
     if (name === null) return;
@@ -284,9 +297,39 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
     });
     if (entered === null) return;
     try {
-      let name = validateWorkspaceName(entered.name);
+      await performRename(node, entered.name, entered.advanced, isMarkdownNote);
+    } catch (error) {
+      dependencies.setStorageError(error instanceof Error ? error.message : 'Не вдалося перейменувати елемент.');
+    }
+  };
+
+  /**
+   * Header title rename: same machinery as tree rename, but the error is
+   * returned for inline display instead of the global storage banner.
+   * Returns null on success (including an unchanged name).
+   */
+  const renameTreeNodeTo = async (node: WorkspaceFileNode, enteredName: string): Promise<string | null> => {
+    const context = dependencies.getContext();
+    const isMarkdownNote = Boolean(node.documentId && context.notes.some(note => note.id === node.documentId));
+    try {
+      const completed = await performRename(node, enteredName, false, isMarkdownNote);
+      return completed ? null : 'Перейменування скасовано.';
+    } catch (error) {
+      return error instanceof Error ? error.message : 'Не вдалося перейменувати елемент.';
+    }
+  };
+
+  const performRename = async (
+    node: WorkspaceFileNode,
+    enteredName: string,
+    advanced: boolean,
+    isMarkdownNote: boolean,
+  ): Promise<boolean> => {
+    const originalParts = splitWorkspaceRenameName(node.name, node.kind);
+    {
+      let name = validateWorkspaceName(enteredName);
       const context = dependencies.getContext();
-      if (!entered.advanced && node.kind === 'file') {
+      if (!advanced && node.kind === 'file') {
         const nextParts = splitWorkspaceRenameName(name, node.kind);
         if (originalParts.wholeNameProtected && name !== node.name) {
           throw new Error('Ця назва сама визначає тип файла. Щоб змінити її, увімкніть «Змінити розширення».');
@@ -302,19 +345,29 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
           throw new Error(`Файл нотатки має залишатися у форматі ${originalParts.suffix || '.md'}.`);
         }
       }
-      if (name !== node.name && context.fileNodes.some(item => item.parentPath === node.parentPath && item.path !== node.path && item.name === name)) {
-        throw new Error(`У цій папці вже є елемент «${name}». Виберіть іншу назву.`);
+      const collision = name !== node.name
+        ? findWorkspaceNameCollision(
+          name,
+          context.fileNodes
+            .filter(item => item.parentPath === node.parentPath && item.path !== node.path)
+            .map(item => item.name),
+        )
+        : null;
+      if (collision) {
+        throw new Error(collision === name
+          ? `У цій папці вже є елемент «${name}». Виберіть іншу назву.`
+          : `У цій папці вже є «${collision}». Назви, що відрізняються лише регістром літер або формою Unicode, вважаються однаковими.`);
       }
       const parentPath = parentWorkspacePath(node.path);
       const nextPath = parentPath ? `${parentPath}/${name}` : name;
-      if (nextPath === node.path) return;
+      if (nextPath === node.path) return true;
       const pathChanges = buildPathChanges(context.fileNodes, node.path, nextPath);
       const sensitive = await confirmNewlySensitive(pathChanges);
-      if (!sensitive.allowed) return;
+      if (!sensitive.allowed) return false;
       await dependencies.flushPendingNoteSaves();
       dependencies.setStorageNotice(null);
       const prepared = await prepareLinkRewrites(context.activeRepositoryId, pathChanges);
-      if (!prepared) return;
+      if (!prepared) return false;
       const relocation = await dependencies.rename(context.activeRepositoryId, node.path, name);
       const updatedNotePaths = relocation?.updatedNotePaths ?? [];
       try {
@@ -325,8 +378,7 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       }
       noticeNewlySensitiveLocal(sensitive.newlySensitive);
       dependencies.setStorageError(null);
-    } catch (error) {
-      dependencies.setStorageError(error instanceof Error ? error.message : 'Не вдалося перейменувати елемент.');
+      return true;
     }
   };
 
@@ -335,6 +387,17 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       const target = targetParentPath ? `${targetParentPath}/${node.name}` : node.name;
       if (target === node.path) return;
       const context = dependencies.getContext();
+      const collision = findWorkspaceNameCollision(
+        node.name,
+        context.fileNodes
+          .filter(item => item.parentPath === targetParentPath && item.path !== node.path)
+          .map(item => item.name),
+      );
+      if (collision) {
+        throw new Error(collision === node.name
+          ? `Переміщення скасовано: у папці призначення вже є «${collision}».`
+          : `Переміщення скасовано: у папці призначення вже є «${collision}». Назви, що відрізняються лише регістром літер або формою Unicode, вважаються однаковими.`);
+      }
       const pathChanges = buildPathChanges(context.fileNodes, node.path, target);
       const sensitive = await confirmNewlySensitive(pathChanges);
       if (!sensitive.allowed) return;
@@ -374,9 +437,15 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       if (roots.some(node => node.kind === 'folder' && (targetParentPath === node.path || targetParentPath.startsWith(node.path + '/')))) {
         throw new Error('Не можна перемістити папку в себе або у власну підпапку.');
       }
-      const destinationNames = new Set(context.fileNodes.filter(node => node.parentPath === targetParentPath).map(node => node.name));
-      const collisions = roots.filter(node => destinationNames.has(node.name));
-      const duplicateNames = roots.map(node => node.name).filter((name, index, names) => names.indexOf(name) !== index);
+      const rootIds = new Set(roots.map(node => node.id));
+      const destinationNames = context.fileNodes
+        .filter(node => node.parentPath === targetParentPath && !rootIds.has(node.id))
+        .map(node => node.name);
+      const collisions = roots.filter(node => findWorkspaceNameCollision(node.name, destinationNames));
+      const duplicateNames = roots
+        .map(node => node.name)
+        .filter((name, index, names) => names.findIndex(other =>
+          workspaceNameCollisionKey(other) === workspaceNameCollisionKey(name)) !== index);
       if (collisions.length || duplicateNames.length) {
         throw new Error(`Переміщення скасовано: у папці призначення вже є або повторюються назви: ${[...new Set([...collisions.map(node => node.name), ...duplicateNames])].join(', ')}. Жоден елемент не переміщено.`);
       }
@@ -566,5 +635,5 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
     }
   };
 
-  return { createFolder, renameTreeNode, moveTreeNode, moveTreeNodes, deleteTreeNode, deleteTreeNodes };
+  return { createFolder, renameTreeNode, renameTreeNodeTo, moveTreeNode, moveTreeNodes, deleteTreeNode, deleteTreeNodes };
 }

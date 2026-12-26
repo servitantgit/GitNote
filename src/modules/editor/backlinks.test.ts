@@ -46,7 +46,7 @@ describe('findBacklinks', () => {
       '[[../Notes/Printer jam]]',
     ].join('\n'));
     expect(findBacklinks([target, source], target)).toEqual([
-      { id: 'source', title: 'Legacy source', path: 'Archive/Source.md' },
+      { id: 'source', title: 'Source', path: 'Archive/Source.md' },
     ]);
   });
 

@@ -2,6 +2,8 @@ import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/doc
 import type { WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { WorkingTreeChange } from '../../core/domain/working-tree';
 import { isPristineDemonstrationNote, isPristineWelcomeNote } from '../welcome-note';
+import { noteTitleFromPath } from '../../core/domain/workspace-rename';
+import { workspacePathName } from '../../core/domain/workspace-file-system';
 
 export type ApplicationLogoutSaveState = 'loading' | 'saved' | 'pending' | 'saving' | 'error';
 
@@ -144,8 +146,8 @@ export function createApplicationLogoutController(
           repositoryIdList.map(repositoryId => dependencies.readWorkingTree(repositoryId, workingTreeNotes)),
         );
         const titleByDocumentId = new Map<string, string>([
-          ...state.notes.map(note => [note.id, note.title] as const),
-          ...binaryMetas.map(document => [document.id, document.title] as const),
+          ...state.notes.map(note => [note.id, noteTitleFromPath(note.path, note.title)] as const),
+          ...binaryMetas.map(document => [document.id, document.path ? workspacePathName(document.path) : document.title] as const),
         ]);
         const listedDocumentIds = new Set(
           changesByRepository.flatMap(changes => changes.map(change => change.documentId).filter((id): id is string => Boolean(id))),
@@ -173,9 +175,10 @@ export function createApplicationLogoutController(
           if (isLocal) genuinelyUnsavedLocalIds.add(id);
           if (listedDocumentIds.has(id)) continue;
           const path = binary?.path ?? binary?.title ?? 'документ без назви';
+          const binaryTitle = binary?.path ? workspacePathName(binary.path) : binary?.title;
           const label = isLocal
-            ? (binary?.title ? `• «${binary.title}» — ${path}` : `• ${path}`)
-            : `• змінено, ще не збережено: ${path}${titleSuffix(path, binary?.title)}`;
+            ? (binaryTitle ? `• «${binaryTitle}» — ${path}` : `• ${path}`)
+            : `• змінено, ще не збережено: ${path}${titleSuffix(path, binaryTitle)}`;
           if (isLocal && mode === 'github') {
             unsavedLocalBinaryLabels.push(label);
           } else {
@@ -218,7 +221,7 @@ export function createApplicationLogoutController(
         const unsavedLocalNoteLabels = mode === 'github'
           ? state.notes
             .filter(note => genuinelyUnsavedLocalIds.has(note.id))
-            .map(note => note.path ? `• «${note.title}» — ${note.path}` : `• «${note.title}»`)
+            .map(note => note.path ? `• «${noteTitleFromPath(note.path, note.title)}» — ${note.path}` : `• «${note.title}»`)
           : [];
         const unsavedLocalLabels = [...unsavedLocalNoteLabels, ...unsavedLocalBinaryLabels];
         const groups = [

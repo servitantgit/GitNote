@@ -162,7 +162,7 @@ async function createNoteFromMenu(page: import('@playwright/test').Page, name = 
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
   await page.getByRole('menuitem', { name: 'Створити нотатку' }).click();
   const createDialog = page.getByRole('dialog', { name: 'Створити нотатку' });
-  await createDialog.getByLabel('Назва файлу').fill(name);
+  await createDialog.getByLabel('Назва нотатки').fill(name);
   await createDialog.getByRole('button', { name: 'Створити' }).click();
   await expect(tabs).toHaveCount(previousTabCount + 1);
 }
@@ -305,8 +305,14 @@ test('creates blank DOCX, XLSX and PPTX files in the workspace', async ({ page }
     await trigger.click();
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
     await page.getByRole('menuitem', { name: item.label }).click();
-    const createDialog = page.getByRole('dialog', { name: 'Створити файл' });
-    await createDialog.getByLabel(`Назва файлу (.${item.name.split('.').pop()})`).fill(item.name);
+    const officeNames = {
+      docx: ['Створити документ Word', 'Назва документа Word'],
+      xlsx: ['Створити таблицю Excel', 'Назва таблиці Excel'],
+      pptx: ['Створити презентацію PowerPoint', 'Назва презентації PowerPoint'],
+    } as const;
+    const extension = item.name.split('.').pop() as keyof typeof officeNames;
+    const createDialog = page.getByRole('dialog', { name: officeNames[extension][0] });
+    await createDialog.getByLabel(officeNames[extension][1]).fill(item.name);
     await createDialog.getByRole('button', { name: 'Створити' }).click();
     await expect(page.getByRole('tab', { name: item.name })).toBeVisible();
     await expect(page.getByRole('button', { name: item.name, exact: true })).toBeVisible();

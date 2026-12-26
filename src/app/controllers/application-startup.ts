@@ -2,6 +2,7 @@ import type { AppPreferences } from '../../modules/settings/preferences';
 import { DEMONSTRATION_NOTE_CONTENT, DEMONSTRATION_NOTE_PATH, DEMONSTRATION_NOTE_TITLE, isPristineDemonstrationNoteWithLegacyPath, isPristineWelcomeNote } from '../welcome-note';
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import type { WorkspaceFileNode } from '../../core/domain/workspace-file-system';
+import { noteTitleFromPath } from '../../core/domain/workspace-rename';
 import {
   prioritizeGitHubWorkspaceSnapshot,
   workspaceTabDocumentId,
@@ -151,7 +152,7 @@ export async function initializeApplicationWorkspace(
       documentType: 'note',
       documentId: notes[0].id,
       noteId: notes[0].id,
-      title: notes[0].title || 'Без назви',
+      title: noteTitleFromPath(notes[0].path, notes[0].title || 'Без назви'),
       openedAt: Date.now(),
     });
   }

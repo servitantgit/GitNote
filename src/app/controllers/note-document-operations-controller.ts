@@ -1,5 +1,6 @@
 import type { DocumentRecord } from '../../core/domain/document-source';
 import type { WorkspaceSnapshot } from '../../core/domain/workspace';
+import { noteTitleFromPath } from '../../core/domain/workspace-rename';
 
 export interface NoteDocumentOperationsDependencies {
   getActiveNote(): DocumentRecord | null;
@@ -35,7 +36,7 @@ function noteTab(note: DocumentRecord): WorkspaceSnapshot['tabs'][number] {
     documentType: 'note',
     documentId: note.id,
     noteId: note.id,
-    title: note.title || 'Без назви',
+    title: noteTitleFromPath(note.path, note.title || 'Без назви'),
     openedAt: Date.now(),
   };
 }
@@ -47,7 +48,7 @@ export function createNoteDocumentOperationsController(dependencies: NoteDocumen
     if (!activeNote) return;
     const confirmed = await dependencies.requestConfirmation({
       title: 'Видалити нотатку?',
-      message: `«${activeNote.title}» буде видалено з локального сховища.`,
+      message: `«${noteTitleFromPath(activeNote.path, activeNote.title)}» буде видалено з локального сховища.`,
       confirmLabel: 'Видалити',
       danger: true,
     });

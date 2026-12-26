@@ -16,7 +16,7 @@ async function createNote(page: import('@playwright/test').Page) {
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
   await page.getByRole('menuitem', { name: 'Створити нотатку' }).click();
   const dialog = page.getByRole('dialog', { name: 'Створити нотатку' });
-  await dialog.getByLabel('Назва файлу').fill('Без назви');
+  await dialog.getByLabel('Назва нотатки').fill('Без назви');
   await dialog.getByRole('button', { name: 'Створити' }).click();
   await expect(tabs).toHaveCount(previousTabCount + 1);
 }

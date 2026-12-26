@@ -55,7 +55,7 @@ function createHarness(overrides: Partial<WorkspaceTreeOperationsDependencies> =
   };
   const dependencies: WorkspaceTreeOperationsDependencies = {
     getContext: vi.fn(() => context),
-    requestPrompt: vi.fn().mockResolvedValue('Renamed'),
+    requestCreate: vi.fn().mockResolvedValue('Renamed'),
     requestRename: vi.fn().mockResolvedValue({
       name: 'Renamed.md', extensionChanged: false, removedTypedSuffix: false,
       typedSuffixKeptInBaseName: null, advanced: false,
@@ -92,9 +92,12 @@ describe('workspace tree operations controller', () => {
     const harness = createHarness();
     await harness.controller.createFolder();
 
-    expect(harness.dependencies.requestPrompt).toHaveBeenCalledWith(expect.objectContaining({
+    expect(harness.dependencies.requestCreate).toHaveBeenCalledWith(expect.objectContaining({
       title: 'Створити папку',
       label: 'Назва папки',
+      targetFolder: 'Folder',
+      extension: null,
+      siblingNames: expect.arrayContaining(['Note.md']),
     }));
     expect(harness.dependencies.createFolder).toHaveBeenCalledWith('repo-1', 'Folder', 'Renamed');
     expect(harness.dependencies.refreshFileNodes).toHaveBeenCalledOnce();

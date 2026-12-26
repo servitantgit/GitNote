@@ -1,6 +1,6 @@
-import type { ComponentProps, RefObject } from 'react';
+import { useRef, useState, type ComponentProps, type RefObject } from 'react';
 import type { EditorState } from '@codemirror/state';
-import { LockKeyhole, Paperclip, Plus, RotateCcw, Save, Trash2, X, FilePlus2 } from 'lucide-react';
+import { Lock, LockKeyhole, Paperclip, Plus, RotateCcw, Save, Trash2, X, FilePlus2 } from 'lucide-react';
 import type { WorkspaceSnapshot, WorkspaceTab } from '../core/domain/workspace';
 import { workspaceTabDocumentId, workspaceTabDocumentType } from '../core/domain/workspace';
 import type { BinaryDocumentRecord, DocumentRecord } from '../core/domain/document-source';
@@ -14,6 +14,8 @@ import { DocumentActions } from '../modules/documents/DocumentActions';
 import { RetryableDocumentViewer } from './DocumentViewerBoundary';
 import type { DocumentHandlerDescriptor } from '../core/domain/document-opening';
 import type { IndentationStyle } from '../modules/settings/preferences';
+import { noteTitleFromPath } from '../core/domain/workspace-rename';
+import { workspacePathName } from '../core/domain/workspace-file-system';
 
 const loadOfficeDocumentViewer = () => import('../modules/documents/OfficeDocumentViewer').then(module => ({ default: module.OfficeDocumentViewer }));
 const loadHtmlDocumentViewer = () => import('../modules/documents/html/HtmlDocumentViewer').then(module => ({ default: module.HtmlDocumentViewer }));
@@ -83,7 +85,7 @@ export interface AppWorkspaceProps {
     onDeleteNote: () => void;
     onDownloadNote: (note: DocumentRecord) => void;
     onPrintNote: (note: DocumentRecord) => void;
-    onUpdateNoteTitle: (title: string) => void;
+    onRenameNote: (enteredName: string) => Promise<string | null>;
     onOpenAttachments: (noteId: string) => void;
     onCreateNote: () => void;
     onSaveAsTemplate: () => void;
@@ -95,6 +97,90 @@ export interface AppWorkspaceProps {
     noteCanDiscard: boolean;
   };
   appearance: { documentTheme: 'light' | 'dark' | 'auto' };
+}
+
+
+function NoteTitleInput({ note, disabled, onRename }: {
+  note: DocumentRecord;
+  disabled: boolean;
+  onRename: (enteredName: string) => Promise<string | null>;
+}) {
+  const canonicalTitle = noteTitleFromPath(note.path, note.title || 'Без назви');
+  const fileName = note.path ? workspacePathName(note.path) : '';
+  const suffix = fileName.startsWith(canonicalTitle) ? fileName.slice(canonicalTitle.length) : '';
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [committing, setCommitting] = useState(false);
+  const cancelRef = useRef(false);
+  const committingRef = useRef(false);
+
+  const commit = async () => {
+    if (cancelRef.current) {
+      cancelRef.current = false;
+      setDraft(null);
+      setError(null);
+      return;
+    }
+    if (draft === null || committingRef.current) return;
+    if (draft.trim() === canonicalTitle) {
+      setDraft(null);
+      setError(null);
+      return;
+    }
+    committingRef.current = true;
+    setCommitting(true);
+    try {
+      const failure = await onRename(draft);
+      if (failure) {
+        // Preserve the entered text so the user can fix it in place.
+        setError(failure);
+      } else {
+        setDraft(null);
+        setError(null);
+      }
+    } finally {
+      committingRef.current = false;
+      setCommitting(false);
+    }
+  };
+
+  return (
+    <>
+      <span className="document-title-field">
+        <input
+          className="document-title-input"
+          aria-label="Назва нотатки"
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? 'document-title-error' : undefined}
+          title={disabled
+            ? 'Нотатка з неактивного репозиторію: перейменування недоступне, доки не перемкнетеся на нього.'
+            : 'Назва файла нотатки. Enter або втрата фокуса перейменує файл; Esc скасовує.'}
+          value={draft ?? canonicalTitle}
+          disabled={disabled || committing}
+          placeholder="Без назви"
+          onFocus={() => { if (draft === null) setDraft(canonicalTitle); }}
+          onChange={event => { setDraft(event.target.value); setError(null); }}
+          onBlur={() => void commit()}
+          onKeyDown={event => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              event.currentTarget.blur();
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              cancelRef.current = true;
+              event.currentTarget.blur();
+            }
+          }}
+        />
+        {suffix && (
+          <span className="document-title-suffix" aria-label={`Розширення ${suffix} не змінюється`} title="Розширення не змінюється">
+            <Lock size={11} aria-hidden="true" />{suffix}
+          </span>
+        )}
+      </span>
+      {error && <span id="document-title-error" className="document-title-error" role="alert">{error}</span>}
+    </>
+  );
 }
 
 export function AppWorkspace(props: AppWorkspaceProps) {
@@ -110,7 +196,11 @@ export function AppWorkspace(props: AppWorkspaceProps) {
           const isNote = workspaceTabDocumentType(tab) === 'note';
           const note = isNote ? notes.find(item => item.id === documentId) : null;
           const binary = !isNote ? binaryDocuments[documentId] : null;
-          const title = note?.title || binary?.title || tab.title || 'Без назви';
+          const title = note
+            ? noteTitleFromPath(note.path, note.title || 'Без назви')
+            : binary
+              ? (binary.path ? workspacePathName(binary.path) : binary.title)
+              : tab.title || 'Без назви';
           const inactive = tab.repositoryId !== activeRepositoryId;
           const tabRepository = workspaceSnapshot.repositories.find(repository => repository.id === tab.repositoryId);
           const tabContextTitle = tabRepository
@@ -166,7 +256,12 @@ export function AppWorkspace(props: AppWorkspaceProps) {
                 <span className="breadcrumb-folder" key={index}><span className="breadcrumb-separator">/</span><span className="breadcrumb-folder-name" title={segment}>{segment}</span></span>
               ))}
               <span className="breadcrumb-separator">/</span>
-              <input className="document-title-input" aria-label="Назва нотатки" value={activeNote.title} onChange={event => actions.onUpdateNoteTitle(event.target.value)} placeholder="Без назви" />
+              <NoteTitleInput
+                key={`${activeNote.id}:${activeNote.path ?? ''}`}
+                note={activeNote}
+                disabled={!activeNote.path || activeTab?.repositoryId !== status.activeRepositoryId}
+                onRename={actions.onRenameNote}
+              />
             </div>
           </div>
           <div className="document-actions">

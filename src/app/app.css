@@ -996,3 +996,9 @@ html[data-theme="black"] .html-document-viewer .de-root {
   .document-header:not(.binary-document-header) .document-title-wrap{flex:1 1 100%}
   .document-header:not(.binary-document-header) .document-actions{flex:1 1 100%;justify-content:flex-end;flex-wrap:wrap}
 }
+
+/* One name: header title is the file name; suffix is locked, errors stay inline. */
+.document-title-field{display:inline-flex;align-items:center;gap:4px;min-width:0}
+.document-title-suffix{display:inline-flex;align-items:center;gap:2px;color:var(--muted);font-size:11px;white-space:nowrap}
+.document-title-input[aria-invalid="true"]{border-color:var(--danger,#c0392b)}
+.document-title-error{display:block;margin-top:4px;color:var(--danger,#c0392b);font-size:11px;line-height:1.4;overflow-wrap:anywhere}

@@ -33,7 +33,8 @@ import { cacheRemoteMarkdownLinkRewrites, cacheRemoteWorkspaceFile, workspaceFil
 import { resolveRemoteWorkspaceConflict } from '../infrastructure/storage/remote-workspace-conflicts';
 import { resolveLocalWorkspaceImage } from '../infrastructure/storage/local-workspace-image-resolver';
 import { downloadRemoteWorkspaceImage } from '../infrastructure/github/remote-workspace-image-resolver';
-import { isWorkspaceSystemFile, resolveWorkspaceLinkPath, validateWorkspaceName, type WorkspaceFileNode } from '../core/domain/workspace-file-system';
+import { findWorkspaceNameCollision, isWorkspaceSystemFile, resolveWorkspaceLinkPath, validateWorkspaceName, workspacePathName, type WorkspaceFileNode } from '../core/domain/workspace-file-system';
+import { composeWorkspaceCreateName, noteTitleFromPath, splitWorkspaceRenameName } from '../core/domain/workspace-rename';
 import { readWorkingTree } from '../infrastructure/storage/local-working-tree';
 import { discardWorkingTreeChange } from '../infrastructure/storage/discard-working-tree-change';
 import { discardChangeConfirmation } from '../modules/workspace/publish-language';
@@ -108,7 +109,7 @@ function makeNote(title = 'Без назви', content = '', parentPath = '', re
 }
 
 function tabForNote(note: DocumentRecord, branch = 'main') {
-  return { id: `note:${note.id}`, repositoryId: note.repositoryId, branch, documentType: 'note' as const, documentId: note.id, noteId: note.id, title: note.title || 'Без назви', openedAt: Date.now() };
+  return { id: `note:${note.id}`, repositoryId: note.repositoryId, branch, documentType: 'note' as const, documentId: note.id, noteId: note.id, title: noteTitleFromPath(note.path, note.title || 'Без назви'), openedAt: Date.now() };
 }
 
 export function App() {
@@ -187,7 +188,6 @@ export function App() {
     dirtyNoteIds,
     dirtyTitleNoteIds,
     markContentDirty,
-    markTitleDirty,
     clearDirty,
     scheduleAutosave,
     flushSave,
@@ -325,7 +325,7 @@ export function App() {
   );
   const activeBacklinks = useMemo(() => activeNote ? findBacklinks(notes, activeNote) : [], [activeNote, notes]);
   const workspaceLinkSuggestions = useMemo(() => {
-    const noteTitles = new Map(notes.map(note => [note.id, note.title.trim()]));
+    const noteTitles = new Map(notes.map(note => [note.id, noteTitleFromPath(note.path, note.title.trim() || 'Без назви')]));
     return fileNodes.filter(node => node.kind === 'file' && !isWorkspaceSystemFile(node.name)).map(node => ({
       path: node.path,
       title: (node.documentId && noteTitles.get(node.documentId)) || node.name,
@@ -335,7 +335,7 @@ export function App() {
     ? binaryDocumentRecords[workspaceTabDocumentId(activeTab)] ?? null
     : null;
   const binaryHandlers = useMemo(() => Object.fromEntries(
-    Object.values(binaryDocumentRecords).map(document => [document.id, resolveDocumentOpenTarget(document.title, document.mediaType).handler]),
+    Object.values(binaryDocumentRecords).map(document => [document.id, resolveDocumentOpenTarget(document.path ? workspacePathName(document.path) : document.title, document.mediaType).handler]),
   ), [binaryDocumentRecords]);
   const activeBinaryHandler = activeBinaryDocument ? binaryHandlers[activeBinaryDocument.id] ?? null : null;
   const activeBinaryUi = activeBinaryDocument
@@ -471,6 +471,11 @@ export function App() {
   const requestWorkspacePrompt = useCallback((options: Omit<Extract<WorkspaceActionDialogRequest, { type: 'prompt' }>, 'id' | 'type'>) => new Promise<string | null>(resolve => {
     workspaceDialogResolverRef.current = result => resolve(typeof result === 'string' ? result : null);
     setWorkspaceDialog({ ...options, id: ++workspaceDialogSequenceRef.current, type: 'prompt' });
+  }), []);
+
+  const requestWorkspaceCreate = useCallback((options: Omit<Extract<WorkspaceActionDialogRequest, { type: 'create' }>, 'id' | 'type'>) => new Promise<string | null>(resolve => {
+    workspaceDialogResolverRef.current = result => resolve(typeof result === 'string' ? result : null);
+    setWorkspaceDialog({ ...options, id: ++workspaceDialogSequenceRef.current, type: 'create' });
   }), []);
 
   const requestWorkspaceRename = useCallback((options: Omit<Extract<WorkspaceActionDialogRequest, { type: 'rename' }>, 'id' | 'type'>) => new Promise<WorkspaceRenameDialogResult | null>(resolve => {
@@ -870,46 +875,20 @@ export function App() {
     // leaving an autosaved note hanging as unsaved forever.
   }, [autosaveReady, clearDirty, dirtyNoteIds, dirtyTitleNoteIds, notes, pausedNoteIds, pausedNoteIdsRef, scheduleAutosave, writeNoteWithCas]);
 
-  const updateActiveNote = useCallback((updates: Partial<Pick<DocumentRecord, 'title' | 'content'>>) => {
-    if (!activeNote) return;
-    const contentChanged = updates.content !== undefined && updates.content !== activeNote.content;
-    const titleChanged = updates.title !== undefined && updates.title !== activeNote.title;
-    if (!contentChanged && !titleChanged) return;
-    if (contentChanged) markContentDirty(activeNote.id, documentVersionOf(activeNote));
-    if (titleChanged) markTitleDirty(activeNote.id, documentVersionOf(activeNote));
-    setNotes(current => current.map(note => note.id === activeNote.id
-      ? {
-        ...note,
-        ...(contentChanged ? { content: updates.content } : {}),
-        ...(titleChanged ? { title: updates.title } : {}),
-        // A local-workspace note has no GitHub baseline to be dirty against.
-        // Pending browser autosave is tracked by dirty IDs, not syncState.
-        syncState: note.repositoryId === LOCAL_REPOSITORY_ID
-          ? 'local'
-          : note.syncState === 'conflict' ? 'conflict' : note.path ? 'dirty' : 'local',
-        updatedAt: Date.now(),
-      }
-      : note));
-    if (titleChanged && workspace?.tabs.some(tab => tab.id === `note:${activeNote.id}`)) {
-      workspaceSession.commands.updateTab(`note:${activeNote.id}`, { title: updates.title || 'Без назви' });
-      persistWorkspace();
-    }
-  }, [activeNote, markContentDirty, markTitleDirty, persistWorkspace, workspace, workspaceSession.commands]);
-
   const createNote = useCallback(async () => {
     if (saveState === 'loading' || !activeRepositoryId) return;
-    const enteredName = await requestWorkspacePrompt({
+    const fileName = await requestWorkspaceCreate({
       title: 'Створити нотатку',
-      label: 'Назва файлу',
+      label: 'Назва нотатки',
       initialValue: '',
-      placeholder: 'Назва нотатки або назва.md',
-      details: `Розташування: ${selectedFolderPath || 'Корінь робочого простору'}`,
+      placeholder: 'Наприклад, Рахунки за грудень',
+      targetFolder: selectedFolderPath,
+      extension: '.md',
+      siblingNames: fileNodes.filter(node => node.parentPath === selectedFolderPath).map(node => node.name),
       confirmLabel: 'Створити',
     });
-    if (enteredName === null) return;
+    if (fileName === null) return;
     try {
-      const safeName = validateWorkspaceName(enteredName);
-      const fileName = /\.md$/i.test(safeName) ? safeName : `${safeName}.md`;
       const title = fileName.replace(/\.md$/i, '');
       const path = selectedFolderPath ? `${selectedFolderPath}/${fileName}` : fileName;
       const note = { ...makeNote(title, '', selectedFolderPath, activeRepositoryId), path };
@@ -923,7 +902,7 @@ export function App() {
     } catch (error) {
       setStorageError(error instanceof Error ? error.message : 'Не вдалося створити нотатку.');
     }
-  }, [activeRepositoryId, openNote, refreshFileNodes, rememberPersistedVersion, requestWorkspacePrompt, saveState, selectedFolderPath]);
+  }, [activeRepositoryId, fileNodes, openNote, refreshFileNodes, rememberPersistedVersion, requestWorkspaceCreate, saveState, selectedFolderPath]);
 
   const createFromTemplate = useCallback(async (template: DocumentTemplate, fileName: string) => {
     if (!activeRepositoryId) throw new Error('Спочатку оберіть репозиторій GitHub або свідомо відкрийте локальний простір.');
@@ -944,7 +923,7 @@ export function App() {
     const entered = await requestWorkspacePrompt({
       title: 'Зберегти як шаблон',
       label: 'Назва шаблону',
-      initialValue: activeNote.title || 'Мій шаблон',
+      initialValue: noteTitleFromPath(activeNote.path, activeNote.title || 'Мій шаблон'),
       details: 'Шаблон збережеться лише в цьому браузері на цьому пристрої й не потрапить до GitHub-репозиторію.',
       confirmLabel: 'Зберегти шаблон',
     });
@@ -1178,7 +1157,7 @@ export function App() {
       attachmentsNoteId,
       selectedFolderPath,
     }),
-    requestPrompt: requestWorkspacePrompt,
+    requestCreate: requestWorkspaceCreate,
     requestRename: requestWorkspaceRename,
     requestConfirmation: requestWorkspaceConfirmation,
     flushPendingNoteSaves,
@@ -1350,7 +1329,7 @@ export function App() {
   }), [
     activeRepositoryId, activeRepository, fileNodes, notes, binaryDocumentRecords, binaryUiState,
     dirtyNoteIds, dirtyTitleNoteIds, saveState, workspace, attachmentsNoteId, selectedFolderPath,
-    requestWorkspacePrompt, requestWorkspaceRename, requestWorkspaceConfirmation, flushPendingNoteSaves,
+    requestWorkspaceCreate, requestWorkspaceRename, requestWorkspaceConfirmation, flushPendingNoteSaves,
     documentSave.invalidatePendingSave, workspaceSession.commands, persistWorkspace, refreshFileNodes,
     setLinkRewriteProgress, setStorageNotice,
   ]);
@@ -1369,7 +1348,7 @@ export function App() {
       workingTreeCommitting,
     }),
     createOfficeDocumentBlob,
-    requestPrompt: requestWorkspacePrompt,
+    requestCreate: requestWorkspaceCreate,
     validateName: validateWorkspaceName,
     canImport: canImportDocument,
     listFolder: (repositoryId: string, path: string) => workspaceFileSystem.list(repositoryId, path),
@@ -1724,9 +1703,38 @@ export function App() {
     return workingTreeChanges.length + extra;
   }, [unsavedBinaryDocuments, workingTreeChanges]);
 
-  const { createFolder, renameTreeNode, moveTreeNode, moveTreeNodes, deleteTreeNode, deleteTreeNodes } = applicationController.tree;
+  const { createFolder, renameTreeNode, renameTreeNodeTo, moveTreeNode, moveTreeNodes, deleteTreeNode, deleteTreeNodes } = applicationController.tree;
   const { createOfficeDocument, importBinaryDocument, importExternalFiles, saveBinaryDocument, deleteActiveBinaryDocument } = applicationController.binaryDocuments;
   const { openBinaryDocument, openFileNode, openWorkspaceLink } = applicationController.documentOpen;
+
+  const renameActiveNote = useCallback(async (enteredName: string): Promise<string | null> => {
+    if (!activeNote?.path) return 'Нотатка не має файла у робочому просторі.';
+    if (activeTab?.repositoryId !== activeRepositoryId) {
+      return 'Нотатка з неактивного репозиторію: перейменування недоступне, доки не перемкнетеся на нього.';
+    }
+    const node = fileNodes.find(item => item.documentId === activeNote.id && item.path === activeNote.path)
+      ?? fileNodes.find(item => item.path === activeNote.path);
+    if (!node) return 'Файл нотатки не знайдено у дереві робочого простору.';
+    try {
+      const suffix = splitWorkspaceRenameName(node.name, 'file').suffix || '.md';
+      const composed = composeWorkspaceCreateName({ enteredName, extension: suffix });
+      if (composed.name === node.name) return null;
+      const collision = findWorkspaceNameCollision(
+        composed.name,
+        fileNodes
+          .filter(item => item.parentPath === node.parentPath && item.path !== node.path)
+          .map(item => item.name),
+      );
+      if (collision) {
+        return collision === composed.name
+          ? `У цій папці вже є елемент «${composed.name}». Виберіть іншу назву.`
+          : `У цій папці вже є «${collision}». Назви, що відрізняються лише регістром літер або формою Unicode, вважаються однаковими.`;
+      }
+      return await renameTreeNodeTo(node, composed.name);
+    } catch (error) {
+      return error instanceof Error ? error.message : 'Назва неприпустима.';
+    }
+  }, [activeNote, activeRepositoryId, activeTab, fileNodes, renameTreeNodeTo]);
 
   const closeTab = useCallback(async (tabId: string) => {
     const snapshot = workspace;
@@ -2220,11 +2228,11 @@ export function App() {
           },
           onDiscardNote: documentId => void discardActiveDocument(documentId, 'note'),
           onDeleteNote: () => void deleteActiveNote(),
-          onDownloadNote: note => downloadDocument(new Blob([note.content], { type: 'text/markdown;charset=utf-8' }), `${note.title || 'Без назви'}.md`),
+          onDownloadNote: note => downloadDocument(new Blob([note.content], { type: 'text/markdown;charset=utf-8' }), note.path ? workspacePathName(note.path) : `${note.title || 'Без назви'}.md`),
           onPrintNote: note => {
-            void printMarkdownDocument(note.content, note.title || 'Без назви').catch(error => setStorageError(error instanceof Error ? error.message : 'Не вдалося надрукувати нотатку.'));
+            void printMarkdownDocument(note.content, noteTitleFromPath(note.path, note.title || 'Без назви')).catch(error => setStorageError(error instanceof Error ? error.message : 'Не вдалося надрукувати нотатку.'));
           },
-          onUpdateNoteTitle: title => updateActiveNote({ title }),
+          onRenameNote: renameActiveNote,
           onOpenAttachments: setAttachmentsNoteId,
           onCreateNote: () => void createNote(),
           onSaveAsTemplate: () => void saveActiveAsTemplate(),

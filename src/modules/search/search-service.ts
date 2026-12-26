@@ -8,6 +8,13 @@ import { DocumentClient } from '../../vendor/office-engine';
 import type { Block } from '../../vendor/office-engine/src/core/docx/types';
 import { docxToText, slidesToText } from '../../vendor/office-engine/src/react/file/text';
 import { decodePlainTextBlob } from '../documents/plain-text-codec';
+import { noteTitleFromPath } from '../../core/domain/workspace-rename';
+import { workspacePathName } from '../../core/domain/workspace-file-system';
+
+function searchTitle(documentType: 'note' | 'binary', path: string | undefined, title: string): string {
+  if (!path) return title || 'Без назви';
+  return documentType === 'note' ? noteTitleFromPath(path) : workspacePathName(path);
+}
 
 export interface WorkspaceSearchResult {
   documentId: string;
@@ -161,7 +168,7 @@ async function saveSearchDocument(
     repositoryId: document.repositoryId,
     workspaceGrams: createWorkspaceSearchGrams(document.repositoryId, text),
     documentType,
-    title: document.title || 'Без назви',
+    title: searchTitle(documentType, document.path, document.title),
     path: document.path,
     format,
     text,
@@ -198,28 +205,28 @@ async function syncSearchIndex(
     const cached = await database.searchDocuments.get(note.id);
     if (!cached || cached.repositoryId !== repositoryId || cached.documentType !== 'note' || cached.sourceUpdatedAt !== note.updatedAt || cached.text !== note.content || !hasCurrentSearchGrams(cached.grams, note.content) || !hasCurrentWorkspaceGrams(cached.workspaceGrams, repositoryId, note.content)) {
       await saveSearchDocument(note, 'note', 'markdown', note.content);
-    } else if (cached.title !== note.title || cached.path !== note.path) {
-      await database.searchDocuments.update(note.id, { title: note.title || 'Без назви', path: note.path });
+    } else if (cached.title !== searchTitle('note', note.path, note.title) || cached.path !== note.path) {
+      await database.searchDocuments.update(note.id, { title: searchTitle('note', note.path, note.title), path: note.path });
     }
     completed += 1;
-    onProgress?.({ completed, total, currentTitle: note.title });
+    onProgress?.({ completed, total, currentTitle: searchTitle('note', note.path, note.title) });
   }
 
   for (const meta of binaryMetas) {
-    const format = detectDocumentFormat(meta.title, meta.mediaType).id;
+    const format = detectDocumentFormat(meta.path ? workspacePathName(meta.path) : meta.title, meta.mediaType).id;
     if (format === 'pdf') {
       skippedPdfCount += 1;
       await database.searchDocuments.delete(meta.id);
       completed += 1;
-      onProgress?.({ completed, total, currentTitle: meta.title });
+      onProgress?.({ completed, total, currentTitle: searchTitle('binary', meta.path, meta.title) });
       continue;
     }
 
     const cached = await database.searchDocuments.get(meta.id);
     if (cached && cached.documentType === 'binary' && cached.sourceUpdatedAt === meta.updatedAt) {
       const updates: Partial<LocalSearchDocument> = {};
-      if (cached.title !== meta.title || cached.path !== meta.path || cached.format !== format) {
-        updates.title = meta.title || 'Без назви';
+      if (cached.title !== searchTitle('binary', meta.path, meta.title) || cached.path !== meta.path || cached.format !== format) {
+        updates.title = searchTitle('binary', meta.path, meta.title);
         updates.path = meta.path;
         updates.format = format;
       }
@@ -230,7 +237,7 @@ async function syncSearchIndex(
       }
       if (Object.keys(updates).length) await database.searchDocuments.update(meta.id, updates);
       completed += 1;
-      onProgress?.({ completed, total, currentTitle: meta.title });
+      onProgress?.({ completed, total, currentTitle: searchTitle('binary', meta.path, meta.title) });
       continue;
     }
 
@@ -242,10 +249,10 @@ async function syncSearchIndex(
     } catch (error) {
       // Never leave stale text searchable after a source document changed.
       await database.searchDocuments.delete(meta.id);
-      errors.push(meta.title + ': ' + (error instanceof Error ? error.message : String(error)));
+      errors.push(searchTitle('binary', meta.path, meta.title) + ': ' + (error instanceof Error ? error.message : String(error)));
     }
     completed += 1;
-    onProgress?.({ completed, total, currentTitle: meta.title });
+    onProgress?.({ completed, total, currentTitle: searchTitle('binary', meta.path, meta.title) });
   }
 
   return { total, skippedPdfCount, errors };
@@ -434,7 +441,7 @@ export async function searchWorkspaceDocuments(
     results.push({
       documentId: document.id,
       documentType: document.documentType,
-      title: document.title || 'Без назви',
+      title: searchTitle(document.documentType, document.path, document.title),
       path: document.path,
       format: document.format as DocumentFormatId,
       matchCount: match.count,
@@ -483,7 +490,7 @@ export async function searchWorkspaceDocuments(
   const indexed = await database.searchDocuments.where('repositoryId').equals(repositoryId).toArray();
   for (const document of indexed) {
     if (knownIds.has(document.id)) continue;
-    const title = document.title || '';
+    const title = searchTitle(document.documentType, document.path, document.title);
     const path = document.path || '';
     if (!title.toLocaleLowerCase().includes(needle) && !path.toLocaleLowerCase().includes(needle)) continue;
     results.push({

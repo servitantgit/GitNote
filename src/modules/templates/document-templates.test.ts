@@ -13,7 +13,8 @@ describe('document templates', () => {
     const template = BUILT_IN_TEMPLATES[0];
     expect(templateFileName(template, 'Зустріч')).toBe('Зустріч.md');
     expect(templateFileName(template, 'Зустріч.md')).toBe('Зустріч.md');
-    expect(() => templateFileName(template, 'Зустріч.docx')).toThrow(/подвійним розширенням/);
+    expect(() => templateFileName(template, 'Зустріч.docx')).toThrow(/Тут створюється файл .md/);
+    expect(templateFileName(template, 'Звіт 2026.12')).toBe('Звіт 2026.12.md');
     expect(() => templateFileName(template, ' ')).toThrow(/Введіть назву/);
   });
 

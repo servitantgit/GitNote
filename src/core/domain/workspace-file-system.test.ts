@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isWorkspaceSystemFile, normalizeWorkspacePath, parentWorkspacePath, resolveWorkspaceAssetPath, resolveWorkspaceLinkPath, validateWorkspaceName, workspacePathName } from './workspace-file-system';
+import { findWorkspaceNameCollision, isSafeLegacyWorkspacePath, isWorkspaceSystemFile, normalizeWorkspacePath, parentWorkspacePath, resolveWorkspaceAssetPath, resolveWorkspaceLinkPath, validateWorkspaceName, workspaceNameCollisionKey, workspacePathName } from './workspace-file-system';
 
 describe('workspace path rules', () => {
   it('identifies Git keep files by their exact basename', () => {
@@ -27,7 +27,33 @@ describe('workspace path rules', () => {
     expect(() => validateWorkspaceName('../Draft.md')).toThrow('Назва не може бути порожньою');
     expect(() => validateWorkspaceName('folder/name')).toThrow('Назва не може бути порожньою');
     expect(() => validateWorkspaceName('folder\\name')).toThrow('Назва не може бути порожньою');
-    expect(() => validateWorkspaceName('file\0name.md')).toThrow('Назва не може бути порожньою');
+    expect(() => validateWorkspaceName('file\0name.md')).toThrow('Windows не дозволяє');
+  });
+
+  it('rejects names Windows cannot check out and normalizes new names to NFC', () => {
+    for (const name of ['2026: грудень*.md', 'CON', 'nul.txt', 'COM1.md', 'Рахунки.', 'a|b.md', 'a?b.md', 'a\u202eb.md']) {
+      expect(() => validateWorkspaceName(name), name).toThrow();
+    }
+    expect(validateWorkspaceName('Cafe\u0301.md')).toBe('Café.md');
+    expect(() => validateWorkspaceName(`${'я'.repeat(128)}.md`)).toThrow('255 байтів');
+    expect(validateWorkspaceName('.gitignore')).toBe('.gitignore');
+    expect(validateWorkspaceName('Звіт 2026.12.md')).toBe('Звіт 2026.12.md');
+  });
+
+  it('collides sibling names by case and Unicode normalization only', () => {
+    expect(workspaceNameCollisionKey('Report.md')).toBe(workspaceNameCollisionKey('report.md'));
+    expect(findWorkspaceNameCollision('report.md', ['Other.md', 'Report.md'])).toBe('Report.md');
+    expect(findWorkspaceNameCollision('Café.md', ['Cafe\u0301.md'])).toBe('Cafe\u0301.md');
+    expect(findWorkspaceNameCollision('Report.md', ['Report2.md'])).toBeNull();
+  });
+
+  it('still accepts legacy remote paths that new-name validation rejects', () => {
+    for (const path of ['CON.txt', '2026: грудень*.md', 'Рахунки./Cafe\u0301.md', 'Папка /file.md', 'Report.md', 'report.md']) {
+      expect(isSafeLegacyWorkspacePath(path), path).toBe(true);
+    }
+    for (const path of ['../secret.md', 'Notes//Draft.md', '/Notes/Draft.md', 'Notes\\Draft.md']) {
+      expect(isSafeLegacyWorkspacePath(path), path).toBe(false);
+    }
   });
 
   it('extracts parent and leaf names', () => {

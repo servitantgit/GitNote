@@ -2,7 +2,7 @@ import type { RemoteConflictResolution, RemoteRepositoryChange } from '../../cor
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import type { RemoteFileBaseline } from '../../core/domain/working-tree';
 import type { WorkspaceFileNode } from '../../core/domain/workspace-file-system';
-import { normalizeWorkspacePath, validateWorkspaceName, workspacePathName } from '../../core/domain/workspace-file-system';
+import { isSafeLegacyWorkspacePath, normalizeWorkspacePath, workspacePathName } from '../../core/domain/workspace-file-system';
 import type { RemoteWorkspaceImportFile } from './local-workspace-file-system';
 import { database } from './database';
 import { rewriteWorkspaceMarkdownLinks } from './markdown-workspace-links';
@@ -29,9 +29,8 @@ export async function resolveRemoteWorkspaceConflict(
   if (!change.conflictsWithLocal) throw new Error('This remote change does not conflict with local work.');
   const path = normalizeWorkspacePath(change.path);
   const previousPath = change.previousPath ? normalizeWorkspacePath(change.previousPath) : path;
-  if (!path || path !== change.path || path.split('/').some(segment => validateWorkspaceName(segment) !== segment)
-    || !previousPath || previousPath !== (change.previousPath ?? change.path)
-    || previousPath.split('/').some(segment => validateWorkspaceName(segment) !== segment)) {
+  if (!isSafeLegacyWorkspacePath(change.path)
+    || !isSafeLegacyWorkspacePath(change.previousPath ?? change.path)) {
     throw new Error(`Unsafe repository path: ${change.path}`);
   }
   if (change.kind === 'deleted' ? remoteFile !== null : !remoteFile || remoteFile.path !== path) {

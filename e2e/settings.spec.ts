@@ -132,10 +132,15 @@ test('keeps Office toolbar buttons readable in dark and Black themes', async ({ 
     await setTheme('dark');
     await page.getByRole('button', { name: 'Створити', exact: true }).click();
     await page.getByRole('menuitem', { name: format, exact: true }).click();
-    const createDialog = page.getByRole('dialog', { name: 'Створити файл' });
     const extension = format.match(/\.(docx|xlsx|pptx)/)?.[1];
     if (!extension) throw new Error(`Missing Office extension for ${format}`);
-    await createDialog.getByLabel(`Назва файлу (.${extension})`).fill(`Theme test.${extension}`);
+    const officeNames = {
+      docx: ['Створити документ Word', 'Назва документа Word'],
+      xlsx: ['Створити таблицю Excel', 'Назва таблиці Excel'],
+      pptx: ['Створити презентацію PowerPoint', 'Назва презентації PowerPoint'],
+    } as const;
+    const createDialog = page.getByRole('dialog', { name: officeNames[extension][0] });
+    await createDialog.getByLabel(officeNames[extension][1]).fill(`Theme test.${extension}`);
     await createDialog.getByRole('button', { name: 'Створити' }).click();
 
     const viewer = page.locator('.office-document-viewer:visible');

@@ -1,3 +1,5 @@
+import { composeWorkspaceCreateName } from '../../core/domain/workspace-rename';
+
 export interface DocumentTemplate {
   id: string;
   name: string;
@@ -66,15 +68,10 @@ export async function deleteCustomTemplate(id: string): Promise<DocumentTemplate
 }
 
 export function templateFileName(template: DocumentTemplate, enteredName: string): string {
-  const trimmed = enteredName.trim();
-  if (!trimmed) throw new Error('Введіть назву документа.');
-  const extension = template.extension.startsWith('.') ? template.extension : `.${template.extension}`;
-  if (trimmed.toLocaleLowerCase().endsWith(extension.toLocaleLowerCase())) return trimmed;
-  const lastDot = trimmed.lastIndexOf('.');
-  if (lastDot > 0) {
-    throw new Error(`Цей шаблон створює файл ${extension}. Приберіть інше розширення з назви, щоб не отримати файл із подвійним розширенням.`);
-  }
-  return `${trimmed}${extension}`;
+  return composeWorkspaceCreateName({
+    enteredName,
+    extension: template.extension,
+  }).name;
 }
 
 export function extensionOfPath(path: string | undefined): string {

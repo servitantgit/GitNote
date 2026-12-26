@@ -81,7 +81,8 @@ test('shows the destination and creates folders and notes with the requested nam
   await page.getByRole('menuitem', { name: 'Створити нотатку' }).click();
   const noteDialog = page.getByRole('dialog', { name: 'Створити нотатку' });
   await expect(noteDialog.getByText('Розташування: Projects/Specs')).toBeVisible();
-  await noteDialog.getByLabel('Назва файлу').fill('Architecture notes');
+  await noteDialog.getByLabel('Назва нотатки').fill('Architecture notes');
+  await expect(noteDialog).toContainText('Буде створено: Projects/Specs/Architecture notes.md');
   await noteDialog.getByRole('button', { name: 'Створити' }).click();
 
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Architecture notes');
@@ -103,13 +104,16 @@ test('renames, moves by drag and drop, and recursively deletes workspace tree en
   const closeDialog = createFolderDialog.getByRole('button', { name: 'Закрити діалог' });
   const createFolder = createFolderDialog.getByRole('button', { name: 'Створити' });
   await expect(folderNameInput).toBeFocused();
+  await expect(createFolder).toBeDisabled();
+  await folderNameInput.fill('Tree A');
+  await expect(createFolder).toBeEnabled();
+  await folderNameInput.focus();
   await page.keyboard.press('Shift+Tab');
   await expect(closeDialog).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(createFolder).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(closeDialog).toBeFocused();
-  await folderNameInput.fill('Tree A');
   await createFolderDialog.getByRole('button', { name: 'Створити' }).click();
   const treeA = page.getByRole('button', { name: 'Tree A', exact: true });
   await expect(treeA).toBeVisible();

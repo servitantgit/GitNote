@@ -7,6 +7,7 @@ import {
 } from '../../core/domain/sensitive-path';
 import type { WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { OfficeDocumentKind } from '../../modules/documents/create-office-document';
+import { workspaceNameCollisionKey } from '../../core/domain/workspace-file-system';
 
 type SaveState = 'loading' | 'saved' | 'pending' | 'saving' | 'error';
 
@@ -36,7 +37,7 @@ export interface BinaryDocumentOperationsDependencies {
   validateName(name: string): string;
   canImport(name: string, mediaType: string): boolean;
   listFolder(repositoryId: string, path: string): Promise<Array<{ name: string }>>;
-  requestPrompt(options: { title: string; label: string; initialValue: string; placeholder?: string; details?: string; confirmLabel: string }): Promise<string | null>;
+  requestCreate(options: import('../../modules/workspace/WorkspaceActionDialog').WorkspaceCreateDialogOptions): Promise<string | null>;
   createBinaryDocument(document: BinaryDocumentRecord, path: string): Promise<unknown>;
   createFolder(repositoryId: string, parentPath: string, name: string): Promise<unknown>;
   setStorageNotice(value: string | null): void;
@@ -158,31 +159,40 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
   const createOfficeDocument = async (kind: OfficeDocumentKind): Promise<void> => {
     const context = dependencies.getContext();
     if (context.saveState === 'loading') return;
-    const definitions: Record<OfficeDocumentKind, { mediaType: string }> = {
-      docx: { mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
-      xlsx: { mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
-      pptx: { mediaType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' },
+    const definitions: Record<OfficeDocumentKind, { mediaType: string; title: string; label: string }> = {
+      docx: {
+        mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        title: 'Створити документ Word',
+        label: 'Назва документа Word',
+      },
+      xlsx: {
+        mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        title: 'Створити таблицю Excel',
+        label: 'Назва таблиці Excel',
+      },
+      pptx: {
+        mediaType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        title: 'Створити презентацію PowerPoint',
+        label: 'Назва презентації PowerPoint',
+      },
     };
     try {
       const repositoryId = context.activeRepositoryId;
       const targetFolder = context.selectedFolderPath || (repositoryId === dependencies.localRepositoryId ? 'Documents' : '');
       const definition = definitions[kind];
       const extension = '.' + kind;
-      const enteredName = await dependencies.requestPrompt({
-        title: 'Створити файл',
-        label: `Назва файлу (${extension})`,
+      const existing = await dependencies.listFolder(repositoryId, targetFolder);
+      const title = await dependencies.requestCreate({
+        title: definition.title,
+        label: definition.label,
         initialValue: '',
-        placeholder: `Назва файлу або назва${extension}`,
-        details: `Розташування: ${targetFolder || 'Корінь робочого простору'}`,
+        placeholder: 'Наприклад, Рахунок за грудень',
+        targetFolder,
+        extension,
+        siblingNames: existing.map(node => node.name),
         confirmLabel: 'Створити',
       });
-      if (enteredName === null) return;
-      const safeName = dependencies.validateName(enteredName);
-      const title = safeName.toLocaleLowerCase().endsWith(extension) ? safeName : safeName + extension;
-      const existing = await dependencies.listFolder(repositoryId, targetFolder);
-      if (existing.some(node => node.name.toLocaleLowerCase() === title.toLocaleLowerCase())) {
-        throw new Error(`Файл «${title}» уже існує в цій папці.`);
-      }
+      if (title === null) return;
       const content = await dependencies.createOfficeDocumentBlob(kind);
       const now = Date.now();
       const document: BinaryDocumentRecord = {
@@ -325,14 +335,26 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
     // folder or document, so "cancel" really creates nothing.
     interface Prepared { file: File; name: string; folderPath: string; path: string; reason: SensitivePathReason | null }
     const prepared: Prepared[] = [];
+    const preparedFileKeys = new Set<string>();
+    const canonicalFolderSegments = new Map<string, string>();
     let skipped = 0;
     for (const { file, relativePath } of files) {
       try {
         const segments = relativePath.split('/').filter(Boolean).map(segment => dependencies.validateName(segment));
         const name = segments[segments.length - 1];
         if (!name) { skipped += 1; continue; }
-        const folderPath = [targetFolderPath, ...segments.slice(0, -1)].filter(Boolean).join('/');
+        const folderSegments = segments.slice(0, -1).map((segment, index, all) => {
+          const parentKey = all.slice(0, index).map(part => workspaceNameCollisionKey(part)).join('/');
+          const key = `${workspaceNameCollisionKey(targetFolderPath)}/${parentKey}/${workspaceNameCollisionKey(segment)}`;
+          const canonical = canonicalFolderSegments.get(key) ?? segment;
+          canonicalFolderSegments.set(key, canonical);
+          return canonical;
+        });
+        const folderPath = [targetFolderPath, ...folderSegments].filter(Boolean).join('/');
         const path = folderPath ? `${folderPath}/${name}` : name;
+        const fileKey = `${folderPath.split('/').map(part => workspaceNameCollisionKey(part)).join('/')}/${workspaceNameCollisionKey(name)}`;
+        if (preparedFileKeys.has(fileKey)) { skipped += 1; continue; }
+        preparedFileKeys.add(fileKey);
         const reason = classifySensitiveWorkspacePath(path);
         if (!dependencies.canImport(name, file.type) && !(reason && !isConfirmableSensitiveReason(reason))) {
           skipped += 1;
