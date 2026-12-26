@@ -149,8 +149,8 @@ describe('application logout controller', () => {
     await harness.controller.logout('all');
 
     expect(harness.dependencies.requestConfirmation).toHaveBeenCalledWith(expect.objectContaining({
-      message: 'Є локальні дані, яких немає на GitHub. Якщо продовжити, їх буде видалено з цього браузера назавжди.',
-      details: expect.stringContaining('Локальний робочий простір:\n• «Моя перша нотатка» — welcome-note.md'),
+      message: 'Є локальні дані цього браузера, яких немає на GitHub. Якщо продовжити, їх буде видалено назавжди.',
+      details: expect.stringContaining('Локальні дані цього браузера, які буде очищено:\n• «Моя перша нотатка» — welcome-note.md'),
     }));
     const confirmation = vi.mocked(harness.dependencies.requestConfirmation).mock.calls[0][0];
     expect(confirmation.details).not.toContain('Документів із локальними змінами');
@@ -207,7 +207,7 @@ describe('application logout controller', () => {
       '• додано: new.md',
       '• змінено, ще не збережено: docs/report.docx («Звіт»)',
     ].join('\n'));
-    expect(confirmation.details).toContain('Локальний робочий простір:\n• «Note» — note.md');
+    expect(confirmation.details).toContain('Локальні дані цього браузера, які буде очищено:\n• «Note» — note.md');
     expect(confirmation.details).toContain('Вкладень, які зараз зберігаються лише в браузері: 2.');
     expect(confirmation.details).not.toContain('Документів із локальними змінами');
     expect(harness.dependencies.setLogoutInProgress).not.toHaveBeenCalled();
@@ -308,5 +308,104 @@ describe('application logout controller', () => {
     expect(harness.dependencies.clearAccessToken).not.toHaveBeenCalled();
     expect(harness.dependencies.closeDatabase).not.toHaveBeenCalled();
     expect(harness.dependencies.redirectAfterLogout).not.toHaveBeenCalled();
+  });
+});
+
+describe('local workspace unsaved-state honesty', () => {
+  const demoNote: DocumentRecord = {
+    id: 'demo-note', repositoryId: 'local-workspace', title: 'Демонстраційна вкладка',
+    content: '# Демонстраційна вкладка\n\nЦе демонстраційний документ GitNotes. Тут можна спробувати редагування Markdown і перегляд документа.\n\n**Цю вкладку можна безпечно закрити.** Вона не містить ваших даних і не впливає на інші документи.\n\n- Source: редагування Markdown\n- Live: Source і Preview поруч із синхронізованою прокруткою\n- Preview: режим читання\n',
+    path: 'Демонстраційна вкладка.md', syncState: 'local', createdAt: 1, updatedAt: 99,
+  };
+  const autosavedLocalNote: DocumentRecord = {
+    ...note, title: 'Локальний план', content: 'Уже в IndexedDB', path: 'local-plan.md',
+    // Legacy/in-memory syncState must not turn an autosaved local note into
+    // a GitHub-unpublished or browser-unsaved change.
+    syncState: 'dirty', updatedAt: 100,
+  };
+
+  it('does not warn about unchanged, opened, autosaved or demo local notes on GitHub logout', async () => {
+    const harness = createHarness({
+      readWorkingTree: vi.fn(async () => []),
+      requestConfirmation: vi.fn().mockResolvedValue(false),
+    }, { notes: [demoNote, autosavedLocalNote], unsavedNoteIds: [] });
+
+    await harness.controller.logout('github');
+
+    const confirmation = vi.mocked(harness.dependencies.requestConfirmation).mock.calls[0][0];
+    expect(confirmation.message).toBe('Завершити сеанс GitHub? Локальний робочий простір залишиться на цьому пристрої.');
+    expect(confirmation.details).not.toContain('Демонстраційна вкладка');
+    expect(confirmation.details).not.toContain('Локальний план');
+    expect(confirmation.details).not.toContain('незбережені локальні');
+    expect(harness.dependencies.readWorkingTree).not.toHaveBeenCalledWith('local-workspace', expect.anything());
+  });
+
+  it('names a genuinely unsaved local edit separately from GitHub-unpublished changes', async () => {
+    const harness = createHarness({
+      readWorkingTree: vi.fn(async () => []),
+      requestConfirmation: vi.fn().mockResolvedValue(false),
+    }, { notes: [autosavedLocalNote], unsavedNoteIds: [autosavedLocalNote.id] });
+
+    await harness.controller.logout('github');
+
+    const confirmation = vi.mocked(harness.dependencies.requestConfirmation).mock.calls[0][0];
+    expect(confirmation.message).toContain('локальні правки, які ще не збережено навіть у цьому браузері');
+    expect(confirmation.details).toContain('Незбережені локальні правки:');
+    expect(confirmation.details).toContain('«Локальний план» — local-plan.md');
+    expect(confirmation.details).not.toContain('ще не збережено на GitHub:');
+    expect(confirmation.details).toContain('уже збережений локальний робочий простір залишиться');
+  });
+
+  it('names a dirty local binary on GitHub logout instead of silently counting it as cache', async () => {
+    const harness = createHarness({
+      listBinaryDocuments: vi.fn().mockResolvedValue([{
+        id: 'local-binary', repositoryId: 'local-workspace', title: 'Локальний звіт', path: 'report.docx',
+      }]),
+      readWorkingTree: vi.fn(async () => []),
+      requestConfirmation: vi.fn().mockResolvedValue(false),
+    }, {
+      notes: [],
+      binaryUiState: { 'local-binary': { dirty: true, saveState: 'pending' } },
+    });
+
+    await harness.controller.logout('github');
+
+    const confirmation = vi.mocked(harness.dependencies.requestConfirmation).mock.calls[0][0];
+    expect(confirmation.message).toContain('локальні правки');
+    expect(confirmation.details).toContain('«Локальний звіт» — report.docx');
+  });
+
+  it('does not list the pristine demo as data loss on clear-all logout', async () => {
+    const harness = createHarness({
+      readWorkingTree: vi.fn(async (repositoryId: string, currentNotes: DocumentRecord[]) => buildWorkingTree([], currentNotes.filter(current => current.repositoryId === repositoryId).map(current => ({
+        id: current.id, path: current.path!, kind: 'note' as const,
+        syncState: current.syncState, baseSha: current.baseSha,
+      })))),
+      requestConfirmation: vi.fn().mockResolvedValue(false),
+    }, { notes: [demoNote], unsavedNoteIds: [] });
+
+    await harness.controller.logout('all');
+
+    const confirmation = vi.mocked(harness.dependencies.requestConfirmation).mock.calls[0][0];
+    expect(confirmation.message).toBe('Завершити сеанс і очистити всі локальні дані GitNotes?');
+    expect(confirmation.details).not.toContain('Демонстраційна вкладка');
+  });
+
+  it('calls unchanged local content browser data, not unsaved work, on clear-all logout', async () => {
+    const harness = createHarness({
+      readWorkingTree: vi.fn(async (repositoryId: string) => repositoryId === 'local-workspace'
+        ? [{ id: 'added:note-1', kind: 'added', documentId: 'note-1', documentKind: 'note', path: 'local-plan.md' } satisfies WorkingTreeChange]
+        : []),
+      requestConfirmation: vi.fn().mockResolvedValue(false),
+    }, { notes: [autosavedLocalNote], unsavedNoteIds: [] });
+
+    await harness.controller.logout('all');
+
+    const confirmation = vi.mocked(harness.dependencies.requestConfirmation).mock.calls[0][0];
+    expect(confirmation.message).toContain('локальні дані цього браузера');
+    expect(confirmation.message).not.toContain('незбережен');
+    expect(confirmation.details).toContain('Локальні дані цього браузера, які буде очищено:');
+    expect(confirmation.details).toContain('«Локальний план» — local-plan.md');
+    expect(confirmation.details).not.toContain('Незбережені локальні правки:');
   });
 });

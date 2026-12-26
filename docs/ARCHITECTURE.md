@@ -11,35 +11,35 @@
 
 
 
-## Approved product boundary: independent local and GitHub workspaces
+## Approved product boundary: GitHub primary, local secondary
 
-GitNotes is a multi-format browser workspace with two equally first-class, independent workspace types:
+GitNotes is a multi-format browser workspace with two independent workspace types and an explicit entry priority:
 
-- **Local workspace:** persistent user documents, folders and note-owned attachments are stored in browser storage. This is a supported product mode, not a temporary guest/import mode or a migration target.
-- **GitHub workspace:** each repository/branch workspace is remote-first. GitHub is canonical for repository content; IndexedDB stores the branch-scoped cache, materialized files, editor state and staged/unsaved changes. A full local clone is not required.
+- **GitHub workspace (primary):** each repository/branch workspace is remote-first. GitHub is canonical for repository content; IndexedDB stores the branch-scoped cache, materialized files, editor state and staged/unsaved changes. A full local clone is not required. After sign-in and on signed-in startup/reload, the last/active connected GitHub repository opens; with none connected, the repository picker/create flow opens instead of local.
+- **Local workspace (secondary):** persistent user documents, folders and note-owned attachments are stored in browser storage. It remains a supported account-free mode with templates and ZIP backup, not a temporary guest/import mode or a migration target. While signed in it appears only after an explicit picker/tab switch; while signed out or after a dead token it is the entry workspace.
 
-Keep both workspace types available and isolated. Do not remove, downgrade or migrate away from the persistent local workspace as an architectural cleanup. Workspace-owned documents, file trees, attachments, search indexes and Working Tree state remain scoped to their workspace. The approved tab strip is global, but every tab retains its repository/branch identity and inactive tabs cannot silently activate remote operations.
+Keep both workspace types available and isolated. Lower entry priority does not make local data disposable: do not remove or migrate away from the persistent local workspace as an architectural cleanup. Workspace-owned documents, file trees, attachments, search indexes and Working Tree state remain scoped to their workspace. The approved tab strip is global, but every tab retains its repository/branch identity and inactive tabs cannot silently activate remote operations. Explicitly activating a repository selects that repository's latest tab, or no tab, so the previous workspace's document does not remain above its tree.
 
-This boundary supersedes the earlier cloud-workspace-only proposal. The explicit product decision is recorded in [PRODUCT-DECISION-FIRST-CLASS-LOCAL-WORKSPACE.md](./PRODUCT-DECISION-FIRST-CLASS-LOCAL-WORKSPACE.md).
+This boundary supersedes the earlier cloud-workspace-only proposal and the 2026-12-20 equal-priority wording. The explicit product decision is recorded in [PRODUCT-DECISION-FIRST-CLASS-LOCAL-WORKSPACE.md](./PRODUCT-DECISION-FIRST-CLASS-LOCAL-WORKSPACE.md).
 
 ### Logout lifecycle and data isolation
 
-Logout is an account/session lifecycle operation, not a Git operation. It must:
+GitHub logout is an account/session lifecycle operation, not a Git operation. It must:
 
-1. Detect unsaved changes and require an explicit user decision before leaving; never silently discard pending edits.
-2. Clear the current authentication/session credentials.
-3. Clear all GitNotes-controlled account data and app-managed caches, including document text/Blobs, note-owned attachment Blobs, search indexes, repository manifests/baselines, workspace/repository registrations, open tabs and editor state.
-4. Leave cloud repositories and their contents untouched.
-5. Return to the public sign-in surface and ensure a later session, including a different account, cannot access the previous account's local data.
+1. Name GitHub-unpublished changes exactly and require an explicit decision before discarding their browser cache; never silently discard pending GitHub edits.
+2. Treat unchanged, opened/viewed, demo/seed and autosaved-to-IndexedDB local notes as saved local data, not unsaved/unpublished work. Only genuinely dirty in-window local edits may be named as unsaved, separately from GitHub-unpublished changes.
+3. Clear the current authentication/session credentials and GitHub account cache, while preserving the local workspace, device-local templates and ZIP-backup data.
+4. Offer full browser-data cleanup only as a separate explicit action; its confirmation calls saved local content browser data that will be cleared, not unsaved work, and names genuinely unsaved edits separately.
+5. Leave cloud repositories and their contents untouched, and prevent a later different account from accessing the previous account's GitHub cache.
 
-The cleanup guarantee covers storage and caches controlled by GitNotes. It must not claim to erase browser/OS-managed HTTP cache or every trace outside application control. Any service-worker/Cache Storage usage introduced later must be included in the logout cleanup contract.
+The cleanup guarantee covers storage and caches controlled by GitNotes. It must not claim to erase browser/OS-managed HTTP cache or every trace outside application control.
 
 ### Persistence and Git operation boundaries
 
 - In the local workspace, Save persists the active editable document locally. In a GitHub workspace, Save follows the established per-document remote workflow. Working Tree Commit remains a separate explicit batch publication operation. No automatic commit or push while typing.
 - Repository tree metadata is loaded before file bodies; remote blobs are fetched on demand. A full local clone is not required for sign-in or tree display.
-- In GitHub workspaces, unsaved/staged local edits are the exception to remote-canonical content and must be explicitly resolved before logout or destructive cleanup. Local-workspace documents are persistent local data and follow the existing explicit logout cleanup/confirmation contract; they are not expected to be mirrored to GitHub.
-- The logout workflow is implemented in the application shell and `src/infrastructure/storage/logout-cleanup.ts`. It counts repository Working Tree changes, unsaved binary-viewer edits and browser-only note attachments before showing a destructive confirmation. Confirmation clears all Dexie data tables except device-level `settings` in one transaction, then removes GitNotes-prefixed Cache Storage entries and the current tab's GitHub token. The session lifecycle module broadcasts logout through BroadcastChannel with a storage-event fallback; other tabs clear their token, close the database connection and return to the public landing page. Logout does not call GitHub or mutate cloud repositories. GitHub mutation-throttle/rate-limit timestamps remain in localStorage. The OAuth grant is not revoked; only the app's local session token is cleared. The current application does not register a service worker.
+- In GitHub workspaces, unsaved/staged local edits are the exception to remote-canonical content and must be explicitly resolved before logout or destructive cleanup. Local-workspace documents are persistent local data, preserved by GitHub logout and deleted only by the separate clear-all contract; they are not expected to be mirrored to GitHub and unchanged/autosaved local documents are not unsaved work.
+- The logout workflow is implemented in the application shell and `src/infrastructure/storage/logout-cleanup.ts`. GitHub logout counts repository Working Tree changes, genuinely unsaved binary/note edits and browser-only note attachments, clears GitHub cache/session data, and preserves local workspace/templates. Separate clear-all clears Dexie data tables except device-level `settings`, then removes GitNotes-prefixed Cache Storage entries and the current tab's GitHub token. The session lifecycle module broadcasts logout through BroadcastChannel with a storage-event fallback. Logout does not call GitHub or mutate cloud repositories. GitHub mutation-throttle/rate-limit timestamps remain in localStorage. The OAuth grant is not revoked; only the app's local session token is cleared.
 
 ## Current implementation
 
@@ -69,7 +69,7 @@ The cleanup guarantee covers storage and caches controlled by GitNotes. It must 
 - `src/core/domain/workspace-file-system.ts`: repository-scoped virtual file tree contract, path validation and path helpers.
 - `src/core/domain`: repository capabilities, globally scoped workspace tabs and the initial local Working Tree model.
 - `src/infrastructure/github/github-client.ts`: transport-only GitHub REST/Git Data API adapter. It owns authenticated requests, repository/tree/blob reads and explicit multi-file commit construction. Commit pipelines are serialized by repository and branch across GitNotes tabs. The browser Web Locks API is preferred; browsers without it use an atomic IndexedDB lease in the shared mutationLocks table, with renewal and expiry recovery. Mutative REST requests take a separate origin-wide pacing lock so independent branches can progress between requests without violating the one-second mutation spacing. A shared origin cooldown prevents further writes until a GitHub rate limit expires. Primary/secondary rate-limit responses expose their retry delay without automatic retries. Branch updates remain non-force; a non-fast-forward response is rechecked and surfaced as a conflict so newer remote changes are never overwritten.
-- `functions/auth/login.js` and `functions/auth/callback.js`: Cloudflare Pages OAuth routes. The client secret stays in Pages environment variables; the callback validates a short-lived HttpOnly state cookie and returns the access token only in a URL fragment. `src/main.tsx` consumes that fragment, strips it from the address bar, stores the token in tab-scoped sessionStorage and routes directly to `/app`. The callback sets a one-time session marker so the workspace automatically opens the repository/branch picker after its cache is ready, but only when no GitHub repository is registered yet. The user selects an accessible repository and branch; GitNotes persists its immutable tree manifest and remote-only VFS nodes, then opens the selected repository. On later visits, an existing workspace and its active repository are restored without forcing the picker again. OAuth credentials remain in tab-scoped sessionStorage.
+- `functions/auth/login.js` and `functions/auth/callback.js`: Cloudflare Pages OAuth routes. The client secret stays in Pages environment variables; the callback validates a short-lived HttpOnly state cookie and returns the access token only in a URL fragment. `src/main.tsx` consumes that fragment, strips it from the address bar, stores the token in tab-scoped sessionStorage and routes directly to `/app`. The callback sets a one-time session marker. Signed-in startup prioritizes GitHub: a connected last/active GitHub repository opens and auto-refreshes; if none is connected, the repository picker/create flow opens and closing it does not reveal local as active. Explicit local switching remains available in the picker or through a preserved local tab, but signed-in reload/fresh sign-in resets priority to GitHub. OAuth credentials remain in tab-scoped sessionStorage.
 - `e2e`: Playwright browser-level regression tests.
 
 ## Editor behavior

@@ -134,7 +134,7 @@ for (const width of [1440, 800, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await mockGitHub(page);
     await page.goto('/app');
-    await page.getByRole('button', { name: 'Активний репозиторій' }).click();
+    await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
     await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();
     await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toHaveCount(0);
     const readme = page.getByRole('button', { name: 'README.md', exact: true });

@@ -124,16 +124,6 @@ export function GitHubConnectionDialog({ onConnect, onSelectLocal, onClose }: Pr
           <button type="button" className="icon-button" aria-label="Закрити репозиторії GitHub" onClick={onClose}><X size={18} /></button>
         </header>
         <div className="github-connection-body">
-          <button
-            type="button"
-            className="github-local-workspace-option"
-            aria-label="Відкрити локальний робочий простір"
-            onClick={() => void selectLocalWorkspace()}
-            disabled={selectingLocal || Boolean(connectingBranch)}
-          >
-            <span>Локальний робочий простір<small>Файли тільки в цьому браузері на цьому пристрої</small></span>
-            {selectingLocal && <span role="status">Відкриття…</span>}
-          </button>
           {!token ? (
             <div className="github-connection-empty">
               <p>Спочатку потрібно авторизувати GitHub.</p>
@@ -200,6 +190,16 @@ export function GitHubConnectionDialog({ onConnect, onSelectLocal, onClose }: Pr
               )}
             </>
           )}
+          <button
+            type="button"
+            className="github-local-workspace-option"
+            aria-label="Відкрити локальний робочий простір"
+            onClick={() => void selectLocalWorkspace()}
+            disabled={selectingLocal || Boolean(connectingBranch)}
+          >
+            <span>Локальний робочий простір (додатково)<small>Тільки якщо свідомо переходите сюди; файли лише в цьому браузері на цьому пристрої</small></span>
+            {selectingLocal && <span role="status">Відкриття…</span>}
+          </button>
           {error && <p className="github-connection-error" role="alert">{error}</p>}
         </div>
       </section>

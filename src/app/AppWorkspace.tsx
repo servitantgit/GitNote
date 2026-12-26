@@ -290,7 +290,7 @@ export function AppWorkspace(props: AppWorkspaceProps) {
               <div className="empty-workspace-icon" aria-hidden="true"><FilePlus2 size={22} /></div>
               <h2 id="empty-workspace-title">Немає відкритого документа</h2>
               <p>Оберіть файл у списку або створіть нову нотатку.</p>
-              <button type="button" className="empty-workspace-create" onClick={actions.onCreateNote} disabled={status.saveState === 'loading'}><Plus size={16} />Створити нотатку</button>
+              <button type="button" className="empty-workspace-create" onClick={actions.onCreateNote} disabled={status.saveState === 'loading' || !status.activeRepositoryId}><Plus size={16} />Створити нотатку</button>
             </div>
           </div>
         )}

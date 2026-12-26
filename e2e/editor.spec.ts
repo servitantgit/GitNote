@@ -1,10 +1,4 @@
 import { expect, test } from '@playwright/test';
-import { authenticateTestUser } from './authenticated-workspace';
-test.beforeEach(async ({ page }) => {
-  await authenticateTestUser(page);
-});
-
-
 function createStoredZip(entries: Record<string, string>): Buffer {
   const localParts: Buffer[] = [];
   const centralParts: Buffer[] = [];

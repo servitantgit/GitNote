@@ -31,13 +31,13 @@
 - [Independent technical audit, historical](INDEPENDENT-TECHNICAL-AUDIT-2026-12-15.md)
 - [Current independent technical audit](INDEPENDENT-TECHNICAL-AUDIT-2026-12-20.md)
 - [Approved App workflow extraction plan](APP-WORKFLOW-EXTRACTION-PLAN.md)
-- [Approved first-class local workspace decision](PRODUCT-DECISION-FIRST-CLASS-LOCAL-WORKSPACE.md)
+- [GitHub-primary/local-secondary workspace decision](PRODUCT-DECISION-FIRST-CLASS-LOCAL-WORKSPACE.md)
 - [Workspace Markdown link dependency index](WORKSPACE-MARKDOWN-LINK-INDEX.md)
 
 ## Product and architecture invariants
 
 - GitNotes is a multi-format browser workspace ("OneNote + Git"), not a Markdown-first product. CodeMirror 6 is for Markdown source editing, not all formats.
-- The persistent local workspace and GitHub-backed repository/branch workspaces are equally first-class and independent. Do not remove/downgrade local mode.
+- GitHub is primary after sign-in/startup/reload; persistent local is secondary/explicit while signed in and entry workspace signed-out/dead-token. Do not remove local data/templates/ZIP/tabs.
 - GitHub workspaces are remote-first: fetch tree/metadata first, then materialize selected files on demand. Do not clone/download the full repository.
 - IndexedDB for a GitHub workspace is its repository/branch cache and working area; the separate local workspace is persistent user storage.
 - Tabs are global but retain repository/branch identity. Selecting an inactive tab must not silently activate remote Git operations.
@@ -51,10 +51,10 @@
 
 - Main SHA `dd86d322fb57ae8cb851fdf5568745595d8b5b89` passed CI run `50680056923` (#1195): all five required jobs plus Cloudflare Pages deployment succeeded.
 - PR #28 added the branch-scoped Markdown link dependency index (IndexedDB v16), lifecycle updates, one-time backfill, local/GitHub indexed relocation, and targeted post-move refresh. The implementation and tests are documented in `docs/WORKSPACE-MARKDOWN-LINK-INDEX.md`; PR and main CI both passed.
-- Remote-only Working Tree A-07 is complete; Stage 5 local/GitHub workspace parity and the first-class local-workspace decision remain in force.
+- Remote-only Working Tree A-07 is complete; Stage 5 isolation remains, with 2026-12-26 GitHub-primary/local-secondary entry priority superseding equal priority.
 - The approved targeted App workflow extraction is complete on main. The selected binary-open, file-node/internal-link and note-deletion workflows are integrated; the original branch's App.tsx was adapted rather than copied wholesale.
 - The 2026-12-20 independent audit found documentation drift and remaining follow-up risks A-09 through A-12. No new runtime defect was confirmed in that static review; no runtime behavior was changed.
-- The local workspace remains persistent and first-class. Save/Commit, global tab identity, repository/branch scoping, and explicit logout cleanup contracts must be preserved.
+- The local workspace remains persistent and secondary. Save/Commit, global tab identity, repository/branch scoping, GitHub-logout preservation of local data, and no phantom unsaved warnings for unchanged/autosaved local notes must be preserved.
 - The extraction branch has no remaining approved implementation that needs porting. It has not been deleted; do not delete it unless explicitly requested.
 
 

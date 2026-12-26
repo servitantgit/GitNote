@@ -1,12 +1,21 @@
-# Product decision — local workspace remains first-class
+# Product decision — GitHub primary, local secondary
 
-**Decision date:** 2026-12-17  
-**Status:** Approved by the user  
-**Scope:** GitNotes workspace model and Stage 5
+**Priority corrected:** 2026-12-26
+**Original decision date:** 2026-12-17
+**Status:** Approved by the user
+**Scope:** GitNotes workspace model and entry priority
 
-## Decision
+## Current decision (2026-12-26)
 
-The local workspace and GitHub-backed workspaces remain equally first-class, independent working spaces.
+GitHub is the primary workspace. After GitHub sign-in and on every signed-in startup/reload, GitNotes lands in the last/active connected GitHub repository; if none is connected, it opens the repository picker/create flow. It never lands in local merely because local was active before sign-in, reload or a previous logout.
+
+The local workspace remains supported and persistent, with documents, templates, ZIP backup and tabs preserved. It is secondary: while signed in it appears only after an explicit picker/tab switch; while signed out or after a dead token it is the entry workspace. Picker/copy present GitHub first and local as an additional browser/device-only option.
+
+Unchanged, opened/viewed, demo/seed and autosaved-to-IndexedDB local notes are saved local data, not unsaved or GitHub-unpublished work, and must not warn during GitHub logout/account actions. Only genuinely dirty in-window local edits may be named as unsaved, separately from GitHub-unpublished changes and saved browser data deleted by clear-all.
+
+## Original decision (equal priority superseded)
+
+The local workspace and GitHub-backed workspaces are independent working spaces.
 
 The local workspace is not a temporary guest mode, migration surface, or legacy feature scheduled for removal. Users may choose to work in the persistent local workspace or in a GitHub repository workspace.
 
@@ -15,9 +24,9 @@ The local workspace is not a temporary guest mode, migration surface, or legacy 
 1. Keep the local-workspace entry point and its persistent local data model.
 2. Keep local workspace data separate from every GitHub repository/branch workspace.
 3. Switching between workspace types must not mix documents, tabs, file trees, attachments, search data, or Working Tree state.
-4. Preserve local workspace functionality; do not remove or downgrade it as part of architectural cleanup.
+4. Preserve local workspace functionality and data; lower entry priority is not removal or architectural cleanup.
 5. GitHub workspaces continue to use local browser storage as their cache/working area for the corresponding remote workspace.
-6. Logout must continue to follow its explicit unsaved-data warning and confirmation contract. This decision does not silently change the already implemented logout cleanup behavior.
+6. GitHub logout preserves local data and names only GitHub-unpublished changes plus genuinely unsaved in-window edits; unchanged/autosaved local notes do not warn. Clear-all is separate and names saved browser data honestly.
 7. Do not infer that the two workspace types must use identical internal storage implementations. They must provide coherent, independently usable user workflows.
 
 ## Superseded documentation

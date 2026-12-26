@@ -13,7 +13,7 @@ Audit of 2026-12-20 closed 2026-12-21 (main `98758eb`). Re-check code/tests befo
 | A-05 GitHub mutation coordination | Stage 6 completed with repository/branch locks and atomic IndexedDB lease fallback; deterministic two-tab E2E coverage. |
 | A-06 reproducible browser test harness | Stage 2 completed; current CI runs unit tests, production build, Chromium E2E, Firefox and WebKit smoke. |
 | A-07 remote-only Working Tree | Stage 4 in active plan completed; remote-only rename/move/delete, sparse commit and manifest reconciliation have regression/E2E coverage. |
-| A-08 local workspace product ambiguity | Superseded by approved 2026-12-17 decision: local and GitHub workspaces remain equally first-class; Stage 5 parity/isolation completed. |
+| A-08 local workspace product ambiguity | Superseded: 2026-12-17 retained persistent local; 2026-12-26 made GitHub primary and local secondary/explicit while signed in. Stage 5 isolation completed. |
 | A-09 scroll/reflow coverage | Closed PR #29; scenario exposed and fixed a real scroll-preservation runtime defect (layout events vs user scroll, programmatic settling). |
 | A-10 multi-tab workspace snapshot | Closed PR #33; shared repositories/tabs with merge + tombstones, per-window active selection. See `docs/DECISIONS.md`. |
 | A-11 hidden viewers | Closed by measurement; baseline in `docs/HIDDEN-VIEWER-PROFILING.md`, lifecycle intentionally unchanged. |

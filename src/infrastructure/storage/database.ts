@@ -505,8 +505,13 @@ export const workspaceStore = {
   async save(snapshot: WorkspaceSnapshot): Promise<WorkspaceSnapshot> {
     try {
       if (snapshot.activeTabId) sessionStorage.setItem(ACTIVE_TAB_KEY, snapshot.activeTabId);
+      else sessionStorage.removeItem(ACTIVE_TAB_KEY);
       if (snapshot.activeRepositoryId) {
         sessionStorage.setItem(ACTIVE_REPOSITORY_KEY, snapshot.activeRepositoryId);
+      } else {
+        // Explicit no-repository state must erase a stale local selection
+        // from before GitHub sign-in in this browser tab.
+        sessionStorage.removeItem(ACTIVE_REPOSITORY_KEY);
       }
     } catch { /* per-tab active state is best-effort */ }
     return database.transaction('rw', database.workspaces, async () => {

@@ -42,14 +42,14 @@ export function LandingPage({ githubAuthorized }: LandingPageProps) {
           <div className="landing-eyebrow"><span />Особистий простір для ваших файлів</div>
           <h1>Нотатки й документи. <span>Під вашим контролем.</span></h1>
           <p className="landing-lead">
-            Markdown-нотатки й Office-документи у ваших GitHub-репозиторіях та локальному просторі.
+            Markdown-нотатки й Office-документи насамперед у ваших GitHub-репозиторіях; локальний простір є додатковим варіантом у цьому браузері.
             Повнотекстовий пошук, посилання між нотатками й явні коміти — без вендорного замкнення.
           </p>
 
           {sessionEnded && (
             <div className="landing-auth-success" role="alert">
               <AlertTriangle size={19} />
-              <span><strong>Сесію GitHub завершено.</strong> Неопубліковані зміни збережено в цьому браузері — увійдіть знову, щоб продовжити з того самого місця.</span>
+              <span><strong>Сесію GitHub завершено.</strong> Зміни, ще не збережені на GitHub, збережено в цьому браузері — увійдіть знову, щоб продовжити з того самого місця.</span>
             </div>
           )}
           {githubAuthorized ? (
@@ -58,7 +58,7 @@ export function LandingPage({ githubAuthorized }: LandingPageProps) {
               <span><strong>GitHub авторизовано.</strong> Відкрийте робочий простір, щоб обрати репозиторій і гілку.</span>
             </div>
           ) : (
-            <p className="landing-github-note">Увійдіть через GitHub, щоб підключити власний репозиторій, або працюйте локально без акаунта. Локальні файли залишаються тільки в цьому браузері на цьому пристрої.</p>
+            <p className="landing-github-note">Увійдіть через GitHub, щоб підключити власний репозиторій. Без акаунта доступний додатковий локальний простір; його файли залишаються тільки в цьому браузері на цьому пристрої.</p>
           )}
 
           <div className="landing-actions">
@@ -143,7 +143,7 @@ export function LandingPage({ githubAuthorized }: LandingPageProps) {
           <article className="landing-feature">
             <div className="landing-feature-icon"><Smartphone size={19} /></div>
             <h3>Встановлюється як застосунок</h3>
-            <p>PWA для телефона й комп’ютера: локальний простір працює офлайн, вкладки синхронізуються між вікнами браузера.</p>
+            <p>PWA для телефона й комп’ютера: GitHub-простір відкривається першим після входу, додатковий локальний простір працює офлайн, вкладки синхронізуються між вікнами браузера.</p>
           </article>
         </div>
       </section>
@@ -155,7 +155,7 @@ export function LandingPage({ githubAuthorized }: LandingPageProps) {
           <p>GitNotes поєднує робочий кеш браузера з вашими GitHub-репозиторіями: файли лишаються звичайним Markdown у вашому Git, з повною історією. Токен ніколи не потрапляє в URL — авторизація йде через PKCE та одноразову передачу.</p>
         </div>
         <div className="landing-workflow-steps">
-          <div><span>01</span><p><strong>Почніть локально або увійдіть через GitHub</strong><small>Локальний простір не потребує акаунта. Для GitHub — офіційний OAuth із PKCE; токен не світиться в адресі.</small></p></div>
+          <div><span>01</span><p><strong>Увійдіть через GitHub</strong><small>GitHub-репозиторій є основним простором після входу. Додатковий локальний простір не потребує акаунта й відкривається лише свідомо. OAuth із PKCE; токен не світиться в адресі.</small></p></div>
           <div><span>02</span><p><strong>Оберіть або створіть репозиторій</strong><small>Вкажіть наявний GitHub-репозиторій і гілку або створіть новий приватний просто в GitNotes.</small></p></div>
           <div><span>03</span><p><strong>Працюйте з файлами</strong><small>Редагуйте, шукайте, переглядайте Working Tree і комітьте явно.</small></p></div>
         </div>

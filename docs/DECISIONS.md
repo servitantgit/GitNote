@@ -8,7 +8,7 @@
 
 ## Workspace model
 
-- Persistent local workspace and GitHub-backed repository/branch workspaces are equally first-class and independent. The local workspace is not temporary, guest-only or scheduled for removal.
+- GitHub-backed workspaces are primary; the persistent local workspace is secondary but supported and independent. After sign-in/signed-in startup/reload land in the last/active GitHub repository or picker/create flow, never local merely because it was previously active. Local appears signed-out/dead-token or by explicit switch while signed in; it is not temporary, guest-only or scheduled for removal.
 - A GitHub workspace is remote-first: repository tree/metadata first, selected file bodies on demand. Browser storage is its local cache/working area; it is not a full independent clone of the remote repository.
 - The local workspace is persistent local storage, separate from GitHub workspaces.
 - Workspace-owned documents, trees, attachments, search indexes and Working Tree state must not leak between workspaces. Tabs remain global but preserve repository/branch identity.
@@ -27,7 +27,7 @@
 - Notes own their attachments; no global attachment folder.
 - Preserve IndexedDB database name `gitnote-local`.
 - Maintain one-way MD-Editor interoperability through a separate legacy read/compatibility adapter; do not constrain native GitNotes writes to legacy conventions.
-- Local workspace persistence, UI and workflows must not be removed as an architectural cleanup shortcut.
+- Local workspace persistence, UI, templates, ZIP backup, tabs and workflows must not be removed as an architectural cleanup shortcut. Unchanged/opened/demo/autosaved local notes are not unsaved/unpublished during GitHub account actions; only genuinely dirty in-window local edits are named separately.
 
 
 ## Working Tree commit messages

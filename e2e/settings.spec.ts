@@ -1,10 +1,4 @@
 import { expect, test, type Page } from '@playwright/test';
-import { authenticateTestUser } from './authenticated-workspace';
-test.beforeEach(async ({ page }) => {
-  await authenticateTestUser(page);
-});
-
-
 async function openSettings(page: Page) {
   const accountButton = page.getByRole('button', { name: 'Обліковий запис' });
   if (await accountButton.getAttribute('aria-expanded') !== 'true') await accountButton.click();
@@ -287,7 +281,7 @@ test('background indexing off does not fetch unopened GitHub files until explici
       await route.fulfill({ status: 404, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ message: 'Not Found' }) });
     }
   });
-  await page.evaluate(() => sessionStorage.setItem('gitnotes.github.repository-picker-pending', 'true'));
+  await page.evaluate(() => { sessionStorage.setItem('gitnotes.github.access-token', 'playwright-test-token'); sessionStorage.setItem('gitnotes.github.repository-picker-pending', 'true'); });
   await page.reload();
   await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
   await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();

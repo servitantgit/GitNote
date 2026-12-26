@@ -36,3 +36,18 @@ export function isPristineDemonstrationNoteWithLegacyPath(note: DocumentRecord, 
     && note.syncState === 'local'
     && note.baseSha === undefined;
 }
+
+
+/**
+ * Current untouched generated demonstration note. Merely opening/viewing it,
+ * indexing it or bumping its timestamp during migration does not make it
+ * user work; any title/content/path edit makes it ordinary local data.
+ */
+export function isPristineDemonstrationNote(note: DocumentRecord, localRepositoryId: string): boolean {
+  return note.repositoryId === localRepositoryId
+    && note.title === DEMONSTRATION_NOTE_TITLE
+    && note.content === DEMONSTRATION_NOTE_CONTENT
+    && (note.path === DEMONSTRATION_NOTE_PATH || note.path === `${note.id}.md`)
+    && note.syncState === 'local'
+    && note.baseSha === undefined;
+}

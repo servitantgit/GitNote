@@ -71,7 +71,6 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
   });
 
   await page.goto('/app');
-  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');
   await expect(page.getByRole('dialog', { name: 'Репозиторії GitHub' })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Доступні репозиторії' })).toContainText('notes');
   await page.getByRole('button', { name: 'Відкрити owner/notes', exact: true }).click();

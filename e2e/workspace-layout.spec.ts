@@ -1,10 +1,4 @@
 import { expect, test } from '@playwright/test';
-import { authenticateTestUser } from './authenticated-workspace';
-test.beforeEach(async ({ page }) => {
-  await authenticateTestUser(page);
-});
-
-
 test('workspace chrome has a clear visual hierarchy on desktop', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/app');

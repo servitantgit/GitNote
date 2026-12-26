@@ -1,8 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { authenticateTestUser } from './authenticated-workspace';
 
 test.beforeEach(async ({ page }) => {
-  await authenticateTestUser(page);
   await page.goto('/app');
   await expect.poll(async () => {
     if (await page.getByRole('alert').count()) return 'error';

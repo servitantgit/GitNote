@@ -8,7 +8,7 @@ test('shows the GitNotes landing page and clear entry points', async ({ page }) 
   await expect(page.getByRole('link', { name: 'Увійти через GitHub' })).toHaveAttribute('href', '/auth/login');
   await expect(page.getByRole('navigation', { name: 'Головна навігація' }).getByRole('link', { name: 'Як це працює' })).toHaveAttribute('href', '#workflow');
   await expect(page.getByRole('link', { name: 'Відкрити локальний простір' })).toHaveAttribute('href', '/app');
-  await expect(page.getByText(/Локальні файли залишаються тільки в цьому браузері/)).toBeVisible();
+  await expect(page.getByText(/додатковий локальний простір; його файли залишаються тільки в цьому браузері/)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Різні формати' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Пошук по всьому' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Встановлюється як застосунок' })).toBeVisible();

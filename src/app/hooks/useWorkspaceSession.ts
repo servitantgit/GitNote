@@ -11,6 +11,13 @@ const LOCAL_REPOSITORY: WorkspaceRepository = {
   defaultBranch: 'main',
   selectedBranch: 'main',
 };
+const GITHUB_REPOSITORY_PLACEHOLDER: WorkspaceRepository = {
+  id: 'github:pending',
+  owner: 'GitHub',
+  name: 'Оберіть репозиторій GitHub',
+  defaultBranch: 'main',
+  selectedBranch: 'main',
+};
 
 interface WorkspaceSessionStore {
   workspace: WorkspaceSnapshot | null;
@@ -119,8 +126,12 @@ export function useWorkspaceSession(localOnly = false) {
     () => workspace?.tabs.find(tab => tab.id === workspace.activeTabId) ?? null,
     [workspace],
   );
-  const activeRepositoryId = workspace?.activeRepositoryId ?? LOCAL_REPOSITORY_ID;
-  const activeRepository = workspace?.repositories.find(repository => repository.id === activeRepositoryId) ?? LOCAL_REPOSITORY;
+  // Before hydration and in the signed-in/no-repository state there is no
+  // active workspace yet. Never fall back to the local label there: GitHub
+  // is primary, local appears only after an explicit switch or sign-out.
+  const activeRepositoryId = workspace?.activeRepositoryId ?? (localOnly ? LOCAL_REPOSITORY_ID : '');
+  const activeRepository = workspace?.repositories.find(repository => repository.id === activeRepositoryId)
+    ?? (localOnly ? LOCAL_REPOSITORY : GITHUB_REPOSITORY_PLACEHOLDER);
 
   const inactiveTabIds = useMemo(() => new Set(
     (workspace?.tabs ?? [])

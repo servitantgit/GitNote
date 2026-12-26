@@ -352,7 +352,8 @@ export function App() {
       if (
         note.repositoryId === activeRepositoryId
         && note.path
-        && (note.syncState === 'dirty' || dirtyNoteIds.current.has(note.id) || dirtyTitleNoteIds.current.has(note.id))
+        && (dirtyNoteIds.current.has(note.id) || dirtyTitleNoteIds.current.has(note.id) || pausedNoteIdsRef.current.has(note.id)
+          || (note.repositoryId !== LOCAL_REPOSITORY_ID && (note.syncState === 'dirty' || note.syncState === 'conflict')))
       ) {
         statuses[note.path] = 'M';
       }
@@ -363,7 +364,10 @@ export function App() {
       }
     }
     return statuses;
-  }, [activeRepositoryId, binaryDocumentRecords, binaryUiState, notes, workingTreeChanges]);
+    // saveState is a dependency because dirty IDs are refs: autosave clears
+    // them without changing notes, and the local modified marker must clear
+    // at the same moment the header returns to «Збережено».
+  }, [activeRepositoryId, binaryDocumentRecords, binaryUiState, notes, pausedNoteIds, saveState, workingTreeChanges]);
   activeNoteIdRef.current = activeNote?.id ?? null;
   notesRef.current = notes;
 
@@ -373,7 +377,7 @@ export function App() {
   }), [workspaceSession.persistCurrentWorkspace]);
 
   useEffect(() => {
-    if (activeRepository.id === LOCAL_REPOSITORY_ID || typeof activeRepository.isPrivate === 'boolean') return;
+    if (!activeRepositoryId || activeRepository.id !== activeRepositoryId || activeRepository.id === LOCAL_REPOSITORY_ID || typeof activeRepository.isPrivate === 'boolean') return;
     const token = readGitHubAccessToken();
     if (!token) return;
     let cancelled = false;
@@ -388,7 +392,7 @@ export function App() {
       })
       .catch(() => { /* Keep visibility unknown when GitHub metadata is unavailable. */ });
     return () => { cancelled = true; };
-  }, [activeRepository.id, activeRepository.isPrivate, activeRepository.name, activeRepository.owner, persistWorkspace]);
+  }, [activeRepository.id, activeRepository.isPrivate, activeRepository.name, activeRepository.owner, activeRepositoryId, persistWorkspace]);
 
 
   const refreshFileNodes = useCallback(async (repositoryId = activeRepositoryId) => {
@@ -400,7 +404,7 @@ export function App() {
   }, [activeRepositoryId]);
 
   useEffect(() => {
-    if (activeRepositoryId === LOCAL_REPOSITORY_ID) {
+    if (!activeRepositoryId || activeRepositoryId === LOCAL_REPOSITORY_ID) {
       resetWorkingTree();
       return;
     }
@@ -428,7 +432,7 @@ export function App() {
       setSearchWarmup(null);
       return;
     }
-    if (activeRepositoryId === LOCAL_REPOSITORY_ID || fileNodes.length === 0) return;
+    if (!activeRepositoryId || activeRepositoryId === LOCAL_REPOSITORY_ID || fileNodes.length === 0) return;
     let current = true;
     const repositoryId = activeRepositoryId;
     const branch = activeRepository.selectedBranch ?? activeRepository.defaultBranch;
@@ -747,6 +751,7 @@ export function App() {
   }, [notes, openNote]);
 
   const startupDependencies = useMemo(() => ({
+    preferGitHubWorkspace: !localOnly,
     ensureWorkspaceFolders: async () => {
       await Promise.all(['Notes', 'Documents'].map(name => ensureWorkspaceFolder(LOCAL_REPOSITORY_ID, name)));
     },
@@ -824,25 +829,22 @@ export function App() {
 
   useEffect(() => {
     if (githubPickerAutoOpenHandledRef.current || saveState !== 'saved' || !workspace) return;
-    if (!readGitHubAccessToken()) {
-      githubPickerAutoOpenHandledRef.current = true;
-      return;
-    }
-    let pickerPending = false;
+    githubPickerAutoOpenHandledRef.current = true;
     try {
-      pickerPending = window.sessionStorage.getItem(GITHUB_REPOSITORY_PICKER_PENDING_KEY) === 'true';
-      if (pickerPending) window.sessionStorage.removeItem(GITHUB_REPOSITORY_PICKER_PENDING_KEY);
+      // Fresh OAuth sets this marker, but GitHub-first startup no longer
+      // depends on it: every signed-in load without a connected repository
+      // lands in the picker/create flow, never in secondary local files.
+      window.sessionStorage.removeItem(GITHUB_REPOSITORY_PICKER_PENDING_KEY);
     } catch {
       // The OAuth session may remain usable even when session storage becomes unavailable.
     }
-    githubPickerAutoOpenHandledRef.current = true;
-    if (!pickerPending) return;
+    if (!readGitHubAccessToken()) return;
     const hasConnectedRepository = workspace.repositories.some(repository => repository.id !== LOCAL_REPOSITORY_ID);
     if (!hasConnectedRepository) setGithubConnectionOpen(true);
   }, [saveState, workspace]);
-
+  const autosaveReady = saveState !== 'loading';
   useEffect(() => {
-    if (saveState === 'loading') return;
+    if (!autosaveReady) return;
     const pendingNotes = notes.filter(note =>
       (dirtyNoteIds.current.has(note.id) || dirtyTitleNoteIds.current.has(note.id))
       && !pausedNoteIdsRef.current.has(note.id));
@@ -862,23 +864,40 @@ export function App() {
         }
       },
     );
-  }, [clearDirty, dirtyNoteIds, dirtyTitleNoteIds, notes, pausedNoteIds, pausedNoteIdsRef, saveState, scheduleAutosave, writeNoteWithCas]);
+    // Deliberately depend on the boolean ready gate, not saveState itself:
+    // scheduleAutosave changes saved -> pending -> saving, and depending on
+    // those transitions reschedules/invalidates its own write under load,
+    // leaving an autosaved note hanging as unsaved forever.
+  }, [autosaveReady, clearDirty, dirtyNoteIds, dirtyTitleNoteIds, notes, pausedNoteIds, pausedNoteIdsRef, scheduleAutosave, writeNoteWithCas]);
 
   const updateActiveNote = useCallback((updates: Partial<Pick<DocumentRecord, 'title' | 'content'>>) => {
     if (!activeNote) return;
-    if (updates.content !== undefined) markContentDirty(activeNote.id, documentVersionOf(activeNote));
-    if (updates.title !== undefined) markTitleDirty(activeNote.id, documentVersionOf(activeNote));
+    const contentChanged = updates.content !== undefined && updates.content !== activeNote.content;
+    const titleChanged = updates.title !== undefined && updates.title !== activeNote.title;
+    if (!contentChanged && !titleChanged) return;
+    if (contentChanged) markContentDirty(activeNote.id, documentVersionOf(activeNote));
+    if (titleChanged) markTitleDirty(activeNote.id, documentVersionOf(activeNote));
     setNotes(current => current.map(note => note.id === activeNote.id
-      ? { ...note, ...updates, syncState: note.syncState === 'conflict' ? 'conflict' : note.path ? 'dirty' : 'local', updatedAt: Date.now() }
+      ? {
+        ...note,
+        ...(contentChanged ? { content: updates.content } : {}),
+        ...(titleChanged ? { title: updates.title } : {}),
+        // A local-workspace note has no GitHub baseline to be dirty against.
+        // Pending browser autosave is tracked by dirty IDs, not syncState.
+        syncState: note.repositoryId === LOCAL_REPOSITORY_ID
+          ? 'local'
+          : note.syncState === 'conflict' ? 'conflict' : note.path ? 'dirty' : 'local',
+        updatedAt: Date.now(),
+      }
       : note));
-    if (updates.title !== undefined && workspace?.tabs.some(tab => tab.id === `note:${activeNote.id}`)) {
+    if (titleChanged && workspace?.tabs.some(tab => tab.id === `note:${activeNote.id}`)) {
       workspaceSession.commands.updateTab(`note:${activeNote.id}`, { title: updates.title || 'Без назви' });
       persistWorkspace();
     }
   }, [activeNote, markContentDirty, markTitleDirty, persistWorkspace, workspace, workspaceSession.commands]);
 
   const createNote = useCallback(async () => {
-    if (saveState === 'loading') return;
+    if (saveState === 'loading' || !activeRepositoryId) return;
     const enteredName = await requestWorkspacePrompt({
       title: 'Створити нотатку',
       label: 'Назва файлу',
@@ -907,6 +926,7 @@ export function App() {
   }, [activeRepositoryId, openNote, refreshFileNodes, rememberPersistedVersion, requestWorkspacePrompt, saveState, selectedFolderPath]);
 
   const createFromTemplate = useCallback(async (template: DocumentTemplate, fileName: string) => {
+    if (!activeRepositoryId) throw new Error('Спочатку оберіть репозиторій GitHub або свідомо відкрийте локальний простір.');
     const title = fileName.slice(0, fileName.length - template.extension.length);
     const path = selectedFolderPath ? `${selectedFolderPath}/${fileName}` : fileName;
     const note = { ...makeNote(title, template.content, selectedFolderPath, activeRepositoryId), path };
@@ -1012,6 +1032,11 @@ export function App() {
       githubConnectionOpen,
       workspace,
       notes,
+      unsavedNoteIds: [...new Set([
+        ...dirtyNoteIds.current,
+        ...dirtyTitleNoteIds.current,
+        ...pausedNoteIdsRef.current,
+      ])],
     }),
     listBinaryDocuments: () => binaryDocumentSource.list(),
     readWorkingTree: (repositoryId: string, currentNotes: DocumentRecord[]) => readWorkingTree(repositoryId, currentNotes),
@@ -1041,8 +1066,8 @@ export function App() {
     redirectAfterLogout: (mode: 'github' | 'all') => { allowUnloadOnce(); window.location.replace(mode === 'github' ? '/app' : '/'); },
   }), [
     saveState, binaryUiState, workingTreeCommitting, remoteChecking, remoteOpen.loadingPaths,
-    githubConnectionOpen, workspace, notes, requestWorkspaceConfirmation,
-    documentSave.invalidatePendingSave, remoteOpen.invalidate,
+    githubConnectionOpen, workspace, notes, dirtyNoteIds, dirtyTitleNoteIds, pausedNoteIdsRef,
+    requestWorkspaceConfirmation, documentSave.invalidatePendingSave, remoteOpen.invalidate,
   ]);
 
   const remoteDocumentRefreshDependencies = useMemo(() => ({
@@ -1772,9 +1797,17 @@ export function App() {
     const noteId = activeNoteIdRef.current;
     if (!noteId) return;
     const before = notesRef.current.find(note => note.id === noteId);
+    if (before?.content === content) return;
     markContentDirty(noteId, before ? documentVersionOf(before) : undefined);
     setNotes(current => current.map(note => note.id === noteId
-      ? { ...note, content, syncState: note.path ? (note.syncState === 'conflict' ? 'conflict' : 'dirty') : 'local', updatedAt: Date.now() }
+      ? {
+        ...note,
+        content,
+        syncState: note.repositoryId === LOCAL_REPOSITORY_ID
+          ? 'local'
+          : note.path ? (note.syncState === 'conflict' ? 'conflict' : 'dirty') : 'local',
+        updatedAt: Date.now(),
+      }
       : note));
   }, [markContentDirty]);
 
@@ -1852,7 +1885,7 @@ export function App() {
     }
   };
 
-  const isRemoteRepository = activeRepositoryId !== LOCAL_REPOSITORY_ID;
+  const isRemoteRepository = Boolean(activeRepositoryId && activeRepositoryId !== LOCAL_REPOSITORY_ID);
 
 
   const shellRegions = {
@@ -1869,7 +1902,7 @@ export function App() {
           searchWarmup,
           onOpenWorkingTree: () => { setSidebarOpen(true); setSidebarView('git'); },
         }}
-        search={{ disabled: saveState === 'loading', onOpen: () => setSearchOpen(true) }}
+        search={{ disabled: saveState === 'loading' || !activeRepositoryId, onOpen: () => setSearchOpen(true) }}
         account={{
           menuRef: accountMenuRef,
           open: accountMenuOpen,
@@ -1959,7 +1992,7 @@ export function App() {
           onCreateOffice: kind => void createOfficeDocument(kind),
           onCreateFolder: () => void createFolder(),
           onImportClick: () => fileInputRef.current?.click(),
-          disabled: saveState === 'loading',
+          disabled: saveState === 'loading' || !activeRepositoryId,
         }}
         fileInput={{
           inputRef: fileInputRef,
@@ -2104,14 +2137,25 @@ export function App() {
         actions={{
           onSelectTab: tab => {
             const documentId = workspaceTabDocumentId(tab);
-            workspaceSession.commands.selectTab(tab.id);
-            persistWorkspace();
-            if (workspaceTabDocumentType(tab) === 'note') {
-              const selected = notes.find(item => item.id === documentId);
-              if (selected) openNote(selected);
-            } else {
-              void openBinaryDocument(documentId);
+            const openSelectedTab = () => {
+              workspaceSession.commands.selectTab(tab.id);
+              persistWorkspace();
+              if (workspaceTabDocumentType(tab) === 'note') {
+                const selected = notes.find(item => item.id === documentId);
+                if (selected) openNote(selected);
+              } else {
+                void openBinaryDocument(documentId);
+              }
+            };
+            if (tab.repositoryId === LOCAL_REPOSITORY_ID && activeRepositoryId !== LOCAL_REPOSITORY_ID) {
+              // Clicking a preserved local tab is an explicit switch into
+              // the secondary workspace, so activate its tree too.
+              void selectLocalWorkspace().then(openSelectedTab).catch(error => {
+                setStorageError(error instanceof Error ? error.message : 'Не вдалося відкрити локальний робочий простір.');
+              });
+              return;
             }
+            openSelectedTab();
           },
           onCloseTab: closeTab,
           onSaveBinary: requestBinarySave,
@@ -2253,7 +2297,7 @@ export function App() {
           notes,
           fileNodes,
           loadRemoteSource: async () => {
-            if (activeRepositoryId === LOCAL_REPOSITORY_ID) return null;
+            if (!activeRepositoryId || activeRepositoryId === LOCAL_REPOSITORY_ID) return null;
             const token = readGitHubAccessToken();
             if (!token) return null;
             const branch = activeRepository.selectedBranch ?? activeRepository.defaultBranch;

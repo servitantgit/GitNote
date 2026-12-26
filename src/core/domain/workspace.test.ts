@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { githubBranchWorkspaceId, mergeWorkspaceSnapshots, projectLocalWorkspaceSnapshot, WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType, type WorkspaceRepository, type WorkspaceTab } from './workspace';
+import { githubBranchWorkspaceId, mergeWorkspaceSnapshots, prioritizeGitHubWorkspaceSnapshot, projectLocalWorkspaceSnapshot, WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType, type WorkspaceRepository, type WorkspaceTab } from './workspace';
 
 const repoA: WorkspaceRepository = { id: 'repo-a', owner: 'owner', name: 'notes-a', defaultBranch: 'main' };
 const repoB: WorkspaceRepository = { id: 'repo-b', owner: 'owner', name: 'notes-b', defaultBranch: 'develop' };
@@ -40,6 +40,23 @@ describe('WorkspaceManager', () => {
       expect(workspace.canUseRemote(repoA.id, operation)).toBe(false);
       expect(workspace.canUseRemote(repoB.id, operation)).toBe(true);
     }
+  });
+
+  it('lands in the latest tab of the explicitly activated repository without closing other tabs', () => {
+    const workspace = new WorkspaceManager();
+    workspace.registerRepository(repoA);
+    workspace.registerRepository(repoB);
+    workspace.openTab(tabA);
+    workspace.openTab(tabB);
+    workspace.activateRepository(repoA.id);
+    expect(workspace.getSnapshot().activeTabId).toBe(tabA.id);
+    expect(workspace.getSnapshot().tabs.map(tab => tab.id)).toEqual(['tab-a', 'tab-b']);
+    workspace.closeTab(tabA.id);
+    workspace.activateRepository(repoB.id);
+    workspace.closeTab(tabB.id);
+    workspace.activateRepository(repoA.id);
+    expect(workspace.getSnapshot().activeRepositoryId).toBe(repoA.id);
+    expect(workspace.getSnapshot().activeTabId).toBeNull();
   });
 
   it('does not silently activate another repository when the active one is removed', () => {
@@ -197,5 +214,66 @@ describe('local-only workspace projection', () => {
     expect(projected.activeTabId).toBe(localTab.id);
     expect(projected.closedTabs).toEqual([]);
     expect(projected.removedRepositories).toEqual([]);
+  });
+});
+
+
+describe('GitHub-first workspace priority', () => {
+  const localRepo: WorkspaceRepository = { id: 'local-workspace', owner: 'local', name: 'Local', defaultBranch: 'main', updatedAt: 100 };
+  const localTab: WorkspaceTab = { id: 'note:local', repositoryId: 'local-workspace', branch: 'main', noteId: 'local', title: 'Local', openedAt: 100 };
+
+  it('replaces a stale active local workspace with the most recently used GitHub repository and its latest tab', () => {
+    const olderGitHub = { ...repoA, updatedAt: 10 };
+    const newerGitHub = { ...repoB, updatedAt: 20 };
+    const olderTab = { ...tabB, id: 'tab-b-old', openedAt: 2 };
+    const newerTab = { ...tabB, id: 'tab-b-new', openedAt: 3 };
+    const snapshot = {
+      repositories: [localRepo, olderGitHub, newerGitHub],
+      tabs: [localTab, tabA, olderTab, newerTab],
+      activeRepositoryId: 'local-workspace',
+      activeTabId: localTab.id,
+      closedTabs: [{ id: 'closed', closedAt: 1 }],
+      removedRepositories: [{ id: 'removed', closedAt: 1 }],
+    };
+
+    const prioritized = prioritizeGitHubWorkspaceSnapshot(snapshot);
+
+    expect(prioritized.activeRepositoryId).toBe(repoB.id);
+    expect(prioritized.activeTabId).toBe(newerTab.id);
+    expect(prioritized.repositories).toEqual(snapshot.repositories);
+    expect(prioritized.tabs).toEqual(snapshot.tabs);
+    expect(prioritized.closedTabs).toEqual(snapshot.closedTabs);
+    expect(prioritized.removedRepositories).toEqual(snapshot.removedRepositories);
+  });
+
+  it('keeps an already active GitHub repository and a tab from that repository', () => {
+    const prioritized = prioritizeGitHubWorkspaceSnapshot({
+      repositories: [localRepo, repoA, { ...repoB, updatedAt: 999 }],
+      tabs: [localTab, tabA, tabB],
+      activeRepositoryId: repoA.id,
+      activeTabId: tabA.id,
+    });
+    expect(prioritized.activeRepositoryId).toBe(repoA.id);
+    expect(prioritized.activeTabId).toBe(tabA.id);
+  });
+
+  it('does not fall back to local when signed in without a connected GitHub repository', () => {
+    const prioritized = prioritizeGitHubWorkspaceSnapshot({
+      repositories: [localRepo], tabs: [localTab],
+      activeRepositoryId: 'local-workspace', activeTabId: localTab.id,
+    });
+    expect(prioritized.activeRepositoryId).toBeNull();
+    expect(prioritized.activeTabId).toBeNull();
+    expect(prioritized.repositories).toEqual([localRepo]);
+    expect(prioritized.tabs).toEqual([localTab]);
+  });
+
+  it('preserves an explicit null active selection during shared snapshot merge', () => {
+    const merged = mergeWorkspaceSnapshots(
+      { repositories: [localRepo, repoA], tabs: [localTab, tabA], activeRepositoryId: 'local-workspace', activeTabId: localTab.id },
+      { repositories: [localRepo, repoA], tabs: [localTab, tabA], activeRepositoryId: null, activeTabId: null },
+    );
+    expect(merged.activeRepositoryId).toBeNull();
+    expect(merged.activeTabId).toBeNull();
   });
 });

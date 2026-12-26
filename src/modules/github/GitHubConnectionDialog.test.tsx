@@ -50,6 +50,19 @@ describe('GitHubConnectionDialog create repository', () => {
     expect(screen.getByText(/Репозиторій буде приватним/)).toBeTruthy();
   });
 
+  it('puts GitHub creation/search/list before the secondary local workspace', async () => {
+    listUserRepositories.mockResolvedValue([repository]);
+    render(<GitHubConnectionDialog onConnect={vi.fn()} onSelectLocal={vi.fn()} onClose={vi.fn()} />);
+    const create = await screen.findByRole('button', { name: 'Створити новий приватний репозиторій' });
+    const search = screen.getByRole('searchbox', { name: 'Пошук репозиторіїв' });
+    const githubRepository = await screen.findByRole('button', { name: 'Відкрити owner/moi-notatky' });
+    const local = screen.getByRole('button', { name: 'Відкрити локальний робочий простір' });
+    expect(create.compareDocumentPosition(local) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(search.compareDocumentPosition(local) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(githubRepository.compareDocumentPosition(local) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(local.textContent).toContain('додатково');
+  });
+
   it('keeps the dialog open with a human error when the name is taken', async () => {
     const { GitHubApiError } = await import('../../infrastructure/github/github-client');
     createPrivateRepository.mockRejectedValue(new GitHubApiError('Validation Failed: name already exists', 422, '/user/repos'));

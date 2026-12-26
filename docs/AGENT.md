@@ -27,7 +27,7 @@ These instructions are mandatory for every task in this repository.
 
 ## 3. Product decisions that must be preserved
 
-- GitNotes is a separate product from MD-Editor and a multi-format browser workspace with two equally first-class modes: a persistent local workspace and independent GitHub-backed repository/branch workspaces. The GitHub-backed mode is remote-first: load repository metadata/tree first, fetch file content on demand, and retain a local working cache plus staged edits. IndexedDB is not a mandatory full clone of every remote repository.
+- GitNotes is a separate product from MD-Editor and a multi-format browser workspace whose GitHub-backed repository/branch workspaces are primary and persistent local workspace is secondary/explicit while signed in. The GitHub-backed mode is remote-first: load repository metadata/tree first, fetch file content on demand, and retain a local working cache plus staged edits. IndexedDB is not a mandatory full clone of every remote repository.
 - MD-Editor interoperability is one-way: GitNotes must read and preserve supported legacy files/assets created by MD-Editor, but GitNotes-created files may use GitNotes-native conventions. Reverse compatibility is not required. Keep legacy reading in a separate compatibility adapter/parser so native GitNotes creation does not inherit legacy write constraints.
 - The intended product is a multi-format personal workspace: OneNote Online + Git, with support for notes, Office documents, PDF, HTML and other file types. It is not a Markdown-first editor, a Google Docs collaboration clone or an Obsidian knowledge-graph clone. Markdown is one supported document format, not the product's organizing principle. The approved repository access model is remote-first with lazy file-content loading; see `docs/Remote-first-workspace.md` for the diagnostic, migration plan and current status.
 - The workspace must provide format-appropriate viewers and editors rather than forcing every file through the Markdown editor. Office, PDF, HTML and other formats are part of the product direction; exact per-format editing, conversion and export capabilities must be specified separately and must not be implied before implementation.
@@ -42,16 +42,16 @@ These instructions are mandatory for every task in this repository.
 - Preserve the IndexedDB database name gitnote-local for compatibility with existing local data.
 
 
-### 3.1 Approved first-class workspace boundary
+### 3.1 Approved GitHub-primary/local-secondary workspace boundary
 
-- The persistent local workspace and GitHub-backed repository/branch workspaces are equally first-class, independent product workspaces. The local workspace is not a temporary guest/import mode or a legacy feature scheduled for removal.
+- GitHub is primary after sign-in and signed-in startup/reload: land in the last/active connected GitHub repository or picker/create flow, never local merely because it was previously active. Persistent local is secondary, appears signed-out/dead-token or by explicit picker/tab switch, and is not a temporary guest/import mode or legacy feature scheduled for removal.
 - The local workspace stores its own persistent documents and note-owned attachments in browser storage. Each GitHub workspace is remote-first: GitHub is canonical for repository content, while browser storage is that repository/branch's cache and working area for materialized files, editor state and unsaved changes.
 - Keep local workspace data separate from every GitHub repository/branch workspace. Repository-scoped documents, file trees, attachments, search results/index entries and Working Tree state must not leak into another workspace. Open tabs remain in the approved global tab strip, but each tab retains its repository/branch identity and inactive tabs must not silently activate remote operations.
 - Explicit Save and Git Working Tree Commit remain distinct. Local-workspace Save persists locally; GitHub-backed Save follows the established per-document GitHub workflow. Working Tree Commit publishes a reviewed batch. Do not introduce automatic commits or pushes while typing.
-- Logout must resolve unsaved changes explicitly. After confirmation, follow the existing cleanup contract: clear GitNotes-controlled workspace data, including the persistent local workspace and GitHub browser caches, plus the current tab's app session token. Do not claim that the GitHub OAuth grant is revoked. Logout must not delete or alter GitHub repository content.
-- After logout, the next session must not be able to display data from the previous GitHub account. Account-scoped cache isolation and logout cleanup are security requirements, not optional housekeeping.
+- GitHub logout must name GitHub-unpublished changes and genuinely unsaved in-window edits separately, clear GitHub cache/session token, and preserve local workspace/templates. Unchanged/opened/demo/autosaved local notes are not unsaved/unpublished and must not warn. Separate clear-all deletes saved browser data and must call it that. Do not claim that the GitHub OAuth grant is revoked or alter GitHub repository content.
+- After GitHub logout, the next session must not display the previous GitHub account cache; preserved local workspace data is intentionally account-independent. Account-scoped GitHub cache isolation is a security requirement.
 - Do not claim that JavaScript can erase every browser/OS trace or all browser-managed HTTP cache. The guarantee is limited to GitNotes-controlled storage and app-managed caches.
-- Before logout, if unsaved changes exist, present an explicit decision and do not silently discard them. The user-approved policy allows an exception only for unresolved unsaved work that is explicitly handled before leaving; no silent data loss.
+- Before logout, if GitHub-unpublished or genuinely unsaved changes exist, present an explicit decision and do not silently discard them. Saved local data alone is not a warning.
 
 ## 4. Architecture and implementation rules
 
