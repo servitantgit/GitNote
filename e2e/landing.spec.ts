@@ -21,7 +21,7 @@ test('shows the GitNotes landing page and clear entry points', async ({ page }) 
   expect(dimensions.page).toBeLessThanOrEqual(dimensions.viewport);
 });
 
-test('mounts the real local workspace on /app without a GitHub session and keeps it after reload', async ({ page }) => {
+test('mounts the real local workspace only after explicit landing choice and keeps it after same-session reload', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Відкрити локальний простір' }).click();
   await expect(page).toHaveURL(/\/app$/);

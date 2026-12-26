@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
+import { openLocalWorkspace } from './local-workspace';
 test('opens, saves and restores a Markdown note through IndexedDB', async ({ page }) => {
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   await expect(page.getByText('GitNotes', { exact: true }).first()).toBeVisible();
   await expect(page.locator('.workspace-file-tree')).toBeVisible();
   await expect(page.getByLabel('Назва нотатки')).toHaveValue('Демонстраційна вкладка');

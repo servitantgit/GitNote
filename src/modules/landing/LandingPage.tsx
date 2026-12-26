@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AlertTriangle, ArrowRight, BookOpen, FileText, GitBranch, Github, HardDrive, Link2, LockKeyhole, Search, ShieldCheck, Smartphone } from 'lucide-react';
 import { SESSION_ENDED_NOTICE_KEY } from '../../shared/unsaved-work';
 import { BrandMark } from '../../shared/BrandMark';
+import { chooseLocalWorkspace } from '../../app/entry-choice';
 import './landing-page.css';
 
 interface LandingPageProps {
@@ -66,7 +67,7 @@ export function LandingPage({ githubAuthorized }: LandingPageProps) {
               {githubAuthorized ? <ArrowRight size={18} /> : <Github size={18} />}
               {githubAuthorized ? 'Перейти до робочого простору' : 'Увійти через GitHub'}
             </a>
-            {!githubAuthorized && <a className="landing-secondary-action" href="/app"><HardDrive size={18} />Відкрити локальний простір</a>}
+            {!githubAuthorized && <a className="landing-secondary-action" href="/app" onClick={() => chooseLocalWorkspace()}><HardDrive size={18} />Відкрити локальний простір</a>}
             <a className="landing-secondary-action" href="#workflow">Як це працює</a>
           </div>
           <div className="landing-trust-line"><LockKeyhole size={14} /> Локальні зміни живуть у браузері. Коміт у GitHub — тільки явною дією, автоматичних комітів немає.</div>
@@ -143,7 +144,7 @@ export function LandingPage({ githubAuthorized }: LandingPageProps) {
           <article className="landing-feature">
             <div className="landing-feature-icon"><Smartphone size={19} /></div>
             <h3>Встановлюється як застосунок</h3>
-            <p>PWA для телефона й комп’ютера: GitHub-простір відкривається першим після входу, додатковий локальний простір працює офлайн, вкладки синхронізуються між вікнами браузера.</p>
+            <p>PWA для телефона й комп’ютера: GitHub-простір відкривається першим після входу, додатковий локальний простір після явного вибору працює офлайн, вкладки синхронізуються між вікнами браузера.</p>
           </article>
         </div>
       </section>

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openLocalWorkspace } from './local-workspace';
 function createStoredZip(entries: Record<string, string>): Buffer {
   const localParts: Buffer[] = [];
   const centralParts: Buffer[] = [];
@@ -228,7 +229,7 @@ async function readSpreadsheetCell(page: import('@playwright/test').Page, ref: s
 
 test.beforeEach(async ({ page }) => {
   // Playwright creates a fresh browser context for each test, including a clean IndexedDB.
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   await expect.poll(async () => {
     const alert = page.getByRole('alert');
     if (await alert.count()) return `error: ${await alert.innerText()}`;

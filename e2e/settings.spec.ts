@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openLocalWorkspace } from './local-workspace';
 async function openSettings(page: Page) {
   const accountButton = page.getByRole('button', { name: 'Обліковий запис' });
   if (await accountButton.getAttribute('aria-expanded') !== 'true') await accountButton.click();
@@ -6,7 +7,7 @@ async function openSettings(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/app');
+  await openLocalWorkspace(page);
   await expect.poll(async () => {
     if (await page.getByRole('alert').count()) return 'error';
     if (await page.getByLabel('Назва нотатки').count()) return 'ready';

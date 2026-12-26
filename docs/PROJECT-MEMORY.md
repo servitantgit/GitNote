@@ -37,7 +37,7 @@
 ## Product and architecture invariants
 
 - GitNotes is a multi-format browser workspace ("OneNote + Git"), not a Markdown-first product. CodeMirror 6 is for Markdown source editing, not all formats.
-- GitHub is primary after sign-in/startup/reload; persistent local is secondary/explicit while signed in and entry workspace signed-out/dead-token. Do not remove local data/templates/ZIP/tabs.
+- GitHub is primary after sign-in/startup/reload; persistent local is secondary/explicit while signed in; a cold signed-out/dead-token launch shows the GitHub-first login gate and local opens only by explicit choice for that browser session. Do not remove local data/templates/ZIP/tabs.
 - GitHub workspaces are remote-first: fetch tree/metadata first, then materialize selected files on demand. Do not clone/download the full repository.
 - IndexedDB for a GitHub workspace is its repository/branch cache and working area; the separate local workspace is persistent user storage.
 - Tabs are global but retain repository/branch identity. Selecting an inactive tab must not silently activate remote Git operations.

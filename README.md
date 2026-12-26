@@ -10,7 +10,7 @@ GitNotes combines a OneNote Online-style workspace for notes and documents with 
 
 ## Current foundation
 
-- Public product landing page with GitHub sign-in and a real account-free local-workspace entry at `/app`; local files stay only in that browser/device.
+- Public product landing page with GitHub sign-in first and an explicit account-free local-workspace option; a cold signed-out `/app`/PWA launch shows the login gate instead of silently opening local, whose files stay only in that browser/device.
 - GitHub OAuth callback token is captured from the URL fragment, removed from browser history and kept in tab-scoped session storage for the current browser tab.
 
 - React + TypeScript + Vite application shell.
@@ -23,7 +23,7 @@ GitNotes combines a OneNote Online-style workspace for notes and documents with 
 - Global document tabs with close/select behavior.
 - Workspace repository registrations, active repository context and open tabs persist in IndexedDB.
 - Selecting a tab does not activate remote access for its repository; remote operations require explicit repository activation.
-- A public landing page at `/` provides GitHub sign-in first and secondary account-free access to the persistent local workspace at `/app`. After sign-in and on signed-in startup/reload, GitNotes lands in the last/active GitHub repository or the repository picker/create flow, not local; local appears signed-out/dead-token or by explicit switch. The picker can also create a new private GitHub repository and open it. OAuth uses Cloudflare Pages Functions and requires a separately configured GitHub OAuth App plus `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in Cloudflare Pages. The workspace can import GitHub branch snapshots into branch-isolated IndexedDB workspaces. Working Tree review, commit preview, explicit atomic Commit, read-only commit history, safe remote refresh and explicit conflict resolution are implemented. Commit publishes directly to the selected GitHub branch; there is no separate Push action. Local edits and file operations never sync automatically.
+- A public landing page at `/` provides GitHub sign-in first and secondary account-free access to the persistent local workspace at `/app`. After sign-in and on signed-in startup/reload, GitNotes lands in the last/active GitHub repository or the repository picker/create flow, not local; a cold signed-out/dead-token launch shows the GitHub-first login gate, and local opens only by explicit choice for that browser session or by explicit switch while signed in. The picker can also create a new private GitHub repository and open it. OAuth uses Cloudflare Pages Functions and requires a separately configured GitHub OAuth App plus `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in Cloudflare Pages. The workspace can import GitHub branch snapshots into branch-isolated IndexedDB workspaces. Working Tree review, commit preview, explicit atomic Commit, read-only commit history, safe remote refresh and explicit conflict resolution are implemented. Commit publishes directly to the selected GitHub branch; there is no separate Push action. Local edits and file operations never sync automatically.
 - Browser-local DOCX, XLSX and PPTX viewing/editing through the office-engine source vendored directly in this repository; HTML has a dedicated adapter over the same local engine.
 - Read-only PDF viewing through the browser's native PDF renderer.
 - Shared Download and Print actions for Markdown and imported documents, delegated to each format's own rendering/print mechanism.

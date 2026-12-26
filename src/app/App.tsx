@@ -66,6 +66,7 @@ import { createGitHubRepositoryManifest, downloadGitHubRepositoryFile, readGitHu
 import { persistRemoteManifestWorkspace, remoteManifestStore } from '../infrastructure/storage/remote-manifest-store';
 import { createDefaultRemoteWorkspaceSyncDependencies } from './controllers/remote-workspace-sync-controller';
 import { announceGitNotesLogout, clearGitHubAccessToken, GITHUB_REPOSITORY_PICKER_PENDING_KEY, readGitHubAccessToken } from '../infrastructure/github/github-session';
+import { clearLocalWorkspaceChoice } from './entry-choice';
 import { releaseActiveGitHubAccount } from '../infrastructure/github/github-active-account';
 import { clearGitHubBrowserData, clearGitNotesBrowserData } from '../infrastructure/storage/logout-cleanup';
 import { useRemoteOpen } from './hooks/useRemoteOpen';
@@ -1058,7 +1059,7 @@ export function App() {
       releaseActiveGitHubAccount();
     },
     closeDatabase: () => database.close(),
-    redirectAfterLogout: (mode: 'github' | 'all') => { allowUnloadOnce(); window.location.replace(mode === 'github' ? '/app' : '/'); },
+    redirectAfterLogout: (mode: 'github' | 'all') => { clearLocalWorkspaceChoice(); allowUnloadOnce(); window.location.replace(mode === 'github' ? '/app' : '/'); },
   }), [
     saveState, binaryUiState, workingTreeCommitting, remoteChecking, remoteOpen.loadingPaths,
     githubConnectionOpen, workspace, notes, dirtyNoteIds, dirtyTitleNoteIds, pausedNoteIdsRef,

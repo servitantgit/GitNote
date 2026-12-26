@@ -1,0 +1,149 @@
+.entry-gate {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding:
+    max(20px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right))
+    max(20px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+  background:
+    radial-gradient(circle at 18% 8%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 34rem),
+    var(--surface);
+  color: var(--text);
+}
+
+.entry-gate-card {
+  width: min(100%, 460px);
+  padding: clamp(24px, 6vw, 40px);
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background: var(--panel);
+  box-shadow: var(--panel-shadow);
+}
+
+.entry-gate-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: -.02em;
+  text-decoration: none;
+}
+
+.entry-gate-brand-mark {
+  width: 38px;
+  height: 38px;
+}
+
+.entry-gate h1 {
+  margin: 30px 0 10px;
+  font-size: clamp(30px, 8vw, 40px);
+  line-height: 1.08;
+  letter-spacing: -.035em;
+}
+
+.entry-gate-lead {
+  margin: 0;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1.55;
+}
+
+.entry-gate-session-ended {
+  display: flex;
+  gap: 10px;
+  margin-top: 22px;
+  padding: 14px;
+  border: 1px solid var(--danger-border);
+  border-radius: 14px;
+  background: var(--danger-bg);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.entry-gate-session-ended svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--danger);
+}
+
+.entry-gate-actions {
+  display: grid;
+  gap: 12px;
+  margin-top: 28px;
+}
+
+.entry-gate-primary,
+.entry-gate-secondary {
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 18px;
+  border-radius: 14px;
+  font-size: 16px;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.entry-gate-primary {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.entry-gate-primary:hover {
+  filter: brightness(1.06);
+}
+
+.entry-gate-secondary {
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+}
+
+.entry-gate-secondary:hover {
+  background: var(--hover);
+}
+
+.entry-gate-primary:focus-visible,
+.entry-gate-secondary:focus-visible,
+.entry-gate-brand:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 3px;
+}
+
+.entry-gate-local-note {
+  display: flex;
+  gap: 8px;
+  margin: 20px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.entry-gate-local-note svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+@media (max-width: 420px) {
+  .entry-gate {
+    place-items: stretch;
+    padding-right: max(12px, env(safe-area-inset-right));
+    padding-left: max(12px, env(safe-area-inset-left));
+  }
+
+  .entry-gate-card {
+    align-self: center;
+    border-radius: 20px;
+  }
+}
