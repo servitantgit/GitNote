@@ -11,6 +11,19 @@ interface HeaderGeometry {
   topActionsRight: number;
   documentHeaderHeight: number;
   saveButton: { x: number; y: number; width: number; height: number };
+  // Residual-movement indicators outside the topbar slots. -1 means the
+  // element is absent, so inserting it only in the unsaved state fails here.
+  gitIconX: number;
+  gitLabelX: number;
+  gitCountX: number;
+  tabDotX: number;
+  firstTabWidth: number;
+  firstTabCloseX: number;
+  treeNameWidth: number;
+  treeStatusX: number;
+  titleInputX: number;
+  titleInputWidth: number;
+  titleSuffixX: number;
 }
 
 async function headerGeometry(page: Page): Promise<HeaderGeometry> {
@@ -18,6 +31,12 @@ async function headerGeometry(page: Page): Promise<HeaderGeometry> {
     const box = (selector: string) => {
       const element = document.querySelector(selector);
       if (!element) throw new Error(`Missing ${selector}`);
+      const rect = element.getBoundingClientRect();
+      return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, right: rect.right };
+    };
+    const maybeBox = (selector: string) => {
+      const element = document.querySelector(selector);
+      if (!element) return null;
       const rect = element.getBoundingClientRect();
       return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, right: rect.right };
     };
@@ -35,14 +54,32 @@ async function headerGeometry(page: Page): Promise<HeaderGeometry> {
       topActionsRight: box('.top-actions').right,
       documentHeaderHeight: documentHeader.height,
       saveButton: { x: saveButton.x, y: saveButton.y, width: saveButton.width, height: saveButton.height },
+      gitIconX: maybeBox('.sidebar-context-tabs button:nth-child(2) svg')?.x ?? -1,
+      gitLabelX: maybeBox('.sidebar-context-tabs button:nth-child(2) span')?.x ?? -1,
+      gitCountX: maybeBox('.sidebar-context-count')?.x ?? -1,
+      tabDotX: maybeBox('.document-tab .tab-dirty-indicator')?.x ?? -1,
+      firstTabWidth: maybeBox('.document-tab')?.width ?? -1,
+      firstTabCloseX: maybeBox('.document-tab .tab-close')?.x ?? -1,
+      treeNameWidth: maybeBox('.file-tree-row.file-row .file-tree-name')?.width ?? -1,
+      treeStatusX: maybeBox('.file-tree-change-status')?.x ?? -1,
+      titleInputX: box('.document-title-input').x,
+      titleInputWidth: box('.document-title-input').width,
+      titleSuffixX: maybeBox('.document-title-suffix')?.x ?? -1,
     };
   });
 }
 
-function expectStable(baseline: HeaderGeometry, current: HeaderGeometry, state: string) {
+function expectStable(
+  baseline: HeaderGeometry,
+  current: HeaderGeometry,
+  state: string,
+  // Adding a tab legitimately scrolls the tab strip on narrow widths, so
+  // first-tab positions are only compared within the same tab set.
+  ignore: Array<keyof HeaderGeometry> = [],
+) {
   const tolerance = 1;
   for (const key of Object.keys(baseline) as Array<keyof HeaderGeometry>) {
-    if (key === 'saveButton') continue;
+    if (key === 'saveButton' || ignore.includes(key)) continue;
     expect(Math.abs(current[key] - baseline[key]), `${state}: ${key}`).toBeLessThanOrEqual(tolerance);
   }
   for (const key of ['x', 'y', 'width', 'height'] as const) {
@@ -128,7 +165,7 @@ async function closeMobileSidebar(page: Page, width: number) {
   }
 }
 
-for (const width of [1440, 800, 390]) {
+for (const width of [1440, 1100, 800, 700, 390]) {
   test(`header and save button do not jump while a note is unsaved at ${width}px`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width, height: 900 });
@@ -145,39 +182,62 @@ for (const width of [1440, 800, 390]) {
     await readme.click();
     await expect(page.getByLabel('Назва нотатки', { exact: true })).toHaveValue('README');
     await expect(page.getByTestId('unpublished-badge')).toHaveCount(0);
+    await closeMobileSidebar(page, width);
 
     const clean = await headerGeometry(page);
     expect(clean.topActionsRight).toBeLessThanOrEqual(width + 1);
 
+    // Typing into the clean existing note: badge, tab dot, tree marker and
+    // the Git context count all appear at once. None of them may move the
+    // elements around them (the residual jump the old test never measured,
+    // because it only typed into an already-unsaved new note).
+    await closeMobileSidebar(page, width);
+    await page.locator('.cm-content').click();
+    await page.keyboard.type('X');
+    await expect(page.getByTestId('unpublished-badge')).toBeVisible();
+    expectStable(clean, await headerGeometry(page), 'typed into clean note');
+    await expect(page.getByTestId('save-status')).toHaveAttribute('data-state', 'saved', { timeout: 15_000 });
+    expectStable(clean, await headerGeometry(page), 'autosaved but not on GitHub');
+    const readmeSave = page.locator('.document-actions .document-save-button').first();
+    await expect(readmeSave).toBeEnabled();
+    await readmeSave.click();
+    await expect(page.getByTestId('unpublished-badge')).toHaveCount(0, { timeout: 30_000 });
+    expectStable(clean, await headerGeometry(page), 'saved back to clean');
+
     // A new note with a long name: the unpublished badge appears.
     await createNote(page, 'Дуже довга назва нотатки про рахунки за грудень');
     await expect(page.getByTestId('unpublished-badge')).toBeVisible();
-    expectStable(clean, await headerGeometry(page), 'created unsaved');
+    await closeMobileSidebar(page, width);
+    expectStable(clean, await headerGeometry(page), 'created unsaved', ['tabDotX', 'firstTabCloseX']);
 
     // Typing cycles the save status text; nothing may move.
     await closeMobileSidebar(page, width);
     await page.locator('.cm-content').click();
     await page.keyboard.type('Привіт, це текст нотатки.');
     await expect(page.getByTestId('save-status')).toHaveAttribute('data-state', /pending|saving|saved/);
-    expectStable(clean, await headerGeometry(page), 'typing');
+    expectStable(clean, await headerGeometry(page), 'typing', ['tabDotX', 'firstTabCloseX']);
 
     // A second unpublished change changes the badge count, not its slot.
     await createNote(page, 'Друга нотатка');
     await expect(page.getByTestId('unpublished-badge')).toContainText('2');
-    expectStable(clean, await headerGeometry(page), 'two unpublished changes');
+    await closeMobileSidebar(page, width);
+    expectStable(clean, await headerGeometry(page), 'two unpublished changes', ['tabDotX', 'firstTabCloseX']);
 
-    // Saving both notes removes the badge; the header stays put.
+    // Saving both notes removes the badge; the header stays put. Wait for
+    // autosave to settle first: saving mid-autosave can let the pending
+    // flush reappear as a fresh change after the commit.
+    await expect(page.getByTestId('save-status')).toHaveAttribute('data-state', 'saved', { timeout: 15_000 });
     await closeMobileSidebar(page, width);
     const saveButton = page.locator('.document-actions .document-save-button').first();
     await expect(saveButton).toBeEnabled();
     await saveButton.click();
     await expect(page.getByTestId('unpublished-badge')).toContainText('1', { timeout: 30_000 });
-    expectStable(clean, await headerGeometry(page), 'one change saved');
+    expectStable(clean, await headerGeometry(page), 'one change saved', ['tabDotX', 'firstTabCloseX']);
 
     await page.getByRole('tab', { name: /Дуже довга назва/ }).click();
     await expect(saveButton).toBeEnabled();
     await saveButton.click();
     await expect(page.getByTestId('unpublished-badge')).toHaveCount(0, { timeout: 30_000 });
-    expectStable(clean, await headerGeometry(page), 'all saved to GitHub');
+    expectStable(clean, await headerGeometry(page), 'all saved to GitHub', ['tabDotX', 'firstTabCloseX']);
   });
 }
