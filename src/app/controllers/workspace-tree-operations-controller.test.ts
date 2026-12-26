@@ -320,7 +320,7 @@ describe('workspace tree operations controller', () => {
   });
 
   it('offers undo after deletion and restores snapshot and state', async () => {
-    const snapshot = { path: 'Folder' };
+    const snapshot = { path: 'Folder', attachments: [{ name: 'photo.png' }] };
     let undo: (() => Promise<void>) | null = null;
     const harness = createHarness({
       captureDeletionSnapshot: vi.fn().mockResolvedValue(snapshot),
@@ -329,7 +329,11 @@ describe('workspace tree operations controller', () => {
     });
     await harness.controller.deleteTreeNode(folder);
     expect(harness.dependencies.captureDeletionSnapshot).toHaveBeenCalledWith('repo-1', 'Folder');
-    expect(harness.dependencies.showUndoNotice).toHaveBeenCalledWith('Видалено «Folder»', expect.any(Function));
+    expect(harness.dependencies.requestConfirmation).toHaveBeenCalledWith(expect.objectContaining({
+      message: '«Folder»',
+      details: expect.stringContaining('Вкладення нотаток (1):\n• photo.png'),
+    }));
+    expect(harness.dependencies.showUndoNotice).toHaveBeenCalledWith('Видалено «Folder»', expect.any(Function), 'repo-1');
     await undo!();
     expect(harness.dependencies.restoreDeletionSnapshot).toHaveBeenCalledWith(snapshot);
     const setNotesUpdater = vi.mocked(harness.dependencies.setNotes).mock.calls.at(-1)![0];
@@ -388,9 +392,36 @@ describe('workspace tree operations controller', () => {
       showUndoNotice: vi.fn((_message: string, action: () => Promise<void>) => { undo = action; }),
     });
     await harness.controller.moveTreeNode(folder, 'Archive');
-    expect(harness.dependencies.showUndoNotice).toHaveBeenCalledWith('Переміщено «Folder»', expect.any(Function));
+    expect(harness.dependencies.showUndoNotice).toHaveBeenCalledWith(
+      'Переміщено «Folder» → «Archive/Folder»', expect.any(Function), 'repo-1',
+    );
+    harness.context.fileNodes = harness.context.fileNodes.map(node => node.path === 'Folder'
+      ? { ...node, path: 'Archive/Folder', parentPath: 'Archive' }
+      : node);
     await undo!();
     expect(harness.dependencies.move).toHaveBeenLastCalledWith('repo-1', 'Archive/Folder', '');
+  });
+
+
+  it('offers undo for rename and refuses when the original path was reused', async () => {
+    let undo: (() => Promise<void>) | null = null;
+    const harness = createHarness({
+      showUndoNotice: vi.fn((_message: string, action: () => Promise<void>) => { undo = action; }),
+    });
+    await harness.controller.renameTreeNode(noteNode);
+    expect(harness.dependencies.showUndoNotice).toHaveBeenCalledWith(
+      'Перейменовано «Folder/Note.md» → «Folder/Renamed.md»', expect.any(Function), 'repo-1',
+    );
+    harness.context.fileNodes = [
+      folder,
+      { ...noteNode, path: 'Folder/Renamed.md', name: 'Renamed.md' },
+      { ...binaryNode, id: 'reuse', path: 'Folder/Note.md', name: 'Note.md', documentId: undefined },
+    ];
+    await expect(undo!()).rejects.toThrow('уже зайнято');
+    expect(harness.dependencies.rename).toHaveBeenCalledTimes(1);
+    harness.context.fileNodes = harness.context.fileNodes.filter(node => node.id !== 'reuse');
+    await undo!();
+    expect(harness.dependencies.rename).toHaveBeenLastCalledWith('repo-1', 'Folder/Renamed.md', 'Note.md');
   });
 
 });

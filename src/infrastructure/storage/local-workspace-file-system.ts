@@ -653,30 +653,50 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
   }
 
   async restoreDeletionSnapshot(snapshot: WorkspaceDeletionSnapshot): Promise<void> {
-    const within = (value: string | null) => value !== null && (value === snapshot.path || value.startsWith(`${snapshot.path}/`));
+    await this.restoreDeletionSnapshots([snapshot]);
+  }
+
+  /** Atomic group undo: every path is checked before any record returns. */
+  async restoreDeletionSnapshots(snapshots: WorkspaceDeletionSnapshot[]): Promise<void> {
+    if (snapshots.length === 0) return;
+    const repositoryId = snapshots[0].repositoryId;
+    if (snapshots.some(snapshot => snapshot.repositoryId !== repositoryId)) {
+      throw new Error('Не вдалося скасувати видалення: знімки належать різним робочим просторам.');
+    }
+    const withinAny = (value: string | null) => value !== null && snapshots.some(snapshot =>
+      value === snapshot.path || value.startsWith(`${snapshot.path}/`));
     await database.transaction('rw', [
       database.fileNodes, database.notes, database.binaryDocuments,
       database.noteAttachments, database.remotePathOperations,
     ], async () => {
-      const existing = await database.fileNodes.where('repositoryId').equals(snapshot.repositoryId).toArray();
-      const snapshotRoot = snapshot.nodes.find(node => node.path === snapshot.path);
-      if (existing.some(node => within(node.path))
-        || (snapshotRoot && siblingNameCollision(existing, snapshotRoot.parentPath, snapshotRoot.name))) {
-        throw new Error('Не вдалося скасувати видалення: шлях уже зайнято.');
+      const existing = await database.fileNodes.where('repositoryId').equals(repositoryId).toArray();
+      for (const snapshot of snapshots) {
+        const root = snapshot.nodes.find(node => node.path === snapshot.path);
+        const occupied = existing.some(node =>
+          node.path === snapshot.path || node.path.startsWith(`${snapshot.path}/`));
+        if (occupied || (root && siblingNameCollision(existing, root.parentPath, root.name))) {
+          throw new Error(`Не вдалося скасувати видалення: шлях «${snapshot.path}» уже зайнято. Жоден елемент групи не відновлено.`);
+        }
       }
-      const operations = await database.remotePathOperations.where('repositoryId').equals(snapshot.repositoryId).toArray();
-      const snapshotOperationIds = new Set(snapshot.remotePathOperations.map(op => op.id));
-      // Drop tombstones created by the deletion, restore pre-deletion operations exactly.
+      const operations = await database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray();
+      const snapshotOperationIds = new Set(snapshots.flatMap(snapshot =>
+        snapshot.remotePathOperations.map(op => op.id)));
       await database.remotePathOperations.bulkDelete(
-        operations.filter(op => (within(op.sourcePath) || within(op.currentPath)) && !snapshotOperationIds.has(op.id)).map(op => op.id),
+        operations.filter(op => (withinAny(op.sourcePath) || withinAny(op.currentPath))
+          && !snapshotOperationIds.has(op.id)).map(op => op.id),
       );
-      if (snapshot.remotePathOperations.length) await database.remotePathOperations.bulkPut(snapshot.remotePathOperations);
-      if (snapshot.notes.length) await database.notes.bulkPut(snapshot.notes);
-      if (snapshot.binaries.length) await database.binaryDocuments.bulkPut(snapshot.binaries);
-      if (snapshot.attachments.length) await database.noteAttachments.bulkPut(snapshot.attachments);
-      if (snapshot.nodes.length) await database.fileNodes.bulkPut(snapshot.nodes);
+      const remotePathOperations = snapshots.flatMap(snapshot => snapshot.remotePathOperations);
+      const notes = snapshots.flatMap(snapshot => snapshot.notes);
+      const binaries = snapshots.flatMap(snapshot => snapshot.binaries);
+      const attachments = snapshots.flatMap(snapshot => snapshot.attachments);
+      const nodes = snapshots.flatMap(snapshot => snapshot.nodes);
+      if (remotePathOperations.length) await database.remotePathOperations.bulkPut(remotePathOperations);
+      if (notes.length) await database.notes.bulkPut(notes);
+      if (binaries.length) await database.binaryDocuments.bulkPut(binaries);
+      if (attachments.length) await database.noteAttachments.bulkPut(attachments);
+      if (nodes.length) await database.fileNodes.bulkPut(nodes);
     });
-    for (const note of snapshot.notes) {
+    for (const note of snapshots.flatMap(snapshot => snapshot.notes)) {
       if (note.path && /\.(?:md|markdown|mdown|mkd)$/i.test(note.path)) await indexWorkspaceMarkdownNote(note);
     }
   }

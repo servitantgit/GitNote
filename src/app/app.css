@@ -948,7 +948,7 @@ html[data-theme="black"] .html-document-viewer .de-root {
 .storage-notice{margin:0 clamp(16px,5vw,68px) 10px;padding:9px 12px;border:1px solid var(--border);border-radius:7px;background:var(--panel);color:var(--text);font-size:12px}
 
 .save-status{font-size:12px;color:var(--muted,#667085);white-space:nowrap}
-.undo-notice{display:flex;align-items:center;gap:12px}
+.undo-stack{display:flex;flex-direction:column;gap:6px}.undo-notice{display:flex;align-items:center;gap:12px}.undo-notice span{flex:1;min-width:0;overflow-wrap:anywhere}
 .undo-notice button{font-weight:600;text-decoration:underline;background:none;border:none;cursor:pointer;color:inherit}
 
 .unpublished-badge{font-size:12px;white-space:nowrap;padding:4px 10px;border-radius:999px;border:1px solid var(--accent,#0f766e);color:var(--accent,#0f766e);background:transparent;cursor:pointer;font-weight:600}

@@ -77,7 +77,8 @@ export interface WorkspaceTreeOperationsDependencies {
   remove(repositoryId: string, path: string): Promise<void>;
   captureDeletionSnapshot?(repositoryId: string, path: string): Promise<unknown>;
   restoreDeletionSnapshot?(snapshot: unknown): Promise<void>;
-  showUndoNotice?(message: string, undo: () => Promise<void>): void;
+  restoreDeletionSnapshots?(snapshots: unknown[]): Promise<void>;
+  showUndoNotice?(message: string, undo: () => Promise<void>, workspaceId?: string): void;
   prepareRemoteMarkdownLinkRewrite(repositoryId: string, pathChanges: ReadonlyMap<string, string>): Promise<PreparedRemoteMarkdownLinkRewrite | null>;
   setLinkRewriteProgress(progress: RemoteMarkdownLinkRewriteProgress | null): void;
   setStorageNotice(value: string | null): void;
@@ -248,6 +249,45 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
     } else dependencies.setStorageNotice(null);
   };
 
+  const assertRelocationUndoAvailable = (
+    repositoryId: string,
+    currentRoots: string[],
+    originalRoots: string[],
+  ): void => {
+    const context = dependencies.getContext();
+    if (context.activeRepositoryId !== repositoryId) {
+      throw new Error('Скасування доступне лише в тому робочому просторі, де виконано дію.');
+    }
+    for (const currentPath of currentRoots) {
+      if (!context.fileNodes.some(node => node.path === currentPath)) {
+        throw new Error(`Не вдалося скасувати: «${currentPath}» уже немає на новому місці. Нічого не перезаписано.`);
+      }
+    }
+    for (const originalPath of originalRoots) {
+      const parentPath = parentWorkspacePath(originalPath);
+      const collision = findWorkspaceNameCollision(
+        workspacePathName(originalPath),
+        context.fileNodes
+          .filter(node => node.parentPath === parentPath && !currentRoots.includes(node.path))
+          .map(node => node.name),
+      );
+      if (collision) {
+        throw new Error(`Не вдалося скасувати: початковий шлях «${originalPath}» уже зайнято. Нічого не перезаписано.`);
+      }
+    }
+  };
+
+  const attachmentDetails = (snapshots: unknown[]): string[] => {
+    const attachments = snapshots.flatMap(snapshot => {
+      const value = snapshot as { attachments?: Array<{ name?: string }> } | null;
+      return value?.attachments ?? [];
+    });
+    if (attachments.length === 0) return [];
+    const shown = attachments.slice(0, 20).map(item => `• ${item.name ?? 'вкладення'}`);
+    if (attachments.length > shown.length) shown.push(`…і ще ${attachments.length - shown.length}`);
+    return [`Вкладення нотаток (${attachments.length}):`, ...shown];
+  };
+
   const confirmNewlySensitive = async (
     pathChanges: Map<string, string>,
   ): Promise<{ allowed: boolean; newlySensitive: string[] }> => {
@@ -407,6 +447,18 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       }
       noticeNewlySensitiveLocal(sensitive.newlySensitive);
       dependencies.setStorageError(null);
+      dependencies.showUndoNotice?.(
+        `Перейменовано «${node.path}» → «${nextPath}»`,
+        () => withRelocation(async () => {
+          assertRelocationUndoAvailable(context.activeRepositoryId, [nextPath], [node.path]);
+          const inverse = new Map([...pathChanges.entries()].map(([from, to]) => [to, from]));
+          const undoPrepared = await prepareLinkRewrites(context.activeRepositoryId, inverse);
+          if (!undoPrepared) throw new Error('Скасування перейменування не підтверджено.');
+          const undoRelocation = await dependencies.rename(context.activeRepositoryId, nextPath, node.name);
+          await finishRelocation(inverse, undoPrepared, undoRelocation?.updatedNotePaths ?? []);
+        }),
+        context.activeRepositoryId,
+      );
       return true;
     }
   });
@@ -445,13 +497,14 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       noticeNewlySensitiveLocal(sensitive.newlySensitive);
       dependencies.setStorageError(null);
       if (dependencies.showUndoNotice) {
-        dependencies.showUndoNotice(`Переміщено «${node.name}»`, () => withRelocation(async () => {
+        dependencies.showUndoNotice(`Переміщено «${node.path}» → «${target}»`, () => withRelocation(async () => {
+          assertRelocationUndoAvailable(context.activeRepositoryId, [target], [node.path]);
           const inverse = new Map([...pathChanges.entries()].map(([from, to]) => [to, from]));
           const undoPrepared = await prepareLinkRewrites(context.activeRepositoryId, inverse);
           if (!undoPrepared) throw new Error('Скасування переміщення не підтверджено.');
           const relocation = await dependencies.move(context.activeRepositoryId, target, node.parentPath);
           await finishRelocation(inverse, undoPrepared, relocation?.updatedNotePaths ?? []);
-        }));
+        }), context.activeRepositoryId);
       }
     } catch (error) {
       dependencies.setStorageError(error instanceof Error ? error.message : 'Не вдалося перемістити елемент.');
@@ -510,7 +563,14 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       noticeNewlySensitiveLocal(sensitive.newlySensitive);
       dependencies.setStorageError(null);
       if (dependencies.showUndoNotice) {
-        dependencies.showUndoNotice(`Переміщено елементів: ${roots.length}`, () => withRelocation(async () => {
+        dependencies.showUndoNotice(
+          `Переміщено елементів: ${roots.length} (${roots.map(node => node.path).join(', ')})`,
+          () => withRelocation(async () => {
+          assertRelocationUndoAvailable(
+            context.activeRepositoryId,
+            roots.map(node => targetParentPath ? `${targetParentPath}/${node.name}` : node.name),
+            roots.map(node => node.path),
+          );
           const inverse = new Map([...pathChanges.entries()].map(([from, to]) => [to, from]));
           const undoPrepared = await prepareLinkRewrites(context.activeRepositoryId, inverse);
           if (!undoPrepared) throw new Error('Скасування переміщення не підтверджено.');
@@ -521,7 +581,9 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
             undoUpdated.push(...(relocation?.updatedNotePaths ?? []));
           }
           await finishRelocation(inverse, undoPrepared, undoUpdated);
-        }));
+          }),
+          context.activeRepositoryId,
+        );
       }
     } catch (error) {
       dependencies.setStorageError(error instanceof Error ? error.message : 'Не вдалося перемістити елементи.');
@@ -543,21 +605,30 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       dependencies.setStorageError('Дочекайтеся завершення поточного збереження перед видаленням.');
       return;
     }
+    const snapshots = dependencies.captureDeletionSnapshot
+      ? await Promise.all(roots.map(root => dependencies.captureDeletionSnapshot!(context.activeRepositoryId, root.path).catch(() => null)))
+      : [];
+    const canUndo = snapshots.length === roots.length && snapshots.every(Boolean)
+      && Boolean(dependencies.restoreDeletionSnapshot || dependencies.restoreDeletionSnapshots);
     const shown = roots.slice(0, 20).map(node => `• ${node.path}`);
     if (roots.length > shown.length) shown.push(`…і ще ${roots.length - shown.length}`);
     const confirmed = await dependencies.requestConfirmation({
       title: `Видалити вибрані елементи (${roots.length})?`,
       message: `Буде видалено елементів: ${roots.length}. Усередині папок разом: ${removedNodes.length}.`,
-      details: [...shown, hasUnsavedChanges ? 'Незбережені зміни буде втрачено.' : '', 'Після видалення всю групу можна скасувати протягом 10 секунд.'].filter(Boolean).join('\n'),
+      details: [
+        ...shown,
+        ...attachmentDetails(snapshots),
+        hasUnsavedChanges ? 'Незбережені зміни буде втрачено.' : '',
+        canUndo
+          ? 'Після видалення всю групу можна скасувати протягом 60 секунд; інші дії скасування не затирають.'
+          : 'Скасування цього видалення недоступне.',
+      ].filter(Boolean).join('\n'),
       confirmLabel: 'Видалити все вибране',
       danger: true,
     });
     if (!confirmed) return;
     try {
       dependencies.invalidatePendingSave();
-      const snapshots = dependencies.captureDeletionSnapshot
-        ? await Promise.all(roots.map(root => dependencies.captureDeletionSnapshot!(context.activeRepositoryId, root.path).catch(() => null)))
-        : [];
       let deleted = 0;
       try {
         for (const root of roots) { await dependencies.remove(context.activeRepositoryId, root.path); deleted += 1; }
@@ -580,15 +651,19 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       dependencies.setSelectedFolderPath(current => roots.some(root => isPathWithin(current, root.path)) ? '' : current);
       await dependencies.refreshFileNodes();
       dependencies.setStorageError(null);
-      if (snapshots.every(Boolean) && dependencies.restoreDeletionSnapshot && dependencies.showUndoNotice) {
-        const restore = dependencies.restoreDeletionSnapshot;
-        dependencies.showUndoNotice(`Видалено елементів: ${roots.length}`, async () => {
-          for (const snapshot of snapshots) await restore(snapshot);
+      if (canUndo && dependencies.showUndoNotice) {
+        dependencies.showUndoNotice(
+          `Видалено елементів: ${roots.length} (${roots.map(root => root.path).join(', ')})`,
+          async () => {
+          if (dependencies.restoreDeletionSnapshots) await dependencies.restoreDeletionSnapshots(snapshots);
+          else for (const snapshot of snapshots) await dependencies.restoreDeletionSnapshot!(snapshot);
           dependencies.setNotes(current => [...current.filter(note => !removedIds.has(note.id)), ...removedNotes]);
           dependencies.setBinaryDocuments(current => ({ ...current, ...Object.fromEntries(removedBinaries.map(document => [document.id, document])) }));
           await dependencies.refreshFileNodes();
           dependencies.persistWorkspace();
-        });
+          },
+          context.activeRepositoryId,
+        );
       }
     } catch (error) {
       dependencies.setStorageError(error instanceof Error ? error.message : 'Не вдалося видалити елементи.');
@@ -607,15 +682,24 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       dependencies.setStorageError('Дочекайтеся завершення поточного збереження перед видаленням.');
       return;
     }
+    const snapshot = dependencies.captureDeletionSnapshot
+      ? await dependencies.captureDeletionSnapshot(context.activeRepositoryId, node.path).catch(() => null)
+      : null;
+    const canUndo = Boolean(snapshot && dependencies.restoreDeletionSnapshot);
     const details = [
+      `Шлях: ${node.path}`,
       removedNotes.length ? `Нотаток: ${removedNotes.length}` : '',
       removedNodes.length - removedNotes.length ? `Інших елементів: ${removedNodes.length - removedNotes.length}` : '',
+      ...attachmentDetails(snapshot ? [snapshot] : []),
       hasUnsavedChanges ? 'Незбережені зміни буде втрачено.' : '',
+      canUndo
+        ? 'Після видалення дію можна скасувати протягом 60 секунд; інші дії скасування не затирають.'
+        : 'Скасування цього видалення недоступне.',
     ].filter(Boolean).join('\n');
     const confirmed = await dependencies.requestConfirmation({
       title: node.kind === 'folder' ? 'Видалити папку та весь її вміст?' : 'Видалити файл?',
-      message: `«${node.name}»`,
-      details: [details, 'Після видалення дію можна скасувати протягом 10 секунд.'].filter(Boolean).join('\n\n'),
+      message: `«${node.path}»`,
+      details,
       confirmLabel: 'Видалити',
       danger: true,
     });
@@ -623,9 +707,6 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
 
     try {
       dependencies.invalidatePendingSave();
-      const snapshot = dependencies.captureDeletionSnapshot
-        ? await dependencies.captureDeletionSnapshot(context.activeRepositoryId, node.path).catch(() => null)
-        : null;
       await dependencies.remove(context.activeRepositoryId, node.path);
       for (const note of removedNotes) {
         context.dirtyNoteIds.delete(note.id);
@@ -648,7 +729,7 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       dependencies.setStorageError(null);
       if (snapshot && dependencies.restoreDeletionSnapshot && dependencies.showUndoNotice) {
         const restore = dependencies.restoreDeletionSnapshot;
-        dependencies.showUndoNotice(`Видалено «${node.name}»`, async () => {
+        dependencies.showUndoNotice(`Видалено «${node.path}»`, async () => {
           await restore(snapshot);
           dependencies.setNotes(current => [...current.filter(note => !removedIds.has(note.id)), ...removedNotes]);
           dependencies.setBinaryDocuments(current => ({
@@ -657,7 +738,7 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
           }));
           await dependencies.refreshFileNodes();
           dependencies.persistWorkspace();
-        });
+        }, context.activeRepositoryId);
       }
     } catch (error) {
       dependencies.setStorageError(error instanceof Error ? error.message : 'Не вдалося видалити елемент.');
