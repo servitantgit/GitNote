@@ -10,8 +10,12 @@ interface AppHeaderProps {
   };
   repository: {
     name: string;
+    owner?: string;
+    branch?: string;
     isRemote: boolean;
     isPrivate?: boolean;
+    canPush?: boolean;
+    archived?: boolean;
     pickerOpen: boolean;
     onOpenPicker: () => void;
   };
@@ -43,7 +47,15 @@ interface AppHeaderProps {
 
 export function AppHeader({ navigation, repository, activity, search, account }: AppHeaderProps) {
   const { sidebarOpen, onToggleSidebar } = navigation;
-  const { name, isRemote, isPrivate, pickerOpen, onOpenPicker } = repository;
+  const { name, owner, branch, isRemote, isPrivate, canPush, archived, pickerOpen, onOpenPicker } = repository;
+  const identity = isRemote && owner
+    ? [
+      `${owner}/${name}`,
+      branch,
+      isPrivate === true ? 'Приватний' : isPrivate === false ? 'Публічний' : null,
+      canPush === false ? (archived ? 'Архів · лише читання' : 'Лише читання') : null,
+    ].filter(Boolean).join(' · ')
+    : name;
   const { busy, saveState, unpublishedCount = 0, onOpenWorkingTree, searchWarmup } = activity;
   const { menuRef, open, onToggle, onHelp, onSettings, onLogout, hasGitHubToken, login, avatarUrl, logoutDisabled, logoutLabel } = account;
 
@@ -56,12 +68,12 @@ export function AppHeader({ navigation, repository, activity, search, account }:
                     className="repo-indicator repo-picker-trigger"
                     data-testid="active-repository-label"
                     aria-label="Активний репозиторій"
-                    title="Обрати репозиторій"
+                    title={isRemote ? `${identity}. Обрати репозиторій` : 'Обрати репозиторій'}
                     onClick={() => onOpenPicker()}
                     disabled={busy || pickerOpen}
                   >
                     <GitBranch size={15} />
-                    <span>{name}</span>
+                    <span>{identity}</span>
                     {isRemote && isPrivate === true && <span className="repository-visibility-private" role="img" aria-label="Приватний репозиторій" title="Приватний репозиторій. Нотатки доступні лише користувачам із доступом."><LockKeyhole size={15} /></span>}
                     {isRemote && isPrivate === false && <span className="repository-visibility-public" role="img" aria-label="Публічний репозиторій" title="Репозиторій відкритий. Нотатки з цього репозиторію видні всім."><LockKeyholeOpen size={15} /></span>}
                   </button>

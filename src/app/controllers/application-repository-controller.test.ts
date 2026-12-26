@@ -32,6 +32,7 @@ const selection: GitHubRepositorySelection = {
     default_branch: 'main',
     pushed_at: null,
     owner: { login: 'owner' },
+    permissions: { push: false },
   },
   branch: 'main',
 };
@@ -113,6 +114,7 @@ describe('application repository controller', () => {
       name: 'notes',
       selectedBranch: 'main',
       isPrivate: true,
+      canPush: false,
       lastKnownHead: 'head-123',
     }));
     expect(harness.commands.activateRepository).toHaveBeenLastCalledWith('github:owner/notes#main');

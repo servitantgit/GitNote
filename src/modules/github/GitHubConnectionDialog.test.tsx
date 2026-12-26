@@ -63,6 +63,45 @@ describe('GitHubConnectionDialog create repository', () => {
     expect(local.textContent).toContain('додатково');
   });
 
+  it('shows owner/name, visibility, branch and read-only state for every repository', async () => {
+    listUserRepositories.mockResolvedValue([
+      { ...repository, permissions: { push: true } },
+      {
+        ...repository, id: 10, name: 'shared', full_name: 'other/shared', private: false,
+        default_branch: 'develop', owner: { login: 'other' }, permissions: { push: false },
+      },
+      {
+        ...repository, id: 11, name: 'old', full_name: 'owner/old', archived: true,
+        permissions: { push: true },
+      },
+    ]);
+    render(<GitHubConnectionDialog onConnect={vi.fn()} onSelectLocal={vi.fn()} onClose={vi.fn()} />);
+    const own = await screen.findByRole('button', { name: 'Відкрити owner/moi-notatky' });
+    expect(own.textContent).toContain('owner/moi-notatky');
+    expect(own.textContent).toContain('Приватний');
+    expect(own.textContent).toContain('main');
+    expect(own.textContent).not.toContain('Лише читання');
+    const shared = screen.getByRole('button', { name: 'Відкрити other/shared' });
+    expect(shared.textContent).toContain('Публічний');
+    expect(shared.textContent).toContain('develop');
+    expect(shared.textContent).toContain('Лише читання');
+    expect(screen.getByRole('button', { name: 'Відкрити owner/old' }).textContent)
+      .toContain('Архів · лише читання');
+  });
+
+  it('marks only the repository being opened, not every repository on the same branch', async () => {
+    listUserRepositories.mockResolvedValue([
+      repository,
+      { ...repository, id: 10, name: 'other', full_name: 'owner/other' },
+    ]);
+    const onConnect = vi.fn(() => new Promise<void>(() => undefined));
+    render(<GitHubConnectionDialog onConnect={onConnect} onSelectLocal={vi.fn()} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Відкрити owner/other' }));
+    expect(screen.getByRole('button', { name: 'Відкрити owner/other' }).textContent).toContain('Відкриття…');
+    expect(screen.getByRole('button', { name: 'Відкрити owner/moi-notatky' }).textContent)
+      .not.toContain('Відкриття…');
+  });
+
   it('keeps the dialog open with a human error when the name is taken', async () => {
     const { GitHubApiError } = await import('../../infrastructure/github/github-client');
     createPrivateRepository.mockRejectedValue(new GitHubApiError('Validation Failed: name already exists', 422, '/user/repos'));

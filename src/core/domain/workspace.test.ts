@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { githubBranchWorkspaceId, mergeWorkspaceSnapshots, prioritizeGitHubWorkspaceSnapshot, projectLocalWorkspaceSnapshot, WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType, type WorkspaceRepository, type WorkspaceTab } from './workspace';
+import { githubBranchWorkspaceId, githubRepositoryCanPush, mergeWorkspaceSnapshots, repositoryReadOnlyReason, prioritizeGitHubWorkspaceSnapshot, projectLocalWorkspaceSnapshot, WorkspaceManager, workspaceTabDocumentId, workspaceTabDocumentType, type WorkspaceRepository, type WorkspaceTab } from './workspace';
 
 const repoA: WorkspaceRepository = { id: 'repo-a', owner: 'owner', name: 'notes-a', defaultBranch: 'main' };
 const repoB: WorkspaceRepository = { id: 'repo-b', owner: 'owner', name: 'notes-b', defaultBranch: 'develop' };
@@ -275,5 +275,20 @@ describe('GitHub-first workspace priority', () => {
     );
     expect(merged.activeRepositoryId).toBeNull();
     expect(merged.activeTabId).toBeNull();
+  });
+});
+
+
+describe('repository identity and read-only state', () => {
+  it('treats archived and push=false as read-only, missing permissions as unknown', () => {
+    expect(githubRepositoryCanPush({ permissions: { push: true } })).toBe(true);
+    expect(githubRepositoryCanPush({ permissions: { push: false } })).toBe(false);
+    expect(githubRepositoryCanPush({ archived: true, permissions: { push: true } })).toBe(false);
+    expect(githubRepositoryCanPush({})).toBeUndefined();
+    expect(repositoryReadOnlyReason({ owner: 'owner', name: 'notes', canPush: undefined })).toBeNull();
+    expect(repositoryReadOnlyReason({ owner: 'owner', name: 'notes', canPush: false }))
+      .toContain('owner/notes (лише читання)');
+    expect(repositoryReadOnlyReason({ owner: 'owner', name: 'notes', canPush: false, archived: true }))
+      .toContain('архівовано на GitHub');
   });
 });

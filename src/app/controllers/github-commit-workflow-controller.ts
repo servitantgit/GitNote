@@ -6,7 +6,7 @@ import {
   localAttachmentCommitConfirmation,
 } from '../../core/domain/local-attachment-references';
 import { classifySensitiveWorkspacePath } from '../../core/domain/sensitive-path';
-import { workspaceTabDocumentId } from '../../core/domain/workspace';
+import { githubRepositoryCanPush, repositoryReadOnlyReason, workspaceTabDocumentId } from '../../core/domain/workspace';
 import type { WorkspaceRepository, WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { WorkingTreeChange } from '../../core/domain/working-tree';
 import { generateWorkingTreeCommitMessage } from '../../core/domain/working-tree-commit-message';
@@ -111,8 +111,16 @@ export function createGitHubCommitWorkflowController(dependencies: GitHubCommitW
       const fresh = await dependencies.createClient(token, repository.owner, repository.name).getRepository();
       isPrivate = fresh.private;
       visibilityKnown = true;
-      if (repository.isPrivate !== fresh.private) {
-        dependencies.registerRepository({ ...repository, isPrivate: fresh.private });
+      const freshCanPush = githubRepositoryCanPush(fresh);
+      if (repository.isPrivate !== fresh.private
+        || (freshCanPush !== undefined && repository.canPush !== freshCanPush)
+        || repository.archived !== fresh.archived) {
+        dependencies.registerRepository({
+          ...repository,
+          isPrivate: fresh.private,
+          canPush: freshCanPush ?? repository.canPush,
+          archived: fresh.archived,
+        });
         dependencies.persistWorkspace();
       }
     } catch {
@@ -146,6 +154,11 @@ export function createGitHubCommitWorkflowController(dependencies: GitHubCommitW
     const token = dependencies.getAccessToken();
     if (!token) {
       dependencies.setStorageError('Авторизація GitHub відсутня. Увійдіть через GitHub ще раз.');
+      return;
+    }
+    const readOnlyReason = repositoryReadOnlyReason(repository);
+    if (readOnlyReason) {
+      dependencies.setStorageError(readOnlyReason);
       return;
     }
     dependencies.setStorageError(null);
@@ -214,6 +227,11 @@ export function createGitHubCommitWorkflowController(dependencies: GitHubCommitW
     const context = dependencies.getContext();
     const { activeRepositoryId, localRepositoryId, workingTreeCommitting, saveState, activeRepository } = context;
     if (activeRepositoryId === localRepositoryId || workingTreeCommitting) return;
+    const readOnlyReason = repositoryReadOnlyReason(activeRepository);
+    if (readOnlyReason) {
+      dependencies.setWorkingTreeError(readOnlyReason);
+      return;
+    }
     if (saveState === 'saving') {
       dependencies.setWorkingTreeError('Дочекайтеся завершення локального збереження перед комітом.');
       return;
