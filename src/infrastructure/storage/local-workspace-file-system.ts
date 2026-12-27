@@ -536,6 +536,73 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
     });
   }
 
+  /**
+   * Import replace: overwrite content in place, preserving document identity,
+   * tab, GitHub baseline and path operations. Notes are never converted.
+   */
+  async replaceWorkspaceFile(
+    repositoryId: string,
+    path: string,
+    content: Blob,
+    mediaType: string,
+    expectedUpdatedAt?: number,
+  ): Promise<BinaryDocumentRecord> {
+    const normalized = normalizeWorkspacePath(path);
+    return database.transaction('rw', [
+      database.fileNodes, database.notes, database.binaryDocuments,
+      database.remoteFiles, database.remotePathOperations,
+    ], async () => {
+      const nodes = await database.fileNodes.where('repositoryId').equals(repositoryId).toArray();
+      const node = nodes.find(item => item.path === normalized);
+      if (!node || node.kind !== 'file') {
+        throw new Error(`Не вдалося замінити «${normalized}»: файла вже немає на цьому шляху.`);
+      }
+      if (node.documentId && await database.notes.get(node.documentId)) {
+        throw new Error(`Не вдалося замінити «${normalized}»: це нотатка, імпорт не перетворює її на інший тип файла.`);
+      }
+      const now = Date.now();
+      const existing = node.documentId ? await database.binaryDocuments.get(node.documentId) : undefined;
+      if (existing) {
+        if (expectedUpdatedAt !== undefined && existing.updatedAt !== expectedUpdatedAt) {
+          throw new Error(`Не вдалося замінити «${normalized}»: файл змінився в іншому вікні після перевірки. Нічого не перезаписано.`);
+        }
+        const replaced: BinaryDocumentRecord = {
+          ...existing,
+          title: workspacePathName(normalized),
+          path: normalized,
+          content,
+          mediaType: content.type || mediaType || existing.mediaType,
+          size: content.size,
+          syncState: existing.baseSha ? 'dirty' : 'local',
+          updatedAt: Math.max(now, existing.updatedAt + 1),
+        };
+        await database.binaryDocuments.put(replaced);
+        await database.fileNodes.put({ ...node, updatedAt: replaced.updatedAt });
+        return replaced;
+      }
+      const operations = await database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray();
+      const operation = operations.find(item => item.currentPath === normalized);
+      const baselines = await database.remoteFiles.where('repositoryId').equals(repositoryId).toArray();
+      const baseline = baselines.find(item => item.path === (operation?.sourcePath ?? normalized));
+      const record: BinaryDocumentRecord = {
+        id: makeId(),
+        repositoryId,
+        title: workspacePathName(normalized),
+        path: normalized,
+        content,
+        mediaType: content.type || mediaType || 'application/octet-stream',
+        size: content.size,
+        ...(baseline ? { baseSha: baseline.sha, baseMode: baseline.mode } : {}),
+        syncState: baseline ? 'dirty' : 'local',
+        createdAt: node.createdAt,
+        updatedAt: now,
+      };
+      await database.binaryDocuments.add(record);
+      await database.fileNodes.put({ ...node, documentId: record.id, updatedAt: now });
+      return record;
+    });
+  }
+
   async registerDocument(repositoryId: string, documentId: string, path: string): Promise<WorkspaceFileNode> {
     const normalized = normalizeWorkspacePath(path);
     if (!normalized) throw new Error('A document path is required.');

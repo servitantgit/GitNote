@@ -47,6 +47,10 @@ function createHarness(overrides: Partial<BinaryDocumentOperationsDependencies> 
     canImport: vi.fn(() => true),
     listFolder: vi.fn().mockResolvedValue([]),
     createBinaryDocument: vi.fn().mockResolvedValue(undefined),
+    listWorkspaceNodes: vi.fn().mockResolvedValue([]),
+    replaceWorkspaceFile: vi.fn(async (_repo: string, path: string, content: Blob) => ({
+      ...binaryDocument, path, title: path.split('/').at(-1)!, content, size: content.size,
+    })),
     createFolder: vi.fn().mockResolvedValue(undefined),
     setStorageNotice: vi.fn(),
     readBinaryDocument: vi.fn().mockResolvedValue(binaryDocument),
@@ -200,8 +204,12 @@ describe('binary document operations controller', () => {
     expect(harness.dependencies.createFolder).toHaveBeenCalledWith('local-workspace', 'Documents', 'Notes');
     expect(harness.dependencies.createFolder).toHaveBeenCalledWith('local-workspace', 'Documents/Notes', 'Sub');
     expect(harness.dependencies.createBinaryDocument).toHaveBeenCalledTimes(2);
-    expect(harness.dependencies.setStorageNotice).toHaveBeenCalledWith(expect.stringContaining('Імпортовано файлів: 2'));
-    expect(harness.dependencies.setStorageNotice).toHaveBeenCalledWith(expect.stringContaining('Пропущено: 1'));
+    const report = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
+    expect(report.title).toBe('Результат імпорту');
+    expect(report.message).toContain('Цільова папка: Documents');
+    expect(report.message).toContain('Імпортовано файлів: 2');
+    expect(report.details).toContain('Імпортовано: Documents/Notes/a.md');
+    expect(report.details).toContain('Пропущено: Documents/Notes/x.exe — непідтримуваний формат');
   });
   const githubContext = {
     saveState: 'saved' as const,
@@ -235,9 +243,9 @@ describe('binary document operations controller', () => {
     expect(choice.message).toContain('публічний');
     expect(harness.dependencies.createBinaryDocument).toHaveBeenCalledTimes(1);
     expect(harness.dependencies.createFolder).not.toHaveBeenCalled();
-    expect(harness.dependencies.setStorageNotice).toHaveBeenCalledWith(
-      expect.stringContaining('Пропущено схоже на секрети'),
-    );
+    const report = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
+    expect(report.details).toContain('Пропущено: .env — схоже на секрети');
+    expect(report.details).toContain('Імпортовано: a.md');
   });
 
   it('imports confirmable sensitive files only after explicit include, never .git or keys', async () => {
@@ -268,16 +276,16 @@ describe('binary document operations controller', () => {
       canImport: vi.fn(name => name.endsWith('.md') || name === '.env' || name === 'config'),
     });
     await harness.controller.importExternalFiles(dropFiles, 'Documents');
-    expect(harness.dependencies.requestChoice).not.toHaveBeenCalled();
     const created = (harness.dependencies.createBinaryDocument as ReturnType<typeof vi.fn>).mock.calls
       .map(call => call[1]);
     expect(created).toEqual(['Documents/a.md', 'Documents/.env']);
-    expect(harness.dependencies.setStorageNotice).toHaveBeenCalledWith(
-      expect.stringContaining('Схоже на секрети'),
-    );
+    const report = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
+    expect(report.title).toBe('Результат імпорту');
+    expect(report.message).toContain('Схоже на секрети імпортовано лише в цей браузер');
+    expect(report.details).toContain('Пропущено: Documents/.git/config — схоже на секрети');
   });
 
-  it('.env.example imports without any dialog in a GitHub workspace', async () => {
+  it('.env.example imports without a quarantine dialog in a GitHub workspace', async () => {
     const harness = createHarness({
       getContext: vi.fn(() => githubContext),
       canImport: vi.fn(() => true),
@@ -285,7 +293,9 @@ describe('binary document operations controller', () => {
     await harness.controller.importExternalFiles(
       [{ file: new File(['x'], '.env.example'), relativePath: '.env.example' }], '',
     );
-    expect(harness.dependencies.requestChoice).not.toHaveBeenCalled();
+    const calls = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls;
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0].title).toBe('Результат імпорту');
     expect(harness.dependencies.createBinaryDocument).toHaveBeenCalledTimes(1);
   });
 
@@ -298,6 +308,120 @@ describe('binary document operations controller', () => {
     await harness.controller.importBinaryDocument(new File(['s'], '.env'));
     expect(harness.dependencies.requestChoice).toHaveBeenCalledOnce();
     expect(harness.dependencies.createBinaryDocument).not.toHaveBeenCalled();
+  });
+
+
+  const existingNode = (path: string, documentKind: 'note' | 'binary' | 'remote' = 'binary') => ({
+    id: `node-${path}`, repositoryId: 'local-workspace', path,
+    parentPath: path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '',
+    name: path.split('/').at(-1)!, kind: 'file' as const,
+    documentId: documentKind === 'remote' ? undefined : 'binary-1',
+    documentKind, documentUpdatedAt: 1, createdAt: 1, updatedAt: 1,
+  });
+
+  it('picker collision: skip writes nothing, keep-both renames, replace overwrites in place', async () => {
+    const nodes = [existingNode('Documents/report.docx')];
+    const skip = createHarness({
+      listWorkspaceNodes: vi.fn().mockResolvedValue(nodes),
+      requestChoice: vi.fn().mockResolvedValue('skip'),
+    });
+    await skip.controller.importBinaryDocument(new File(['new'], 'report.docx'));
+    expect(skip.dependencies.createBinaryDocument).not.toHaveBeenCalled();
+    expect(skip.dependencies.replaceWorkspaceFile).not.toHaveBeenCalled();
+    expect(skip.dependencies.setStorageNotice).toHaveBeenCalledWith(
+      expect.stringContaining('Пропущено: Documents/report.docx'),
+    );
+
+    const keep = createHarness({
+      listWorkspaceNodes: vi.fn().mockResolvedValue(nodes),
+      requestChoice: vi.fn().mockResolvedValue('keep-both'),
+    });
+    await keep.controller.importBinaryDocument(new File(['new'], 'report.docx'));
+    expect(keep.dependencies.createBinaryDocument).toHaveBeenCalledWith(
+      expect.objectContaining({ path: 'Documents/report (2).docx' }),
+      'Documents/report (2).docx',
+    );
+
+    const replace = createHarness({
+      listWorkspaceNodes: vi.fn().mockResolvedValue(nodes),
+      requestChoice: vi.fn().mockResolvedValue('replace'),
+    });
+    const file = new File(['new'], 'report.docx');
+    await replace.controller.importBinaryDocument(file);
+    expect(replace.dependencies.replaceWorkspaceFile).toHaveBeenCalledWith(
+      'local-workspace', 'Documents/report.docx', file, file.type || 'application/octet-stream', 1,
+    );
+    expect(replace.dependencies.createBinaryDocument).not.toHaveBeenCalled();
+    expect(replace.dependencies.openTab).toHaveBeenCalledOnce();
+  });
+
+  it('drop report names note/folder/duplicate/unsupported collisions and cancel writes nothing', async () => {
+    const nodes = [
+      existingNode('Documents/Note.md', 'note'),
+      { ...existingNode('Documents/Folder'), kind: 'folder' as const, documentId: undefined, documentKind: 'remote' as const },
+    ];
+    const harness = createHarness({
+      listWorkspaceNodes: vi.fn().mockResolvedValue(nodes),
+      canImport: vi.fn(name => name.endsWith('.md') || name === 'Folder'),
+      requestChoice: vi.fn()
+        .mockResolvedValueOnce('keep-both')
+        .mockResolvedValueOnce('ok'),
+    });
+    await harness.controller.importExternalFiles([
+      { file: new File(['a'], 'Note.md'), relativePath: 'Note.md' },
+      { file: new File(['b'], 'Folder'), relativePath: 'Folder' },
+      { file: new File(['c'], 'new.md'), relativePath: 'new.md' },
+      { file: new File(['d'], 'new.md'), relativePath: 'new.md' },
+      { file: new File(['x'], 'x.exe'), relativePath: 'x.exe' },
+    ], 'Documents');
+    const created = (harness.dependencies.createBinaryDocument as ReturnType<typeof vi.fn>).mock.calls
+      .map(call => call[1]);
+    expect(created).toEqual([
+      'Documents/Note (2).md',
+      'Documents/Folder (2)',
+      'Documents/new.md',
+      'Documents/new (2).md',
+    ]);
+    const report = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
+    expect(report.details).toContain('Залишено обидва: Documents/Note.md → Documents/Note (2).md');
+    expect(report.details).toContain('дубль у цьому ж імпорті');
+    expect(report.details).toContain('Пропущено: Documents/x.exe — непідтримуваний формат');
+
+    const cancelled = createHarness({
+      listWorkspaceNodes: vi.fn().mockResolvedValue(nodes),
+      requestChoice: vi.fn().mockResolvedValue(null),
+    });
+    await cancelled.controller.importExternalFiles(
+      [{ file: new File(['a'], 'Note.md'), relativePath: 'Note.md' }], 'Documents',
+    );
+    expect(cancelled.dependencies.createBinaryDocument).not.toHaveBeenCalled();
+    expect(cancelled.dependencies.createFolder).not.toHaveBeenCalled();
+  });
+
+  it('keep-both skips blocked and whole-name collisions without creating parent folders', async () => {
+    const nodes = [
+      existingNode('Documents/blocker'),
+      existingNode('Documents/Nested/.gitignore'),
+    ];
+    const harness = createHarness({
+      listWorkspaceNodes: vi.fn().mockResolvedValue(nodes),
+      requestChoice: vi.fn()
+        .mockResolvedValueOnce('keep-both')
+        .mockResolvedValueOnce('ok'),
+    });
+    await harness.controller.importExternalFiles([
+      { file: new File(['a'], 'inside.txt'), relativePath: 'blocker/inside.txt' },
+      { file: new File(['b'], '.gitignore'), relativePath: 'Nested/.gitignore' },
+    ], 'Documents');
+
+    expect(harness.dependencies.createFolder).not.toHaveBeenCalled();
+    expect(harness.dependencies.createBinaryDocument).not.toHaveBeenCalled();
+    const report = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
+    expect(report.details).toContain(
+      'Пропущено: Documents/blocker/inside.txt — шлях блокує файл «Documents/blocker»',
+    );
+    expect(report.details).toContain('Пропущено: Documents/Nested/.gitignore');
+    expect(report.details).not.toContain('Не вдалося');
   });
 
 });
