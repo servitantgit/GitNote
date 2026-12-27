@@ -30,7 +30,7 @@ const nodes = [
   node('root.md', 'file'),
 ];
 
-function renderTree() {
+function renderTree(overrides: Record<string, unknown> = {}) {
   const props = {
     nodes,
     selectedPath: '',
@@ -45,7 +45,7 @@ function renderTree() {
     sort: 'default' as const,
     onSortChange: vi.fn(),
   };
-  render(<WorkspaceFileTree {...props} />);
+  render(<WorkspaceFileTree {...props} {...overrides} />);
   return props;
 }
 
@@ -158,4 +158,21 @@ describe('WorkspaceFileTree selection and sorting', () => {
       expect.objectContaining({ path: 'root.md' }), expect.objectContaining({ path: 'Archive' }),
     ]));
   });
+
+  it('labels empty GitHub folders honestly: marker-backed vs browser-only', () => {
+    renderTree({
+      remoteWorkspace: true,
+      nodes: [
+        node('Kept', 'folder'),
+        node('Kept/.gitkeep', 'file'),
+        node('Phantom', 'folder'),
+        node('Full', 'folder'),
+        node('Full/note.md', 'file'),
+      ],
+    });
+    expect(screen.getByText('порожня · GitHub')).toBeTruthy();
+    expect(screen.getByText('лише в браузері')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '.gitkeep' })).toBeNull();
+  });
+
 });

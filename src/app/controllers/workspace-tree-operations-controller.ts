@@ -71,7 +71,7 @@ export interface WorkspaceTreeOperationsDependencies {
   }): Promise<boolean>;
   flushPendingNoteSaves(): Promise<void>;
   invalidatePendingSave(): void;
-  createFolder(repositoryId: string, parentPath: string, name: string): Promise<WorkspaceFileNode>;
+  createFolder(repositoryId: string, parentPath: string, name: string, options?: { preserveEmpty?: boolean }): Promise<WorkspaceFileNode>;
   rename(repositoryId: string, path: string, name: string): Promise<WorkspaceRelocationResult | void>;
   move(repositoryId: string, path: string, targetParentPath: string): Promise<WorkspaceRelocationResult | void>;
   remove(repositoryId: string, path: string): Promise<void>;
@@ -328,6 +328,9 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       initialValue: '',
       placeholder: 'Наприклад, Рахунки',
       targetFolder: context.selectedFolderPath,
+      details: context.activeRepositoryId === (dependencies.localRepositoryId ?? 'local-workspace')
+        ? 'Порожня папка зберігається локально в цьому браузері.'
+        : 'Git не зберігає порожні папки, тому GitNotes додасть службовий файл .gitkeep. Він з’явиться у вкладці Git і збереже папку на GitHub після коміту.',
       extension: null,
       siblingNames: context.fileNodes
         .filter(node => node.parentPath === context.selectedFolderPath)
@@ -339,7 +342,9 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
       const folderPath = context.selectedFolderPath ? `${context.selectedFolderPath}/${name}` : name;
       const sensitive = await confirmNewlySensitive(new Map([['', folderPath]]));
       if (!sensitive.allowed) return;
-      await dependencies.createFolder(context.activeRepositoryId, context.selectedFolderPath, name);
+      await dependencies.createFolder(context.activeRepositoryId, context.selectedFolderPath, name, {
+        preserveEmpty: context.activeRepositoryId !== (dependencies.localRepositoryId ?? 'local-workspace'),
+      });
       await dependencies.refreshFileNodes();
       noticeNewlySensitiveLocal(sensitive.newlySensitive);
       dependencies.setStorageError(null);

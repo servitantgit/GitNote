@@ -457,23 +457,47 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
       .sortBy('name');
   }
 
-  async createFolder(repositoryId: string, parentPath: string, name: string): Promise<WorkspaceFileNode> {
+  async createFolder(
+    repositoryId: string,
+    parentPath: string,
+    name: string,
+    options: { preserveEmpty?: boolean } = {},
+  ): Promise<WorkspaceFileNode> {
     const parent = normalizeWorkspacePath(parentPath);
     const safeName = validateWorkspaceName(name);
-    return database.transaction('rw', database.fileNodes, database.remotePathOperations, async () => {
-      const nodes = await database.fileNodes.where('repositoryId').equals(repositoryId).toArray();
-      assertParentFolder(nodes, parent);
-      assertNoSiblingNameCollision(nodes, parent, safeName);
-      const path = nextPath(parent, safeName);
-      await assertNoPendingRemoteDeletion(repositoryId, [path]);
-      const now = Date.now();
-      const node: WorkspaceFileNode = {
-        id: makeId(), repositoryId, path, parentPath: parent, name: safeName,
-        kind: 'folder', createdAt: now, updatedAt: now,
-      };
-      await database.fileNodes.add(node);
-      return node;
-    });
+    return database.transaction(
+      'rw', [database.fileNodes, database.binaryDocuments, database.remotePathOperations],
+      async () => {
+        const nodes = await database.fileNodes.where('repositoryId').equals(repositoryId).toArray();
+        assertParentFolder(nodes, parent);
+        assertNoSiblingNameCollision(nodes, parent, safeName);
+        const path = nextPath(parent, safeName);
+        const markerPath = `${path}/.gitkeep`;
+        await assertNoPendingRemoteDeletion(repositoryId, options.preserveEmpty ? [path, markerPath] : [path]);
+        const now = Date.now();
+        const node: WorkspaceFileNode = {
+          id: makeId(), repositoryId, path, parentPath: parent, name: safeName,
+          kind: 'folder', createdAt: now, updatedAt: now,
+        };
+        await database.fileNodes.add(node);
+        if (options.preserveEmpty) {
+          // Git cannot store an empty folder. The marker is a real Working
+          // Tree addition, hidden in the tree, so the folder survives commit
+          // and appears on other devices instead of being a local phantom.
+          const marker: BinaryDocumentRecord = {
+            id: makeId(), repositoryId, title: '.gitkeep', path: markerPath,
+            content: new Blob([]), mediaType: 'text/plain', size: 0,
+            syncState: 'local', createdAt: now, updatedAt: now,
+          };
+          await database.binaryDocuments.add(marker);
+          await database.fileNodes.add({
+            id: makeId(), repositoryId, path: markerPath, parentPath: path, name: '.gitkeep',
+            kind: 'file', documentId: marker.id, createdAt: now, updatedAt: now,
+          });
+        }
+        return node;
+      },
+    );
   }
 
   async createDocument(document: import('../../core/domain/document-source').DocumentRecord, path: string): Promise<WorkspaceFileNode> {
