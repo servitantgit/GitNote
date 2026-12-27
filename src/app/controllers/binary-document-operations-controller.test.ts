@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { documentVersionOf, StaleDocumentWriteError, type BinaryDocumentRecord } from '../../core/domain/document-source';
 import {
+  GITHUB_FILE_SIZE_MAX_BYTES,
+  GITHUB_FILE_SIZE_WARNING_BYTES,
+} from '../../core/domain/github-file-size';
+import {
   createBinaryDocumentOperationsController,
   type BinaryDocumentOperationsContext,
   type BinaryDocumentOperationsDependencies,
@@ -422,6 +426,106 @@ describe('binary document operations controller', () => {
     );
     expect(report.details).toContain('Пропущено: Documents/Nested/.gitignore');
     expect(report.details).not.toContain('Не вдалося');
+  });
+
+  const sizedFile = (name: string, size: number) => {
+    const file = new File(['x'], name, { type: 'application/pdf' });
+    Object.defineProperty(file, 'size', { value: size });
+    return file;
+  };
+
+  it('GitHub import: blocked file is skipped by name, warning file imports only on explicit choice', async () => {
+    const harness = createHarness({
+      getContext: vi.fn(() => githubContext),
+      requestChoice: vi.fn()
+        .mockResolvedValueOnce('import-warning')
+        .mockResolvedValueOnce('ok'),
+    });
+    await harness.controller.importExternalFiles([
+      { file: sizedFile('small.pdf', 10), relativePath: 'small.pdf' },
+      { file: sizedFile('large.pdf', GITHUB_FILE_SIZE_WARNING_BYTES + 1), relativePath: 'Nested/large.pdf' },
+      { file: sizedFile('huge.pdf', GITHUB_FILE_SIZE_MAX_BYTES + 1), relativePath: 'Blocked/huge.pdf' },
+    ], '');
+    const choice = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(choice.title).toBe('Великі файли для GitHub');
+    expect(choice.details).toContain('Blocked/huge.pdf');
+    expect(choice.details).toContain('100 MiB');
+    expect(choice.details).toContain('Nested/large.pdf');
+    expect(choice.details).toContain('50 MiB');
+    const created = (harness.dependencies.createBinaryDocument as ReturnType<typeof vi.fn>).mock.calls
+      .map(call => call[1]);
+    expect(created).toEqual(['small.pdf', 'Nested/large.pdf']);
+    expect(harness.dependencies.createFolder).toHaveBeenCalledWith('owner/repo', '', 'Nested');
+    expect(harness.dependencies.createFolder).not.toHaveBeenCalledWith('owner/repo', '', 'Blocked');
+    const report = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
+    expect(report.details).toContain('Пропущено: Blocked/huge.pdf — перевищує ліміт GitHub 100 MiB');
+    expect(report.details).toContain('Імпортовано: Nested/large.pdf');
+  });
+
+  it('GitHub import: skip-large and cancel write nothing for large files; picker uses the same gate', async () => {
+    const skipped = createHarness({
+      getContext: vi.fn(() => githubContext),
+      requestChoice: vi.fn()
+        .mockResolvedValueOnce('skip-large')
+        .mockResolvedValueOnce('ok'),
+    });
+    await skipped.controller.importExternalFiles([
+      { file: sizedFile('large.pdf', GITHUB_FILE_SIZE_WARNING_BYTES + 1), relativePath: 'large.pdf' },
+      { file: sizedFile('small.pdf', 10), relativePath: 'small.pdf' },
+    ], '');
+    expect((skipped.dependencies.createBinaryDocument as ReturnType<typeof vi.fn>).mock.calls
+      .map(call => call[1])).toEqual(['small.pdf']);
+    const skippedReport = (skipped.dependencies.requestChoice as ReturnType<typeof vi.fn>)
+      .mock.calls.at(-1)![0];
+    expect(skippedReport.details).toContain('Пропущено: large.pdf — пропущено за вибором');
+
+    const cancelled = createHarness({
+      getContext: vi.fn(() => githubContext),
+      requestChoice: vi.fn().mockResolvedValue(null),
+    });
+    await cancelled.controller.importBinaryDocument(
+      sizedFile('huge.pdf', GITHUB_FILE_SIZE_MAX_BYTES + 1),
+    );
+    expect(cancelled.dependencies.requestChoice).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Великі файли для GitHub' }),
+    );
+    expect(cancelled.dependencies.createBinaryDocument).not.toHaveBeenCalled();
+    expect(cancelled.dependencies.createFolder).not.toHaveBeenCalled();
+    expect(cancelled.dependencies.setStorageNotice).toHaveBeenCalledWith(
+      'Імпорт скасовано. Жодного файла не створено.',
+    );
+  });
+
+  it('local import has no GitHub size gate, and sensitive quarantine still runs first', async () => {
+    const local = createHarness();
+    await local.controller.importExternalFiles([
+      { file: sizedFile('huge.pdf', GITHUB_FILE_SIZE_MAX_BYTES + 1), relativePath: 'huge.pdf' },
+    ], 'Documents');
+    expect(local.dependencies.createBinaryDocument).toHaveBeenCalledWith(
+      expect.objectContaining({ path: 'Documents/huge.pdf' }),
+      'Documents/huge.pdf',
+    );
+    const localCalls = (local.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls;
+    expect(localCalls).toHaveLength(1);
+    expect(localCalls[0][0].title).toBe('Результат імпорту');
+
+    const github = createHarness({
+      getContext: vi.fn(() => githubContext),
+      canImport: vi.fn(() => true),
+      requestChoice: vi.fn()
+        .mockResolvedValueOnce('skip')
+        .mockResolvedValueOnce('skip-large')
+        .mockResolvedValueOnce('ok'),
+    });
+    const secret = sizedFile('.env', GITHUB_FILE_SIZE_MAX_BYTES + 1);
+    await github.controller.importExternalFiles([
+      { file: secret, relativePath: '.env' },
+      { file: sizedFile('large.pdf', GITHUB_FILE_SIZE_WARNING_BYTES + 1), relativePath: 'large.pdf' },
+    ], '');
+    const titles = (github.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls
+      .map(call => call[0].title);
+    expect(titles).toEqual(['Схоже на секрети', 'Великі файли для GitHub', 'Результат імпорту']);
+    expect(github.dependencies.createBinaryDocument).not.toHaveBeenCalled();
   });
 
 });

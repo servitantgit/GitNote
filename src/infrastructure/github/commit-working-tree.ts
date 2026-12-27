@@ -3,6 +3,11 @@ import { buildWorkingTree, type RemoteFileBaseline, type WorkingTreeChange } fro
 import { remotePathOperationsToWorkingTreeChanges } from '../../core/domain/remote-path-operations';
 import { createRemoteRepositoryManifest } from '../../core/domain/remote-manifest';
 import { classifySensitiveWorkspacePath } from '../../core/domain/sensitive-path';
+import {
+  classifyGitHubFileSize,
+  githubBlockedFileSizeMessage,
+  type GitHubFileSizeCandidate,
+} from '../../core/domain/github-file-size';
 import type { GitHubClient, GitHubCommitResult, GitHubTreeChange } from './github-client';
 import { blobToBase64, utf8ToBase64 } from './github-client';
 import { database } from '../storage/database';
@@ -22,6 +27,26 @@ export async function buildWorkingTreeCommitPlan(changes: WorkingTreeChange[], b
   const operations: GitHubTreeChange[] = [];
   const committedDocuments: PlannedCommitDocument[] = [];
   const destinationPaths = new Set(changes.filter(change => change.kind !== 'deleted').map(change => change.path));
+  // Invariant behind the UI preflight: a write above GitHub's 100 MiB
+  // regular-repository limit fails here, by name, before any base64
+  // encoding or API call. Rename-only blob reuse and deletions stay
+  // allowed even for an existing large blob.
+  const blockedWrites: GitHubFileSizeCandidate[] = [];
+  for (const change of changes) {
+    if (change.kind === 'deleted' || change.remoteOnly) continue;
+    if (change.kind === 'renamed' && !change.modifiedAfterRename) continue;
+    const document = change.documentId ? documentsById.get(change.documentId) : undefined;
+    if (!document) continue;
+    const size = document.kind === 'note'
+      ? new TextEncoder().encode(document.content).byteLength
+      : document.content.size;
+    if (classifyGitHubFileSize(size) === 'blocked') {
+      blockedWrites.push({ path: change.path, size });
+    }
+  }
+  if (blockedWrites.length > 0) {
+    throw new Error(githubBlockedFileSizeMessage(blockedWrites));
+  }
   for (const change of changes) {
     const original = change.documentId ? baselineById.get(change.documentId) : undefined;
     if (change.kind === 'deleted') {

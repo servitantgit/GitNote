@@ -13,6 +13,11 @@ import {
   type WorkspaceFileNode,
 } from '../../core/domain/workspace-file-system';
 import { splitWorkspaceRenameName } from '../../core/domain/workspace-rename';
+import {
+  formatGitHubFileSize,
+  githubFileSizeLines,
+  partitionGitHubFileSizes,
+} from '../../core/domain/github-file-size';
 
 type SaveState = 'loading' | 'saved' | 'pending' | 'saving' | 'error';
 
@@ -309,7 +314,7 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
       dependencies.setStorageNotice('Імпорт скасовано. Жодного файла не створено.');
       return;
     }
-    const active: PreparedImport[] = [];
+    let active: PreparedImport[] = [];
     for (const item of prepared) {
       if (quarantine.proceed.has(item.path)) active.push(item);
       else report.push({ sourcePath: item.path, outcome: 'skipped', reason: 'схоже на секрети' });
@@ -339,6 +344,67 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
       item.folderPath = canonical.join('/');
       item.path = `${item.folderPath}/${item.name}`;
     }
+    // Large-file preflight for GitHub workspaces, after sensitive
+    // quarantine and destination canonicalization, before collision
+    // choices and before any folder/file write. GitHub warns above
+    // 50 MiB and blocks regular-repository files above 100 MiB; importing
+    // a blocked file would only fail later at commit time.
+    if (context.activeRepositoryId !== dependencies.localRepositoryId) {
+      const sized = active.map(item => ({ item, path: item.path, size: item.file.size }));
+      const { warning, blocked } = partitionGitHubFileSizes(sized);
+      if (warning.length > 0 || blocked.length > 0) {
+        const repository = context.activeRepository;
+        const details = [
+          ...(blocked.length ? [
+            'GitHub заблокує ці файли (ліміт 100 MiB), імпортувати їх у цей простір не можна:',
+            ...githubFileSizeLines(blocked),
+          ] : []),
+          ...(warning.length ? [
+            'GitHub попереджає про файли понад 50 MiB; збереження може бути повільним і важким для браузера:',
+            ...githubFileSizeLines(warning),
+          ] : []),
+        ].join('\n');
+        const choice = await dependencies.requestChoice({
+          title: 'Великі файли для GitHub',
+          message: `Робочий простір підключено до ${repository.owner}/${repository.name}. Нічого ще не записано. Оберіть, що робити з великими файлами; решта імпортується у будь-якому разі.`,
+          details,
+          warning: true,
+          choices: [
+            { id: 'skip-large', label: 'Пропустити великі файли', tone: 'primary', autofocus: true },
+            ...(warning.length ? [{
+              id: 'import-warning',
+              label: blocked.length
+                ? 'Імпортувати понад 50 MiB, заблоковані пропустити'
+                : 'Імпортувати все одно',
+              tone: 'danger' as const,
+            }] : []),
+          ],
+          cancelLabel: 'Скасувати весь імпорт',
+        });
+        if (choice === null) {
+          dependencies.setStorageNotice('Імпорт скасовано. Жодного файла не створено.');
+          return;
+        }
+        const blockedItems = new Set(blocked.map(entry => entry.item));
+        const warningItems = new Set(warning.map(entry => entry.item));
+        const skippedLarge = new Set<PreparedImport>([
+          ...blockedItems,
+          ...(choice === 'skip-large' ? warningItems : []),
+        ]);
+        for (const item of active) {
+          if (!skippedLarge.has(item)) continue;
+          report.push({
+            sourcePath: item.path,
+            outcome: 'skipped',
+            reason: blockedItems.has(item)
+              ? `перевищує ліміт GitHub 100 MiB (розмір ${formatGitHubFileSize(item.file.size)}); файл не імпортовано`
+              : `пропущено за вибором: розмір ${formatGitHubFileSize(item.file.size)}, GitHub попереджає про файли понад 50 MiB`,
+          });
+        }
+        active = active.filter(item => !skippedLarge.has(item));
+      }
+    }
+
     interface Collision {
       item: PreparedImport;
       existingPath: string;

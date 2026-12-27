@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { RemoteFileBaseline, WorkingTreeChange } from '../../core/domain/working-tree';
 import { buildDocumentCommitPlan, buildWorkingTreeCommitPlan } from './commit-working-tree';
+import {
+  GITHUB_FILE_SIZE_MAX_BYTES,
+} from '../../core/domain/github-file-size';
 const baseline: RemoteFileBaseline[] = [
   { id: 'repo:old.md', repositoryId: 'repo', path: 'old.md', sha: 'old-blob', mode: '100755', documentId: 'moved', kind: 'note' },
   { id: 'repo:edit.pdf', repositoryId: 'repo', path: 'edit.pdf', sha: 'pdf-old', mode: '100644', documentId: 'edited', kind: 'binary' },
@@ -116,6 +119,41 @@ describe('Working Tree commit plan', () => {
       { id: 'deleted:git', kind: 'deleted', documentId: 'gitdoc', documentKind: 'binary', path: '.git/config', baseSha: 'git-blob' },
     ], baseline, []);
     expect(plan.changes).toEqual([{ path: '.git/config', action: 'delete' }]);
+  });
+
+  it('blocks a write above 100 MiB by name before encoding, but allows rename-only reuse', async () => {
+    let encoded = false;
+    const hugeContent = {
+      size: GITHUB_FILE_SIZE_MAX_BYTES + 1,
+      arrayBuffer: async () => { encoded = true; return new Uint8Array([1]).buffer; },
+    } as Blob;
+    const document = {
+      id: 'huge', repositoryId: 'repo', title: 'huge.pdf', path: 'huge.pdf',
+      content: hugeContent, mediaType: 'application/pdf', size: hugeContent.size,
+      syncState: 'local' as const, createdAt: 1, updatedAt: 2, kind: 'binary' as const,
+    };
+    await expect(buildWorkingTreeCommitPlan([
+      { id: 'added:huge', kind: 'added', documentId: 'huge', documentKind: 'binary', path: 'huge.pdf' },
+    ], [], [document])).rejects.toThrow('huge.pdf');
+    await expect(buildWorkingTreeCommitPlan([
+      { id: 'added:huge', kind: 'added', documentId: 'huge', documentKind: 'binary', path: 'huge.pdf' },
+    ], [], [document])).rejects.toThrow('100 MiB');
+    expect(encoded).toBe(false);
+
+    const renamed = await buildWorkingTreeCommitPlan([
+      {
+        id: 'renamed:huge', kind: 'renamed', documentId: 'huge', documentKind: 'binary',
+        path: 'Archive/huge.pdf', previousPath: 'huge.pdf', baseSha: 'huge-blob',
+        modifiedAfterRename: false,
+      },
+    ], [{ id: 'repo:huge.pdf', repositoryId: 'repo', path: 'huge.pdf', sha: 'huge-blob', mode: '100644', documentId: 'huge', kind: 'binary' }], [
+      { ...document, path: 'Archive/huge.pdf', syncState: 'clean' as const, baseSha: 'huge-blob' },
+    ]);
+    expect(renamed.changes).toEqual([
+      { path: 'Archive/huge.pdf', action: 'reuse', blobSha: 'huge-blob', mode: '100644' },
+      { path: 'huge.pdf', action: 'delete' },
+    ]);
+    expect(encoded).toBe(false);
   });
 
 });
