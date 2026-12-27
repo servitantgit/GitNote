@@ -78,6 +78,7 @@ import { scanRemoteMarkdownLinkRewrites, isRemoteMarkdownPath, type RemoteMarkdo
 import { rewriteWorkspaceMarkdownLinks } from '../infrastructure/storage/markdown-workspace-links';
 import { TemplateDialog } from '../modules/templates/TemplateDialog';
 import { extensionOfPath, saveCustomTemplate, type DocumentTemplate } from '../modules/templates/document-templates';
+import { pruneUndoEntries, pushUndoEntry, UNDO_WINDOW_MS, type UndoQueueEntry } from './undo-queue';
 import './app.css';
 
 const LOCAL_REPOSITORY_ID = 'local-workspace';
@@ -219,13 +220,39 @@ export function App() {
   const [storageError, setStorageErrorState] = useState<string | null>(null);
   const setStorageError = useCallback((message: string | null) => setStorageErrorState(humanizeUserErrorMessage(message)), []);
   const [storageNotice, setStorageNotice] = useState<string | null>(null);
-  const [undoNotice, setUndoNotice] = useState<{ message: string; undo: () => Promise<void> } | null>(null);
-  const undoNoticeTimerRef = useRef<number | null>(null);
-  const showUndoNotice = useCallback((message: string, undo: () => Promise<void>) => {
-    if (undoNoticeTimerRef.current) window.clearTimeout(undoNoticeTimerRef.current);
-    setUndoNotice({ message, undo });
-    undoNoticeTimerRef.current = window.setTimeout(() => setUndoNotice(null), 10_000);
+  const [undoEntries, setUndoEntries] = useState<UndoQueueEntry[]>([]);
+  const [undoBusyIds, setUndoBusyIds] = useState<ReadonlySet<string>>(new Set());
+  const showUndoNotice = useCallback((message: string, undo: () => Promise<void>, workspaceId = '') => {
+    const now = Date.now();
+    setUndoEntries(current => pushUndoEntry(current, {
+      id: crypto.randomUUID(), message, workspaceId, expiresAt: now + UNDO_WINDOW_MS, undo,
+    }, now));
   }, []);
+  useEffect(() => {
+    if (undoEntries.length === 0) return;
+    const timer = window.setInterval(() => {
+      setUndoEntries(current => {
+        const next = pruneUndoEntries(current);
+        return next.length === current.length ? current : next;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [undoEntries.length]);
+  const runUndoEntry = useCallback(async (entry: UndoQueueEntry) => {
+    setUndoBusyIds(current => new Set(current).add(entry.id));
+    try {
+      await entry.undo();
+      setUndoEntries(current => current.filter(item => item.id !== entry.id));
+      setStorageError(null);
+    } catch (error) {
+      // Keep the entry: a conflict can be resolved and undo retried/dismissed.
+      setStorageError(error instanceof Error ? error.message : 'Не вдалося скасувати дію.');
+    } finally {
+      setUndoBusyIds(current => {
+        const next = new Set(current); next.delete(entry.id); return next;
+      });
+    }
+  }, [setStorageError]);
   const logoutInProgressRef = useRef(false);
   const activeNoteIdRef = useRef<string | null>(null);
   const editorStatesRef = useRef(new Map<string, EditorState>());
@@ -1187,6 +1214,7 @@ export function App() {
     remove: (repositoryId: string, path: string) => workspaceFileSystem.remove(repositoryId, path),
     captureDeletionSnapshot: (repositoryId: string, path: string) => workspaceFileSystem.captureDeletionSnapshot(repositoryId, path),
     restoreDeletionSnapshot: (snapshot: unknown) => workspaceFileSystem.restoreDeletionSnapshot(snapshot as Parameters<typeof workspaceFileSystem.restoreDeletionSnapshot>[0]),
+    restoreDeletionSnapshots: (snapshots: unknown[]) => workspaceFileSystem.restoreDeletionSnapshots(snapshots as Parameters<typeof workspaceFileSystem.restoreDeletionSnapshots>[0]),
     showUndoNotice,
     prepareRemoteMarkdownLinkRewrite: async (repositoryId: string, requestedPathChanges: ReadonlyMap<string, string>) => {
       if (repositoryId === LOCAL_REPOSITORY_ID) return null;
@@ -1988,12 +2016,32 @@ export function App() {
           <span>Є оновлення GitNotes. Збережіть відкриті документи й оновіть сторінку, щоб не втратити незбережені зміни.</span>
           <button type="button" onClick={() => window.location.reload()}>Оновити зараз</button>
         </div>
-      ) : storageError ? <div className="storage-error" role="alert"><pre>{storageError}</pre><button type="button" className="storage-error-copy" aria-label="Копіювати діагностику" onClick={() => { if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(storageError); }}><Copy size={14} />Копіювати</button></div> : undoNotice ? (
-        <div className="storage-notice undo-notice" role="status">
-          <span>{undoNotice.message}</span>
-          <button type="button" onClick={() => { const { undo } = undoNotice; setUndoNotice(null); void undo().catch(error => setStorageError(error instanceof Error ? error.message : 'Не вдалося скасувати видалення.')); }}>Скасувати</button>
-        </div>
-      ) : storageNotice ? <div className="storage-notice" role="status">{storageNotice}</div> : null
+      ) : (
+        <>
+          {storageError ? <div className="storage-error" role="alert"><pre>{storageError}</pre><button type="button" className="storage-error-copy" aria-label="Копіювати діагностику" onClick={() => { if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(storageError); }}><Copy size={14} />Копіювати</button></div> : null}
+          {undoEntries.length > 0 ? (
+            <div className="undo-stack" aria-label="Дії, які можна скасувати">
+              {undoEntries.map(entry => {
+                const otherWorkspace = Boolean(entry.workspaceId && entry.workspaceId !== activeRepositoryId);
+                const repository = workspace?.repositories.find(item => item.id === entry.workspaceId);
+                const workspaceLabel = entry.workspaceId === LOCAL_REPOSITORY_ID
+                  ? 'локальний простір'
+                  : repository ? `${repository.owner}/${repository.name}` : 'інший робочий простір';
+                return (
+                  <div className="storage-notice undo-notice" role="status" key={entry.id}>
+                    <span>{entry.message}{otherWorkspace ? ` (${workspaceLabel}; поверніться туди, щоб скасувати)` : ''}</span>
+                    <button type="button" disabled={otherWorkspace || undoBusyIds.has(entry.id)} onClick={() => void runUndoEntry(entry)}>
+                      {undoBusyIds.has(entry.id) ? 'Скасування…' : 'Скасувати'}
+                    </button>
+                    <button type="button" aria-label={`Закрити: ${entry.message}`} disabled={undoBusyIds.has(entry.id)} onClick={() => setUndoEntries(current => current.filter(item => item.id !== entry.id))}>×</button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+          {storageNotice ? <div className="storage-notice" role="status">{storageNotice}</div> : null}
+        </>
+      )
     ),
     sidebar: (
       <AppSidebar
@@ -2204,7 +2252,12 @@ export function App() {
           onCloseTab: closeTab,
           onSaveBinary: requestBinarySave,
           onDiscardBinary: documentId => void discardActiveDocument(documentId, 'binary'),
-          onDeleteBinary: () => void deleteActiveBinaryDocument(),
+          onDeleteBinary: () => {
+            const node = activeBinaryDocument?.path
+              ? fileNodes.find(item => item.documentId === activeBinaryDocument.id && item.path === activeBinaryDocument.path)
+              : undefined;
+            void (node ? deleteTreeNode(node) : deleteActiveBinaryDocument());
+          },
           onDownloadBinary: (document, viewer) => {
             if (viewer === 'office' || viewer === 'html' || viewer === 'text') {
               setBinaryUiState(current => {
@@ -2263,7 +2316,12 @@ export function App() {
             else if (activeNote) void saveActiveDocumentToGitHub(activeNote.id, 'note');
           },
           onDiscardNote: documentId => void discardActiveDocument(documentId, 'note'),
-          onDeleteNote: () => void deleteActiveNote(),
+          onDeleteNote: () => {
+            const node = activeNote?.path
+              ? fileNodes.find(item => item.documentId === activeNote.id && item.path === activeNote.path)
+              : undefined;
+            void (node ? deleteTreeNode(node) : deleteActiveNote());
+          },
           onDownloadNote: note => downloadDocument(new Blob([note.content], { type: 'text/markdown;charset=utf-8' }), note.path ? workspacePathName(note.path) : `${note.title || 'Без назви'}.md`),
           onPrintNote: note => {
             void printMarkdownDocument(note.content, noteTitleFromPath(note.path, note.title || 'Без назви')).catch(error => setStorageError(error instanceof Error ? error.message : 'Не вдалося надрукувати нотатку.'));

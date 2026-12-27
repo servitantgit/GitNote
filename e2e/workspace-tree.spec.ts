@@ -220,7 +220,7 @@ test('renames, moves by drag and drop, and recursively deletes workspace tree en
   await confirmDeleteDialog.getByRole('button', { name: 'Видалити' }).click();
   await expect(treeA).toHaveCount(0);
   await expect(page.getByTestId('save-status')).toHaveText('Збережено');
-  const undoNotice = page.locator('.undo-notice');
+  const undoNotice = page.locator('.undo-notice').first();
   await expect(undoNotice).toContainText('Видалено');
   await undoNotice.getByRole('button', { name: 'Скасувати' }).click();
   await expect(treeA).toBeVisible();
