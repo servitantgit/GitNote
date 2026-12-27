@@ -6,6 +6,12 @@ import {
   localAttachmentCommitConfirmation,
 } from '../../core/domain/local-attachment-references';
 import { classifySensitiveWorkspacePath } from '../../core/domain/sensitive-path';
+import {
+  githubBlockedFileSizeMessage,
+  githubFileSizeLines,
+  partitionGitHubFileSizes,
+  type GitHubFileSizeCandidate,
+} from '../../core/domain/github-file-size';
 import { githubRepositoryCanPush, repositoryReadOnlyReason, workspaceTabDocumentId } from '../../core/domain/workspace';
 import type { WorkspaceRepository, WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { WorkingTreeChange } from '../../core/domain/working-tree';
@@ -43,6 +49,7 @@ export interface GitHubCommitWorkflowDependencies {
   flushPendingNoteSaves(): Promise<void>;
   readNote(documentId: string): Promise<DocumentRecord | null>;
   readBinaryDocument(documentId: string): Promise<BinaryDocumentRecord>;
+  listBinaryDocuments(): Promise<Array<Omit<BinaryDocumentRecord, 'content'>>>;
   commitDocument: typeof commitWorkspaceDocument;
   executeTreeCommit: typeof executeWorkingTreeCommit;
   refreshWorkingTree(operation: () => Promise<WorkingTreeChange[]>): Promise<WorkingTreeChange[]>;
@@ -84,6 +91,64 @@ export function createGitHubCommitWorkflowController(dependencies: GitHubCommitW
     const warnings = buildLocalAttachmentCommitWarnings(notes, records);
     if (warnings.length === 0) return true;
     return dependencies.requestConfirmation(localAttachmentCommitConfirmation(warnings));
+  };
+
+  /**
+   * Sizes of files whose content this commit would actually write.
+   * Deletions and rename-only blob reuse are excluded: an existing large
+   * blob may move or disappear without a new upload. Binary metadata is
+   * listed from storage because Working Tree files need not be open.
+   */
+  const collectGitHubWriteSizes = async (
+    changes: WorkingTreeChange[],
+    repositoryId: string,
+  ): Promise<{ warning: GitHubFileSizeCandidate[]; blocked: GitHubFileSizeCandidate[] }> => {
+    const context = dependencies.getContext();
+    const writes = changes.filter(change =>
+      change.kind !== 'deleted'
+      && !change.remoteOnly
+      && !(change.kind === 'renamed' && !change.modifiedAfterRename)
+      && change.documentId);
+    if (writes.length === 0) return { warning: [], blocked: [] };
+    const binaryMetadata = writes.some(change => change.documentKind === 'binary')
+      ? await dependencies.listBinaryDocuments()
+      : [];
+    const metadataById = new Map(binaryMetadata
+      .filter(document => document.repositoryId === repositoryId)
+      .map(document => [document.id, document]));
+    const candidates: GitHubFileSizeCandidate[] = [];
+    for (const change of writes) {
+      if (change.documentKind === 'note') {
+        const note = context.notes.find(item => item.id === change.documentId);
+        if (note) {
+          candidates.push({
+            path: change.path,
+            size: new TextEncoder().encode(note.content).byteLength,
+          });
+        }
+      } else {
+        const opened = context.binaryDocuments[change.documentId!];
+        const metadata = metadataById.get(change.documentId!);
+        const size = Math.max(opened?.content.size ?? 0, metadata?.size ?? 0);
+        if (opened || metadata) candidates.push({ path: change.path, size });
+      }
+    }
+    return partitionGitHubFileSizes(candidates);
+  };
+
+  const confirmLargeGitHubFiles = async (
+    warning: GitHubFileSizeCandidate[],
+    repository: WorkspaceRepository,
+    branch: string,
+  ): Promise<boolean> => {
+    if (warning.length === 0) return true;
+    return dependencies.requestConfirmation({
+      title: 'Великі файли для GitHub',
+      message: `Ці файли більші за 50 MiB і потраплять у ${repository.owner}/${repository.name} (гілка ${branch}). GitHub попереджає про такі файли; збереження може бути повільним і важким для браузера, а файл назавжди лишиться в історії комітів.`,
+      details: githubFileSizeLines(warning).join('\n'),
+      confirmLabel: 'Зберегти на GitHub все одно',
+      warning: true,
+    });
   };
 
   const confirmSensitiveCommit = async (
@@ -163,11 +228,9 @@ export function createGitHubCommitWorkflowController(dependencies: GitHubCommitW
     }
     dependencies.setStorageError(null);
     try {
-      if (documentType === 'note') {
-        const note = context.notes.find(item => item.id === documentId)
-          ?? await dependencies.readNote(documentId);
-        if (note && !await confirmLocalAttachments([note])) return;
-      }
+      // Persist pending note edits first so Working Tree/size preflight
+      // sees the exact content that would be committed.
+      if (documentType === 'note') await dependencies.flushPendingNoteSaves();
       let ownChanges: WorkingTreeChange[] = [];
       try {
         const all = await dependencies.readWorkingTree(repository.id, context.notes);
@@ -176,13 +239,24 @@ export function createGitHubCommitWorkflowController(dependencies: GitHubCommitW
         const path = documentType === 'note'
           ? context.notes.find(note => note.id === documentId)?.path
           : context.binaryDocuments[documentId]?.path;
-        if (path && classifySensitiveWorkspacePath(path)) {
+        if (path) {
           ownChanges = [{
             id: documentId, documentId, documentKind: documentType, kind: 'modified', path,
           } as WorkingTreeChange];
         }
       }
+      const fileSizes = await collectGitHubWriteSizes(ownChanges, repository.id);
+      if (fileSizes.blocked.length > 0) {
+        dependencies.setStorageError(githubBlockedFileSizeMessage(fileSizes.blocked));
+        return;
+      }
       if (!await confirmSensitiveCommit(ownChanges, repository, tab.branch, token)) return;
+      if (documentType === 'note') {
+        const note = context.notes.find(item => item.id === documentId)
+          ?? await dependencies.readNote(documentId);
+        if (note && !await confirmLocalAttachments([note])) return;
+      }
+      if (!await confirmLargeGitHubFiles(fileSizes.warning, repository, tab.branch)) return;
       await dependencies.runCommit(async () => {
         if (documentType === 'note') await dependencies.flushPendingNoteSaves();
         const path = documentType === 'note'
@@ -248,6 +322,17 @@ export function createGitHubCommitWorkflowController(dependencies: GitHubCommitW
       return;
     }
     const branch = activeRepository.selectedBranch ?? activeRepository.defaultBranch;
+    let fileSizes: Awaited<ReturnType<typeof collectGitHubWriteSizes>>;
+    try {
+      fileSizes = await collectGitHubWriteSizes(currentChanges, activeRepositoryId);
+    } catch (error) {
+      dependencies.setWorkingTreeError(error instanceof Error ? error.message : 'Не вдалося перевірити розміри файлів перед комітом.');
+      return;
+    }
+    if (fileSizes.blocked.length > 0) {
+      dependencies.setWorkingTreeError(githubBlockedFileSizeMessage(fileSizes.blocked));
+      return;
+    }
     if (!await confirmSensitiveCommit(currentChanges, activeRepository, branch, token)) return;
     const notesToCommit = currentChanges
       .filter(change => change.documentKind === 'note' && change.kind !== 'deleted'
@@ -273,6 +358,7 @@ export function createGitHubCommitWorkflowController(dependencies: GitHubCommitW
       return;
     }
     if (!currentChanges.length) return;
+    if (!await confirmLargeGitHubFiles(fileSizes.warning, activeRepository, branch)) return;
     const message = await dependencies.requestCommitMessage({
       title: 'Створити коміт',
       label: 'Повідомлення коміту',

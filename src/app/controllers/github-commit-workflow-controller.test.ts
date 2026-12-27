@@ -2,6 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
 import type { WorkspaceRepository, WorkspaceSnapshot } from '../../core/domain/workspace';
 import type { WorkingTreeChange } from '../../core/domain/working-tree';
+import {
+  GITHUB_FILE_SIZE_MAX_BYTES,
+  GITHUB_FILE_SIZE_WARNING_BYTES,
+} from '../../core/domain/github-file-size';
 import { GitHubConflictError, type GitHubClient } from '../../infrastructure/github/github-client';
 import {
   createGitHubCommitWorkflowController,
@@ -61,6 +65,7 @@ function createHarness(overrides: Partial<GitHubCommitWorkflowDependencies> = {}
     flushPendingNoteSaves: vi.fn().mockResolvedValue(undefined),
     readNote: vi.fn().mockResolvedValue({ ...note, syncState: 'clean' }),
     readBinaryDocument: vi.fn().mockResolvedValue({ ...binary, syncState: 'clean' }),
+    listBinaryDocuments: vi.fn().mockResolvedValue([]),
     commitDocument: vi.fn().mockResolvedValue({ commit: { sha: 'commit-1234567', files: [] }, document: { id: note.id, kind: 'note', path: note.path!, mode: '100644', updatedAt: note.updatedAt, contentSnapshot: note.content, baseSha: 'blob-1' } }),
     executeTreeCommit: vi.fn().mockResolvedValue(committed),
     refreshWorkingTree: vi.fn(async operation => operation()),
@@ -90,7 +95,9 @@ describe('GitHub commit workflow controller', () => {
     const harness = createHarness();
     await harness.controller.saveActiveDocumentToGitHub(note.id, 'note');
 
-    expect(harness.dependencies.flushPendingNoteSaves).toHaveBeenCalledOnce();
+    // Once before preflight so size/attachment checks see pending edits,
+    // and again inside the commit operation as the existing guard.
+    expect(harness.dependencies.flushPendingNoteSaves).toHaveBeenCalledTimes(2);
     expect(harness.dependencies.commitDocument).toHaveBeenCalledWith(
       expect.anything(), repository.id, 'main', 'head-1', note.id, 'Update Notes/note.md',
     );
@@ -283,6 +290,86 @@ describe('GitHub commit workflow controller', () => {
       expect.stringContaining('.git/config'),
     );
     expect(harness.dependencies.executeTreeCommit).not.toHaveBeenCalled();
+  });
+
+  const largeBinaryMetadata = (size: number) => [{
+    id: binary.id, repositoryId: repository.id, title: binary.title, path: binary.path,
+    mediaType: binary.mediaType, size, syncState: 'local' as const, createdAt: 1, updatedAt: 2,
+  }];
+  const binaryChange: WorkingTreeChange[] = [{
+    id: 'added:binary-1', kind: 'added', documentId: binary.id, documentKind: 'binary',
+    path: binary.path!,
+  }];
+
+  it('blocks a Working Tree commit above 100 MiB before message or API, even when the file is not open', async () => {
+    const context = { ...createHarness().context, binaryDocuments: {}, binaryUiState: {} };
+    const harness = createHarness({
+      getContext: vi.fn(() => context),
+      readWorkingTree: vi.fn().mockResolvedValue(binaryChange),
+      listBinaryDocuments: vi.fn().mockResolvedValue(
+        largeBinaryMetadata(GITHUB_FILE_SIZE_MAX_BYTES + 1),
+      ),
+    });
+    await harness.controller.createWorkingTreeCommit();
+    expect(harness.dependencies.setWorkingTreeError).toHaveBeenCalledWith(
+      expect.stringContaining(binary.path!),
+    );
+    expect(harness.dependencies.setWorkingTreeError).toHaveBeenCalledWith(
+      expect.stringContaining('100 MiB'),
+    );
+    expect(harness.dependencies.requestConfirmation).not.toHaveBeenCalled();
+    expect(harness.dependencies.requestCommitMessage).not.toHaveBeenCalled();
+    expect(harness.dependencies.executeTreeCommit).not.toHaveBeenCalled();
+  });
+
+  it('warns above 50 MiB in Working Tree and single-file save; cancel commits nothing', async () => {
+    const size = GITHUB_FILE_SIZE_WARNING_BYTES + 1;
+    const cancelledTree = createHarness({
+      readWorkingTree: vi.fn().mockResolvedValue(binaryChange),
+      listBinaryDocuments: vi.fn().mockResolvedValue(largeBinaryMetadata(size)),
+      requestConfirmation: vi.fn().mockResolvedValue(false),
+    });
+    await cancelledTree.controller.createWorkingTreeCommit();
+    const treeConfirmation = (cancelledTree.dependencies.requestConfirmation as ReturnType<typeof vi.fn>)
+      .mock.calls[0][0];
+    expect(treeConfirmation.title).toBe('Великі файли для GitHub');
+    expect(treeConfirmation.details).toContain(binary.path!);
+    expect(cancelledTree.dependencies.requestCommitMessage).not.toHaveBeenCalled();
+    expect(cancelledTree.dependencies.executeTreeCommit).not.toHaveBeenCalled();
+
+    const binaryWorkspace = {
+      ...workspace,
+      tabs: [{ id: 'binary:binary-1', repositoryId: repository.id, branch: 'main', documentType: 'binary' as const, documentId: binary.id, title: binary.title, openedAt: 1 }],
+      activeTabId: 'binary:binary-1',
+    };
+    const confirmedSingle = createHarness({
+      getContext: vi.fn(() => ({ ...createHarness().context, workspace: binaryWorkspace })),
+      readWorkingTree: vi.fn().mockResolvedValue(binaryChange),
+      listBinaryDocuments: vi.fn().mockResolvedValue(largeBinaryMetadata(size)),
+      requestConfirmation: vi.fn().mockResolvedValue(true),
+    });
+    await confirmedSingle.controller.saveActiveDocumentToGitHub(binary.id, 'binary');
+    expect(confirmedSingle.dependencies.requestConfirmation).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Великі файли для GitHub' }),
+    );
+    expect(confirmedSingle.dependencies.commitDocument).toHaveBeenCalledOnce();
+  });
+
+  it('does not size-warn rename-only reuse or deletion of an existing large blob', async () => {
+    const renamed: WorkingTreeChange[] = [{
+      id: 'r-large', kind: 'renamed', documentId: binary.id, documentKind: 'binary',
+      path: 'Documents/renamed.docx', previousPath: binary.path!, baseSha: 'large-blob',
+      modifiedAfterRename: false,
+    }];
+    const harness = createHarness({
+      readWorkingTree: vi.fn().mockResolvedValue(renamed),
+      listBinaryDocuments: vi.fn().mockResolvedValue(
+        largeBinaryMetadata(GITHUB_FILE_SIZE_MAX_BYTES + 1),
+      ),
+    });
+    await harness.controller.createWorkingTreeCommit();
+    expect(harness.dependencies.requestConfirmation).not.toHaveBeenCalled();
+    expect(harness.dependencies.executeTreeCommit).toHaveBeenCalledOnce();
   });
 
 });

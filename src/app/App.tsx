@@ -1472,6 +1472,7 @@ export function App() {
       return metadata ? { ...metadata, ...await documentSource.read(id) } : null;
     },
     readBinaryDocument: (id: string) => binaryDocumentSource.read(id),
+    listBinaryDocuments: () => binaryDocumentSource.list(),
     commitDocument: commitWorkspaceDocument,
     executeTreeCommit: executeWorkingTreeCommit,
     refreshWorkingTree,
