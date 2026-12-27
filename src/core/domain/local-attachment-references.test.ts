@@ -3,6 +3,7 @@ import {
   buildLocalAttachmentCommitWarnings,
   findLocalAttachmentReferences,
   localAttachmentCommitConfirmation,
+  localAttachmentDownloadConfirmation,
 } from './local-attachment-references';
 import type { DocumentAttachmentRecord, DocumentRecord } from './document-source';
 
@@ -57,5 +58,41 @@ describe('buildLocalAttachmentCommitWarnings', () => {
 
   it('produces no warnings without references', () => {
     expect(buildLocalAttachmentCommitWarnings([note('# чиста')], [])).toEqual([]);
+  });
+});
+
+describe('localAttachmentDownloadConfirmation', () => {
+  const record: DocumentAttachmentRecord = {
+    id: idA, noteId: 'note-1', name: 'рахунок.png', path: 'рахунок.png',
+    mediaType: 'image/png', size: 10, createdAt: 1, updatedAt: 1,
+    content: new Blob(['x']),
+  };
+  const withAttachments = note(`![скан](attachment:${idA}) ![фото](attachment:${idB})`);
+
+  it('names count and attachments and points a local note at the whole-workspace ZIP', () => {
+    const confirmation = localAttachmentDownloadConfirmation(withAttachments, [record], {
+      localWorkspace: true,
+    });
+    expect(confirmation?.title).toBe('Вкладення не потраплять у файл');
+    expect(confirmation?.message).toContain('2 вкладення');
+    expect(confirmation?.details).toContain('рахунок.png');
+    expect(confirmation?.details).toContain('фото (файла вже немає в браузері)');
+    expect(confirmation?.details).toContain('Завантажити резервну копію (.zip)');
+    expect(confirmation?.details).toContain('архів усього локального простору');
+    expect(confirmation?.details).toContain('ZIP не відновить');
+    expect(confirmation?.confirmLabel).toBe('Завантажити лише нотатку');
+  });
+
+  it('does not promise the local ZIP for a GitHub note', () => {
+    const confirmation = localAttachmentDownloadConfirmation(withAttachments, [record], {
+      localWorkspace: false,
+    });
+    expect(confirmation?.details).toContain('ZIP-резервна копія тут не допоможе');
+    expect(confirmation?.details).toContain('лише локальний робочий простір');
+    expect(confirmation?.details).toContain('через «Вкладені файли»');
+  });
+
+  it('returns null for a note without attachment references', () => {
+    expect(localAttachmentDownloadConfirmation(note('# чиста'), [], { localWorkspace: true })).toBeNull();
   });
 });

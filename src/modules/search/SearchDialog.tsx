@@ -2,9 +2,25 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Search, X, FileText, RefreshCw } from 'lucide-react';
 import type { DocumentRecord } from '../../core/domain/document-source';
 import type { WorkspaceFileNode } from '../../core/domain/workspace-file-system';
-import { searchWorkspaceDocuments, type RemoteSearchSource, type WorkspaceSearchReport, type WorkspaceSearchResult } from './search-service';
+import {
+  searchWorkspaceDocuments,
+  type RemoteSearchSource,
+  type WorkspaceSearchReport,
+  type WorkspaceSearchResult,
+  type WorkspaceSearchSkippedReason,
+} from './search-service';
 import { humanizeUserErrorMessage } from '../../shared/user-error';
 import './search.css';
+
+const SKIPPED_REASON_LABELS: Record<WorkspaceSearchSkippedReason, string> = {
+  'unopened-office': 'Office-файли з GitHub, які ще не відкривали (DOCX/XLSX/PPTX): їхній вміст не завантажувався для пошуку',
+  'remote-too-large': 'Файли з GitHub понад 2 MiB: перевищують межу пошукового індексу',
+  sensitive: 'Файли, схожі на секрети: вміст свідомо не індексується',
+  pdf: 'PDF-файли: браузерний переглядач не надає текст для індексації, OCR не виконується',
+  unsupported: 'Інші формати, вміст яких не індексується без відкриття файла',
+  'remote-unavailable': 'Файли GitHub, вміст яких зараз недоступний для індексування',
+  error: 'Не вдалося прочитати файл або витягнути з нього текст',
+};
 
 interface Props {
   repositoryId: string;
@@ -50,7 +66,12 @@ export function SearchDialog({ repositoryId, notes, fileNodes = [], loadRemoteSo
     if (term.length < 2) {
       searchSequenceRef.current += 1;
       setSearching(false);
-      if (!term) setReport(null);
+      setError(null);
+      setProgress({ completed: 0, total: 0, currentTitle: '' });
+      // Never leave the previous query's results under a one-character
+      // query: live search starts at two characters, while Enter/button
+      // can still run an explicit one-character search.
+      setReport(null);
       return;
     }
     const timer = window.setTimeout(() => { void runSearchTerm(term); }, 350);
@@ -102,7 +123,10 @@ export function SearchDialog({ repositoryId, notes, fileNodes = [], loadRemoteSo
           {error && <p className="workspace-search-error" role="alert">{error}</p>}
           {report && (
             <>
-              <div className="workspace-search-summary">Знайдено: {report.results.length} {report.results.length === 1 ? 'документ' : 'документів'}</div>
+              <div className="workspace-search-summary">
+                Знайдено: {report.results.length} {report.results.length === 1 ? 'документ' : 'документів'}
+                {report.skipped.length > 0 ? '. Вміст перевірено не для всіх файлів — див. причини нижче.' : ''}
+              </div>
               {report.results.length > 0 && (
                 <ul className="workspace-search-results">
                   {report.results.map(result => (
@@ -122,14 +146,38 @@ export function SearchDialog({ repositoryId, notes, fileNodes = [], loadRemoteSo
                   ))}
                 </ul>
               )}
-              {report.results.length === 0 && <p className="workspace-search-empty">Збігів не знайдено.</p>}
+              {report.results.length === 0 && (
+                <p className="workspace-search-empty">
+                  {report.skipped.length > 0
+                    ? 'Збігів у перевіреному вмісті, назвах і шляхах не знайдено.'
+                    : 'Збігів не знайдено.'}
+                </p>
+              )}
               {report.results.some(result => result.matchKind === 'similar') && <p className="workspace-search-note">Точних збігів не знайдено. Показано результати за префіксом або близьким написанням слів.</p>}
-              {report.skippedPdfCount > 0 && <p className="workspace-search-note">PDF-файли пропущено ({report.skippedPdfCount}): поточний браузерний переглядач не надає текст документа для індексації. OCR не виконується.</p>}
-              {report.errors.length > 0 && <p className="workspace-search-note">Не вдалося прочитати {report.errors.length} документів. {report.errors.slice(0, 3).join('; ')}</p>}
+              {report.skipped.length > 0 && (
+                <div className="workspace-search-skipped" role="note" aria-label="Вміст, який не перевірено">
+                  <strong>Вміст деяких файлів не перевірено:</strong>
+                  <ul>
+                    {report.skipped.map(group => (
+                      <li key={group.reason}>
+                        {SKIPPED_REASON_LABELS[group.reason]} ({group.count})
+                        {group.examples.length > 0 && <>: {group.examples.join('; ')}{group.count > group.examples.length ? `; …і ще ${group.count - group.examples.length}` : ''}</>}
+                      </li>
+                    ))}
+                  </ul>
+                  <span>Ці файли можна знайти за назвою або шляхом, але не за неперевіреним вмістом.</span>
+                </div>
+              )}
               <p className="workspace-search-note">Пошук охоплює документи лише поточного робочого простору. Незбережені зміни Office-файлів не включаються.</p>
             </>
           )}
-          {!searching && !report && !error && <p className="workspace-search-empty">Почніть вводити назву або текст — результати з’являться самі.</p>}
+          {!searching && !report && !error && (
+            <p className="workspace-search-empty">
+              {query.trim().length === 1
+                ? 'Для живого пошуку введіть щонайменше 2 символи. Один символ можна знайти кнопкою «Знайти» або Enter.'
+                : 'Почніть вводити назву або текст — результати з’являться самі.'}
+            </p>
+          )}
         </div>
       </section>
     </div>

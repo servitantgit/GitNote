@@ -9,7 +9,7 @@ import type { Block } from '../../vendor/office-engine/src/core/docx/types';
 import { docxToText, slidesToText } from '../../vendor/office-engine/src/react/file/text';
 import { decodePlainTextBlob } from '../documents/plain-text-codec';
 import { noteTitleFromPath } from '../../core/domain/workspace-rename';
-import { workspacePathName } from '../../core/domain/workspace-file-system';
+import { isWorkspaceSystemFile, workspacePathName } from '../../core/domain/workspace-file-system';
 
 function searchTitle(documentType: 'note' | 'binary', path: string | undefined, title: string): string {
   if (!path) return title || 'Без назви';
@@ -28,11 +28,60 @@ export interface WorkspaceSearchResult {
   snippet: string;
 }
 
+export type WorkspaceSearchSkippedReason =
+  | 'unopened-office'
+  | 'remote-too-large'
+  | 'sensitive'
+  | 'pdf'
+  | 'unsupported'
+  | 'remote-unavailable'
+  | 'error';
+
+export interface WorkspaceSearchSkippedGroup {
+  reason: WorkspaceSearchSkippedReason;
+  count: number;
+  /** Capped examples; count always covers every skipped file in the group. */
+  examples: string[];
+}
+
 export interface WorkspaceSearchReport {
   results: WorkspaceSearchResult[];
   scannedCount: number;
+  /** Content that was not checked, grouped by the honest reason. */
+  skipped: WorkspaceSearchSkippedGroup[];
   skippedPdfCount: number;
   errors: string[];
+}
+
+const SKIPPED_REASON_ORDER: WorkspaceSearchSkippedReason[] = [
+  'unopened-office',
+  'remote-too-large',
+  'sensitive',
+  'pdf',
+  'unsupported',
+  'remote-unavailable',
+  'error',
+];
+const MAX_SKIPPED_EXAMPLES = 5;
+
+type SkippedAccumulator = Map<WorkspaceSearchSkippedReason, WorkspaceSearchSkippedGroup>;
+
+function addSkipped(
+  skipped: SkippedAccumulator,
+  reason: WorkspaceSearchSkippedReason,
+  example: string,
+): void {
+  const group = skipped.get(reason) ?? { reason, count: 0, examples: [] };
+  group.count += 1;
+  if (group.examples.length < MAX_SKIPPED_EXAMPLES) group.examples.push(example);
+  skipped.set(reason, group);
+}
+
+function skippedGroups(skipped: SkippedAccumulator): WorkspaceSearchSkippedGroup[] {
+  return SKIPPED_REASON_ORDER.flatMap(reason => {
+    const group = skipped.get(reason);
+    return group ? [group] : [];
+  });
 }
 
 export interface WorkspaceSearchProgress {
@@ -128,10 +177,21 @@ async function extractOfficeText(document: BinaryDocumentRecord, format: Documen
   }
 }
 
+function materializedSkipReason(
+  pathOrTitle: string,
+  format: DocumentFormatId,
+): WorkspaceSearchSkippedReason | null {
+  if (isSensitivePlainTextFileName(pathOrTitle)) return 'sensitive';
+  if (format === 'pdf') return 'pdf';
+  if (isPlainTextFormatId(format) || format === 'markdown' || format === 'html'
+    || format === 'docx' || format === 'xlsx' || format === 'pptx') return null;
+  if (pathOrTitle.toLocaleLowerCase().endsWith('.svg')) return null;
+  return 'unsupported';
+}
+
 async function extractBinaryText(document: BinaryDocumentRecord, format: DocumentFormatId): Promise<string | null> {
-  if (format === 'pdf') return null;
+  if (materializedSkipReason(document.path ?? document.title, format)) return null;
   if (isPlainTextFormatId(format)) {
-    if (isSensitivePlainTextFileName(document.title)) return null;
     return (await decodePlainTextBlob(document.content)).text;
   }
   if (format === 'markdown') return document.content.text();
@@ -188,7 +248,13 @@ async function syncSearchIndex(
   repositoryId: string,
   notes: DocumentRecord[],
   onProgress?: (progress: WorkspaceSearchProgress) => void,
-): Promise<{ total: number; skippedPdfCount: number; errors: string[] }> {
+): Promise<{
+  total: number;
+  skippedPdfCount: number;
+  errors: string[];
+  skipped: SkippedAccumulator;
+  materializedPaths: Set<string>;
+}> {
   const workspaceNotes = notes.filter(note => note.repositoryId === repositoryId);
   const binaryMetas = (await binaryDocumentSource.list()).filter(document => document.repositoryId === repositoryId);
   const sourceIds = new Set([...workspaceNotes.map(note => note.id), ...binaryMetas.map(document => document.id)]);
@@ -198,6 +264,11 @@ async function syncSearchIndex(
 
   const total = workspaceNotes.length + binaryMetas.length;
   const errors: string[] = [];
+  const skipped: SkippedAccumulator = new Map();
+  const materializedPaths = new Set<string>([
+    ...workspaceNotes.map(note => note.path).filter(Boolean) as string[],
+    ...binaryMetas.map(document => document.path).filter(Boolean) as string[],
+  ]);
   let completed = 0;
   let skippedPdfCount = 0;
 
@@ -214,8 +285,20 @@ async function syncSearchIndex(
 
   for (const meta of binaryMetas) {
     const format = detectDocumentFormat(meta.path ? workspacePathName(meta.path) : meta.title, meta.mediaType).id;
-    if (format === 'pdf') {
-      skippedPdfCount += 1;
+    if (isWorkspaceSystemFile(meta.path ?? meta.title)) {
+      // GitNotes' own empty-folder marker is not a user document and must
+      // not appear in search results or in the skipped-content report.
+      await database.searchDocuments.delete(meta.id);
+      completed += 1;
+      onProgress?.({ completed, total, currentTitle: searchTitle('binary', meta.path, meta.title) });
+      continue;
+    }
+    const skipReason = materializedSkipReason(meta.path ?? meta.title, format);
+    if (skipReason) {
+      if (skipReason === 'pdf') skippedPdfCount += 1;
+      addSkipped(skipped, skipReason, meta.path ?? meta.title);
+      // A stale extracted copy must never keep sensitive/unsupported content
+      // searchable after a rename or a classification change.
       await database.searchDocuments.delete(meta.id);
       completed += 1;
       onProgress?.({ completed, total, currentTitle: searchTitle('binary', meta.path, meta.title) });
@@ -245,17 +328,22 @@ async function syncSearchIndex(
       const document = await binaryDocumentSource.read(meta.id);
       const content = await extractBinaryText(document, format);
       if (content !== null) await saveSearchDocument(document, 'binary', format, content);
-      else await database.searchDocuments.delete(meta.id);
+      else {
+        await database.searchDocuments.delete(meta.id);
+        addSkipped(skipped, 'unsupported', meta.path ?? meta.title);
+      }
     } catch (error) {
       // Never leave stale text searchable after a source document changed.
       await database.searchDocuments.delete(meta.id);
-      errors.push(searchTitle('binary', meta.path, meta.title) + ': ' + (error instanceof Error ? error.message : String(error)));
+      const message = (meta.path ?? meta.title) + ': ' + (error instanceof Error ? error.message : String(error));
+      errors.push(message);
+      addSkipped(skipped, 'error', message);
     }
     completed += 1;
     onProgress?.({ completed, total, currentTitle: searchTitle('binary', meta.path, meta.title) });
   }
 
-  return { total, skippedPdfCount, errors };
+  return { total, skippedPdfCount, errors, skipped, materializedPaths };
 }
 
 export interface RemoteSearchSource {
@@ -263,8 +351,32 @@ export interface RemoteSearchSource {
   readTextBlob(sha: string, options?: { force?: boolean; background?: boolean }): Promise<string>;
 }
 
-const MAX_REMOTE_SEARCH_FILE_BYTES = 2 * 1024 * 1024;
+export const MAX_REMOTE_SEARCH_FILE_BYTES = 2 * 1024 * 1024;
 const REMOTE_SEARCH_CONCURRENCY = 4;
+
+function remoteSkipReason(
+  file: RemoteSearchSource['files'][number],
+): WorkspaceSearchSkippedReason | null {
+  if (isWorkspaceSystemFile(file.path)) return null;
+  if (isSensitivePlainTextFileName(file.path)) return 'sensitive';
+  const format = detectDocumentFormat(file.path).id;
+  if (format === 'docx' || format === 'xlsx' || format === 'pptx') return 'unopened-office';
+  if (format === 'pdf') return 'pdf';
+  const indexableWithoutOpening = file.kind === 'note' || isPlainTextFormatId(format);
+  if (!indexableWithoutOpening) return 'unsupported';
+  if (file.size > MAX_REMOTE_SEARCH_FILE_BYTES) return 'remote-too-large';
+  return null;
+}
+
+function unavailableRemoteSkipReason(path: string): WorkspaceSearchSkippedReason | null {
+  if (isWorkspaceSystemFile(path)) return null;
+  if (isSensitivePlainTextFileName(path)) return 'sensitive';
+  const format = detectDocumentFormat(path).id;
+  if (format === 'docx' || format === 'xlsx' || format === 'pptx') return 'unopened-office';
+  if (format === 'pdf') return 'pdf';
+  if (format === 'markdown' || isPlainTextFormatId(format)) return 'remote-unavailable';
+  return 'unsupported';
+}
 
 export interface RemoteSearchWarmupOptions {
   onProgress?: (progress: WorkspaceSearchProgress) => void;
@@ -279,6 +391,7 @@ export interface RemoteSearchWarmupOptions {
 export interface RemoteSearchWarmupReport {
   ids: Set<string>;
   errors: string[];
+  errorPaths: string[];
   completed: number;
   total: number;
   cancelled: boolean;
@@ -300,10 +413,12 @@ async function syncRemoteSearchIndex(
 ): Promise<RemoteSearchWarmupReport> {
   const { onProgress, isCurrent, force, explicit } = options;
   const candidates = remote.files.filter(file =>
-    (file.kind === 'note' || (isPlainTextFormatId(detectDocumentFormat(file.path).id) && !isSensitivePlainTextFileName(file.path)))
+    !isWorkspaceSystemFile(file.path)
+    && (file.kind === 'note' || (isPlainTextFormatId(detectDocumentFormat(file.path).id) && !isSensitivePlainTextFileName(file.path)))
     && !materializedPaths.has(file.path) && file.size <= MAX_REMOTE_SEARCH_FILE_BYTES);
   const ids = new Set<string>();
   const errors: string[] = [];
+  const errorPaths: string[] = [];
   let nextIndex = 0;
   let completed = 0;
   let cancelled = false;
@@ -341,6 +456,7 @@ async function syncRemoteSearchIndex(
         }
       } catch (error) {
         errors.push(file.path + ': ' + (error instanceof Error ? error.message : String(error)));
+        errorPaths.push(file.path);
       }
       completed += 1;
       onProgress?.({ completed, total: candidates.length, currentTitle: file.path });
@@ -350,7 +466,7 @@ async function syncRemoteSearchIndex(
     { length: Math.min(REMOTE_SEARCH_CONCURRENCY, candidates.length) },
     () => worker(),
   ));
-  return { ids, errors, completed, total: candidates.length, cancelled };
+  return { ids, errors, errorPaths, completed, total: candidates.length, cancelled };
 }
 
 /**
@@ -405,20 +521,65 @@ export async function searchWorkspaceDocuments(
   options: { forceRemoteRefresh?: boolean } = {},
 ): Promise<WorkspaceSearchReport> {
   const term = query.trim();
-  if (!term) return { results: [], scannedCount: 0, skippedPdfCount: 0, errors: [] };
+  if (!term) return { results: [], scannedCount: 0, skipped: [], skippedPdfCount: 0, errors: [] };
 
   const synced = await syncSearchIndex(repositoryId, notes, onProgress);
+  const materializedPaths = new Set([
+    ...synced.materializedPaths,
+    ...fileNodes.filter(node => node.repositoryId === repositoryId && node.documentId).map(node => node.path),
+  ]);
+  let remoteErrorPaths = new Set<string>();
+  let remoteCancelled = false;
   if (remote) {
-    const materializedPaths = new Set([
-      ...notes.filter(note => note.repositoryId === repositoryId).map(note => note.path).filter(Boolean) as string[],
-      ...fileNodes.filter(node => node.documentId).map(node => node.path),
-    ]);
     const remoteSync = await warmRemoteSearchIndex(repositoryId, materializedPaths, remote, {
       onProgress,
       force: options.forceRemoteRefresh,
       explicit: true,
     });
     synced.errors.push(...remoteSync.errors);
+    remoteSync.errors.forEach(message => addSkipped(synced.skipped, 'error', message));
+    remoteErrorPaths = new Set(remoteSync.errorPaths);
+    remoteCancelled = remoteSync.cancelled;
+  }
+
+  // Purge cached entries that must never be content-searched, including
+  // when the remote manifest is unavailable and warmup could not clean up.
+  const indexedBeforeSearch = await database.searchDocuments
+    .where('repositoryId').equals(repositoryId).toArray();
+  const purgeIds = indexedBeforeSearch.filter(document => {
+    const path = document.path ?? document.title;
+    if (isWorkspaceSystemFile(path) || isSensitivePlainTextFileName(path)) return true;
+    if (!document.id.startsWith(`remote-search:${repositoryId}:`)) return false;
+    const format = detectDocumentFormat(path).id;
+    return !(format === 'markdown' || isPlainTextFormatId(format));
+  }).map(document => document.id);
+  if (purgeIds.length) await database.searchDocuments.bulkDelete(purgeIds);
+  const indexedPaths = new Set(indexedBeforeSearch
+    .filter(document => !purgeIds.includes(document.id))
+    .map(document => document.path)
+    .filter(Boolean) as string[]);
+
+  if (remote) {
+    for (const file of remote.files) {
+      if (materializedPaths.has(file.path) || isWorkspaceSystemFile(file.path)) continue;
+      const reason = remoteSkipReason(file);
+      if (reason) {
+        if (reason === 'pdf') synced.skippedPdfCount += 1;
+        addSkipped(synced.skipped, reason, file.path);
+      } else if (remoteCancelled && !indexedPaths.has(file.path) && !remoteErrorPaths.has(file.path)) {
+        addSkipped(synced.skipped, 'remote-unavailable', file.path);
+      }
+    }
+  } else if (repositoryId !== 'local-workspace') {
+    for (const node of fileNodes) {
+      if (node.kind !== 'file' || node.repositoryId !== repositoryId || node.documentId
+        || materializedPaths.has(node.path) || isWorkspaceSystemFile(node.path)) continue;
+      const reason = unavailableRemoteSkipReason(node.path);
+      if (!reason) continue;
+      if (reason === 'remote-unavailable' && indexedPaths.has(node.path)) continue;
+      if (reason === 'pdf') synced.skippedPdfCount += 1;
+      addSkipped(synced.skipped, reason, node.path);
+    }
   }
   const grams = createSearchGrams(term);
   let exactCandidates: LocalSearchDocument[];
@@ -509,10 +670,10 @@ export async function searchWorkspaceDocuments(
   // Remote-only files that were never opened are not in the content index,
   // but their paths are known from the tree: match them by name/path so a
   // visible file is always findable. Opening the result materializes it.
-  const indexedPaths = new Set(indexed.map(document => document.path).filter(Boolean));
+  const indexedResultPaths = new Set(indexed.map(document => document.path).filter(Boolean));
   for (const node of fileNodes) {
-    if (node.kind !== 'file' || node.repositoryId !== repositoryId) continue;
-    if (indexedPaths.has(node.path)) continue;
+    if (node.kind !== 'file' || node.repositoryId !== repositoryId || isWorkspaceSystemFile(node.path)) continue;
+    if (indexedResultPaths.has(node.path)) continue;
     if (!node.name.toLocaleLowerCase().includes(needle) && !node.path.toLocaleLowerCase().includes(needle)) continue;
     const format = detectDocumentFormat(node.name, '').id;
     results.push({
@@ -531,6 +692,7 @@ export async function searchWorkspaceDocuments(
   const report: WorkspaceSearchReport = {
     results,
     scannedCount,
+    skipped: skippedGroups(synced.skipped),
     skippedPdfCount: synced.skippedPdfCount,
     errors: synced.errors,
   };
