@@ -30,3 +30,7 @@
 @media(max-width:600px){.workspace-search-backdrop{padding:5vh 10px 10px}.workspace-search-dialog{max-height:90vh}.workspace-search-header,.workspace-search-form{padding-left:12px;padding-right:12px}.workspace-search-body{padding-left:12px;padding-right:12px}.workspace-search-form button{padding:0 10px}}
 
 .workspace-search-match-kind{flex:none;padding:2px 7px;border-radius:10px;background:var(--hover);color:var(--muted);font-size:10px;white-space:nowrap}
+.workspace-search-skipped{margin:12px 0 0;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--muted);font-size:12px;line-height:1.5}
+.workspace-search-skipped strong{color:var(--text)}
+.workspace-search-skipped ul{margin:6px 0;padding-left:18px}
+.workspace-search-skipped li{overflow-wrap:anywhere}

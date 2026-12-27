@@ -78,6 +78,11 @@ import { scanRemoteMarkdownLinkRewrites, isRemoteMarkdownPath, type RemoteMarkdo
 import { rewriteWorkspaceMarkdownLinks } from '../infrastructure/storage/markdown-workspace-links';
 import { TemplateDialog } from '../modules/templates/TemplateDialog';
 import { collectExternalDropFiles } from '../modules/workspace/external-drop';
+import { isSaveShortcut, shouldRunSaveShortcut } from './save-shortcut';
+import {
+  findLocalAttachmentReferences,
+  localAttachmentDownloadConfirmation,
+} from '../core/domain/local-attachment-references';
 import { extensionOfPath, saveCustomTemplate, type DocumentTemplate } from '../modules/templates/document-templates';
 import { pruneUndoEntries, pushUndoEntry, UNDO_WINDOW_MS, type UndoQueueEntry } from './undo-queue';
 import './app.css';
@@ -1717,6 +1722,59 @@ export function App() {
     return waiter;
   }, [binaryDocumentRecords, binaryUiState, saveActiveDocumentToGitHub, workingTreeCommitting]);
 
+  const saveActiveDocumentFromShortcut = useCallback(async (): Promise<void> => {
+    if (workingTreeCommitting || saveState === 'loading' || saveState === 'saving') return;
+    const activeDocumentId = activeTab ? workspaceTabDocumentId(activeTab) : null;
+    if (!activeDocumentId || staleConflicts.some(conflict => conflict.documentId === activeDocumentId)) return;
+    try {
+      if (activeNote) {
+        if (activeNote.repositoryId === LOCAL_REPOSITORY_ID) {
+          await flushPendingNoteSaves();
+          return;
+        }
+        if (activeTab?.repositoryId !== activeRepositoryId) return;
+        if (activeNote.syncState === 'clean'
+          && !dirtyNoteIds.current.has(activeNote.id)
+          && !dirtyTitleNoteIds.current.has(activeNote.id)) return;
+        await saveActiveDocumentToGitHub(activeNote.id, 'note');
+        return;
+      }
+      if (!activeBinaryDocument || !activeBinaryHandler?.capabilities.edit) return;
+      if (activeBinaryUi?.saveState === 'saving') return;
+      const remote = activeBinaryDocument.repositoryId !== LOCAL_REPOSITORY_ID;
+      if (remote && activeTab?.repositoryId !== activeRepositoryId) return;
+      if (remote && !activeBinaryUi?.dirty && activeBinaryDocument.syncState === 'clean') return;
+      await requestBinarySave(activeBinaryDocument.id, remote);
+    } catch (error) {
+      setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти документ.');
+    }
+  }, [
+    activeBinaryDocument, activeBinaryHandler, activeBinaryUi, activeNote, activeRepositoryId,
+    activeTab, dirtyNoteIds, dirtyTitleNoteIds, flushPendingNoteSaves, requestBinarySave,
+    saveActiveDocumentToGitHub, saveState, setStorageError, staleConflicts, workingTreeCommitting,
+  ]);
+
+  const saveShortcutOverlayOpen = settingsOpen || helpOpen || githubConnectionOpen
+    || templateDialogOpen || searchOpen || Boolean(workspaceDialog)
+    || Boolean(linkRewriteProgress) || Boolean(attachmentsNoteId) || accountMenuOpen;
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!isSaveShortcut(event)) return;
+      // Capture before the Office/HTML viewer's own Ctrl+S handler: the
+      // shortcut must mean the document header's main Save action (local
+      // persist, or persist + single-file GitHub commit), never the
+      // browser's Save Page dialog and never a viewer-only local save.
+      event.preventDefault();
+      event.stopPropagation();
+      if (shouldRunSaveShortcut(event, event.target, saveShortcutOverlayOpen)) {
+        void saveActiveDocumentFromShortcut();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [saveActiveDocumentFromShortcut, saveShortcutOverlayOpen]);
+
   const binaryUiStateRef = useRef(binaryUiState);
   binaryUiStateRef.current = binaryUiState;
   const binaryDocumentRecordsRef = useRef(binaryDocumentRecords);
@@ -1866,6 +1924,30 @@ export function App() {
     if (attachment.noteId !== noteId) throw new Error('Вкладення не належить цій нотатці.');
     return attachment.content;
   }, []);
+
+  const noteDownloadInFlightRef = useRef(false);
+  const downloadNote = useCallback(async (note: DocumentRecord): Promise<void> => {
+    if (noteDownloadInFlightRef.current) return;
+    noteDownloadInFlightRef.current = true;
+    try {
+      const references = findLocalAttachmentReferences(note.content);
+      if (references.length > 0) {
+        const records = await noteAttachmentStore
+          .listByIds(references.map(reference => reference.id))
+          .catch(() => []);
+        const confirmation = localAttachmentDownloadConfirmation(note, records, {
+          localWorkspace: note.repositoryId === LOCAL_REPOSITORY_ID,
+        });
+        if (confirmation && !await requestWorkspaceConfirmation(confirmation)) return;
+      }
+      downloadDocument(
+        new Blob([note.content], { type: 'text/markdown;charset=utf-8' }),
+        note.path ? workspacePathName(note.path) : `${note.title || 'Без назви'}.md`,
+      );
+    } finally {
+      noteDownloadInFlightRef.current = false;
+    }
+  }, [requestWorkspaceConfirmation]);
 
   const resolveWorkspaceImage = useCallback(async (notePath: string, target: string): Promise<Blob | null> => {
     const repositoryId = activeNote?.repositoryId ?? activeRepositoryId;
@@ -2366,7 +2448,7 @@ export function App() {
               : undefined;
             void (node ? deleteTreeNode(node) : deleteActiveNote());
           },
-          onDownloadNote: note => downloadDocument(new Blob([note.content], { type: 'text/markdown;charset=utf-8' }), note.path ? workspacePathName(note.path) : `${note.title || 'Без назви'}.md`),
+          onDownloadNote: note => void downloadNote(note),
           onPrintNote: note => {
             void printMarkdownDocument(note.content, noteTitleFromPath(note.path, note.title || 'Без назви')).catch(error => setStorageError(error instanceof Error ? error.message : 'Не вдалося надрукувати нотатку.'));
           },

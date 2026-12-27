@@ -50,6 +50,56 @@ export function buildLocalAttachmentCommitWarnings(
   return warnings;
 }
 
+function attachmentCountLabel(count: number): string {
+  const mod100 = count % 100;
+  const mod10 = count % 10;
+  const noun = mod10 === 1 && mod100 !== 11
+    ? 'вкладення'
+    : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)
+      ? 'вкладення'
+      : 'вкладень';
+  return `${count} ${noun}`;
+}
+
+/**
+ * Downloading a note exports only the Markdown file. Attachment references
+ * stay in that file, but the browser-local attachment files do not travel
+ * with it, so the download needs the same honesty as the GitHub commit path.
+ */
+export function localAttachmentDownloadConfirmation(
+  note: DocumentRecord,
+  records: readonly DocumentAttachmentRecord[],
+  options: { localWorkspace: boolean },
+): {
+  title: string;
+  message: string;
+  details: string;
+  confirmLabel: string;
+  warning: true;
+} | null {
+  const warnings = buildLocalAttachmentCommitWarnings([note], records);
+  if (warnings.length === 0) return null;
+  const attachments = warnings[0].attachments;
+  const shown = attachments.slice(0, 20).map(attachment =>
+    `• ${attachment.name}${attachment.missing ? ' (файла вже немає в браузері)' : ''}`);
+  if (attachments.length > shown.length) {
+    shown.push(`…і ще ${attachments.length - shown.length}`);
+  }
+  const hasMissing = attachments.some(attachment => attachment.missing);
+  const remedy = options.localWorkspace
+    ? 'Якщо потрібні й файли: Налаштування → «Локальний робочий простір» → «Завантажити резервну копію (.zip)». Це архів усього локального простору; вкладення лежатимуть у папці attachments, а посилання в копії нотатки в ZIP буде переписано на ці файли.'
+      + (hasMissing ? ' Вкладення, яких уже немає в браузері, ZIP не відновить.' : '')
+    : 'ZIP-резервна копія тут не допоможе: вона містить лише локальний робочий простір, а не цю GitHub-нотатку. Наявні вкладення можна завантажити окремо через «Вкладені файли».'
+      + (hasMissing ? ' Вкладення, яких уже немає в браузері, завантажити окремо теж не вийде.' : '');
+  return {
+    title: 'Вкладення не потраплять у файл',
+    message: `Нотатка посилається на ${attachmentCountLabel(attachments.length)}. Завантажиться лише Markdown-файл: самі вкладення в нього не потраплять, а посилання attachment:… поза GitNotes не працюватимуть. Нічого не буде змінено або видалено.`,
+    details: [...shown, '', remedy, '', 'Завантажити лише нотатку без вкладень?'].join('\n'),
+    confirmLabel: 'Завантажити лише нотатку',
+    warning: true,
+  };
+}
+
 export function localAttachmentCommitConfirmation(warnings: readonly LocalAttachmentCommitWarning[]): {
   title: string;
   message: string;

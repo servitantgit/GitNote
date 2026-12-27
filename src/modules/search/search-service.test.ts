@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { records, searchDocuments, binaryDocumentList } = vi.hoisted(() => {
+const { records, searchDocuments, binaryDocumentList, binaryDocumentRead } = vi.hoisted(() => {
   const records = new Map<string, Record<string, any>>();
   const rowsFor = (field: string, value: unknown) => [...records.values()].filter(record => {
     if (field === 'repositoryId') return record.repositoryId === value;
@@ -29,15 +29,25 @@ const { records, searchDocuments, binaryDocumentList } = vi.hoisted(() => {
     delete: async (id: string) => { records.delete(id); },
     bulkDelete: async (ids: string[]) => { ids.forEach(id => records.delete(id)); },
   };
-  return { records, searchDocuments, binaryDocumentList: vi.fn(async () => []) };
+  return {
+    records,
+    searchDocuments,
+    binaryDocumentList: vi.fn(async () => []),
+    binaryDocumentRead: vi.fn(async () => { throw new Error('unexpected binary read'); }),
+  };
 });
 
 vi.mock('../../infrastructure/storage/database', () => ({ database: { searchDocuments } }));
 vi.mock('../../infrastructure/storage/local-document-source', () => ({
-  binaryDocumentSource: { list: binaryDocumentList, read: vi.fn() },
+  binaryDocumentSource: { list: binaryDocumentList, read: binaryDocumentRead },
 }));
 
-import { findTextMatches, searchWorkspaceDocuments, warmRemoteSearchIndex } from './search-service';
+import {
+  findTextMatches,
+  MAX_REMOTE_SEARCH_FILE_BYTES,
+  searchWorkspaceDocuments,
+  warmRemoteSearchIndex,
+} from './search-service';
 
 function note(id: string, repositoryId: string, content: string) {
   return {
@@ -51,6 +61,8 @@ describe('workspace-scoped document search', () => {
     records.clear();
     binaryDocumentList.mockReset();
     binaryDocumentList.mockResolvedValue([]);
+    binaryDocumentRead.mockReset();
+    binaryDocumentRead.mockRejectedValue(new Error('unexpected binary read'));
   });
 
   it('returns only documents from the requested workspace and preserves other workspace indexes', async () => {
@@ -241,6 +253,107 @@ describe('workspace-scoped document search', () => {
     const report = await searchWorkspaceDocuments('github:owner/repo#main', [], 'needle', undefined, [], remote);
     expect(report.results.map(result => result.path)).toEqual(['docs/agent.md']);
     expect(readTextBlob).toHaveBeenCalledOnce();
+  });
+
+  it('reports every remote skipped-content reason instead of implying full coverage', async () => {
+    const readTextBlob = vi.fn(async (sha: string) => {
+      if (sha === 'broken-sha') throw new Error('blob unavailable');
+      return 'needle in the one checked remote file';
+    });
+    const remote = {
+      files: [
+        { path: 'docs/checked.md', sha: 'ok-sha', size: 10, kind: 'note' as const },
+        { path: 'docs/broken.txt', sha: 'broken-sha', size: 10, kind: 'binary' as const },
+        { path: 'docs/report.xlsx', sha: 'xlsx-sha', size: 10, kind: 'binary' as const },
+        { path: 'docs/huge.md', sha: 'huge-sha', size: MAX_REMOTE_SEARCH_FILE_BYTES + 1, kind: 'note' as const },
+        { path: '.env', sha: 'env-sha', size: 10, kind: 'binary' as const },
+        { path: 'docs/manual.pdf', sha: 'pdf-sha', size: 10, kind: 'binary' as const },
+        { path: 'assets/photo.png', sha: 'png-sha', size: 10, kind: 'binary' as const },
+        { path: 'Empty/.gitkeep', sha: 'keep-sha', size: 0, kind: 'binary' as const },
+      ],
+      readTextBlob,
+    };
+    const nodes = remote.files.map((file, index) => ({
+      id: `node-${index}`,
+      repositoryId: 'github:owner/repo#main',
+      path: file.path,
+      name: file.path.split('/').at(-1)!,
+      kind: 'file',
+    }));
+
+    const report = await searchWorkspaceDocuments(
+      'github:owner/repo#main', [], 'needle', undefined, nodes, remote,
+    );
+
+    expect(report.results.map(result => result.path)).toEqual(['docs/checked.md']);
+    expect(readTextBlob.mock.calls.map(call => call[0]).sort()).toEqual(['broken-sha', 'ok-sha']);
+    expect(Object.fromEntries(report.skipped.map(group => [group.reason, group]))).toMatchObject({
+      'unopened-office': { count: 1, examples: ['docs/report.xlsx'] },
+      'remote-too-large': { count: 1, examples: ['docs/huge.md'] },
+      sensitive: { count: 1, examples: ['.env'] },
+      pdf: { count: 1, examples: ['docs/manual.pdf'] },
+      unsupported: { count: 1, examples: ['assets/photo.png'] },
+      error: { count: 1, examples: ['docs/broken.txt: blob unavailable'] },
+    });
+    expect(report.skippedPdfCount).toBe(1);
+    expect(report.errors).toEqual(['docs/broken.txt: blob unavailable']);
+
+    // Skipped content is still findable by name/path, without pretending
+    // the XLSX body was checked.
+    const byName = await searchWorkspaceDocuments(
+      'github:owner/repo#main', [], 'report.xlsx', undefined, nodes, remote,
+    );
+    expect(byName.results.map(result => result.path)).toEqual(['docs/report.xlsx']);
+    expect(byName.skipped).toContainEqual(expect.objectContaining({ reason: 'unopened-office', count: 1 }));
+  });
+
+  it('reports local sensitive, PDF, unsupported and extraction-error skips and purges stale sensitive text', async () => {
+    const metas = [
+      { id: 'pdf-1', repositoryId: 'local-workspace', title: 'manual.pdf', path: 'manual.pdf', mediaType: 'application/pdf', size: 3, syncState: 'local', createdAt: 1, updatedAt: 1 },
+      { id: 'env-1', repositoryId: 'local-workspace', title: '.env', path: '.env', mediaType: 'text/plain', size: 3, syncState: 'local', createdAt: 1, updatedAt: 1 },
+      { id: 'png-1', repositoryId: 'local-workspace', title: 'photo.png', path: 'photo.png', mediaType: 'image/png', size: 3, syncState: 'local', createdAt: 1, updatedAt: 1 },
+      { id: 'docx-1', repositoryId: 'local-workspace', title: 'broken.docx', path: 'broken.docx', mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', size: 3, syncState: 'local', createdAt: 1, updatedAt: 1 },
+      { id: 'txt-1', repositoryId: 'local-workspace', title: 'ok.txt', path: 'ok.txt', mediaType: 'text/plain', size: 3, syncState: 'local', createdAt: 1, updatedAt: 1 },
+    ];
+    binaryDocumentList.mockResolvedValue(metas as never);
+    binaryDocumentRead.mockImplementation((async (id: string) => {
+      if (id === 'docx-1') throw new Error('corrupt Office file');
+      const meta = metas.find(item => item.id === id)!;
+      return { ...meta, content: new Blob(['needle in local text']) } as never;
+    }) as never);
+    records.set('env-1', {
+      id: 'env-1', repositoryId: 'local-workspace', documentType: 'binary',
+      title: '.env', path: '.env', format: 'text', text: 'needle secret',
+      grams: [], workspaceGrams: [], sourceUpdatedAt: 1,
+    });
+
+    const report = await searchWorkspaceDocuments('local-workspace', [], 'needle');
+
+    expect(report.results.map(result => result.path)).toEqual(['ok.txt']);
+    expect(records.has('env-1')).toBe(false);
+    expect(Object.fromEntries(report.skipped.map(group => [group.reason, group.count]))).toEqual({
+      sensitive: 1,
+      pdf: 1,
+      unsupported: 1,
+      error: 1,
+    });
+    expect(report.errors).toEqual(['broken.docx: corrupt Office file']);
+  });
+
+  it('names unopened GitHub content as unavailable when no remote source can be loaded', async () => {
+    const report = await searchWorkspaceDocuments(
+      'owner/repo', [], 'needle', undefined, [
+        { id: 'n1', repositoryId: 'owner/repo', path: 'docs/note.md', name: 'note.md', kind: 'file' },
+        { id: 'n2', repositoryId: 'owner/repo', path: 'docs/table.xlsx', name: 'table.xlsx', kind: 'file' },
+        { id: 'n3', repositoryId: 'owner/repo', path: '.env', name: '.env', kind: 'file' },
+      ], null,
+    );
+    expect(report.results).toEqual([]);
+    expect(Object.fromEntries(report.skipped.map(group => [group.reason, group.examples]))).toEqual({
+      'unopened-office': ['docs/table.xlsx'],
+      sensitive: ['.env'],
+      'remote-unavailable': ['docs/note.md'],
+    });
   });
 
   it('scopes the one-character fallback query to the requested workspace', async () => {
