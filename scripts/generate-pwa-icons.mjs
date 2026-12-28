@@ -1,4 +1,5 @@
-// Generates PWA PNG icons at build/dev time so no binary assets live in git.
+// Generates PWA PNG icons and the link-preview image at build/dev time so no
+// binary assets live in git.
 // Design: dark rounded square, notebook lines, teal git-branch accent.
 import { deflateSync } from 'node:zlib';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -24,20 +25,20 @@ function chunk(type, data) {
   return Buffer.concat([length, body, crc]);
 }
 
-function encodePng(size, pixelAt) {
-  const raw = Buffer.alloc(size * (size * 4 + 1));
-  for (let y = 0; y < size; y += 1) {
-    const rowStart = y * (size * 4 + 1);
+function encodePng(width, height, pixelAt) {
+  const raw = Buffer.alloc(height * (width * 4 + 1));
+  for (let y = 0; y < height; y += 1) {
+    const rowStart = y * (width * 4 + 1);
     raw[rowStart] = 0;
-    for (let x = 0; x < size; x += 1) {
-      const [r, g, b, a] = pixelAt(x / size, y / size);
+    for (let x = 0; x < width; x += 1) {
+      const [r, g, b, a] = pixelAt(x, y);
       const offset = rowStart + 1 + x * 4;
       raw[offset] = r; raw[offset + 1] = g; raw[offset + 2] = b; raw[offset + 3] = a;
     }
   }
   const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(size, 0);
-  ihdr.writeUInt32BE(size, 4);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
   ihdr[8] = 8; // bit depth
   ihdr[9] = 6; // RGBA
   return Buffer.concat([
@@ -81,6 +82,18 @@ function pixel(maskable) {
   };
 }
 
+function openGraphPixel(x, y) {
+  const iconSize = 520;
+  const iconX = (1200 - iconSize) / 2;
+  const iconY = (630 - iconSize) / 2;
+  if (x >= iconX && x < iconX + iconSize && y >= iconY && y < iconY + iconSize) {
+    const color = pixel(false)((x - iconX) / iconSize, (y - iconY) / iconSize);
+    if (color !== CLEAR) return color;
+  }
+  if (y >= 618) return TEAL;
+  return DARK;
+}
+
 mkdirSync(new URL('../public/icons/', import.meta.url), { recursive: true });
 const targets = [
   ['icon-192.png', 192, false],
@@ -89,5 +102,13 @@ const targets = [
   ['apple-touch-icon.png', 180, false],
 ];
 for (const [name, size, maskable] of targets) {
-  writeFileSync(new URL(`../public/icons/${name}`, import.meta.url), encodePng(size, pixel(maskable)));
+  const iconPixel = pixel(maskable);
+  writeFileSync(
+    new URL(`../public/icons/${name}`, import.meta.url),
+    encodePng(size, size, (x, y) => iconPixel(x / size, y / size)),
+  );
 }
+writeFileSync(
+  new URL('../public/og-image.png', import.meta.url),
+  encodePng(1200, 630, openGraphPixel),
+);
