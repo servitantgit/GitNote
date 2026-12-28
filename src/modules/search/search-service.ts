@@ -273,6 +273,15 @@ async function syncSearchIndex(
   let skippedPdfCount = 0;
 
   for (const note of workspaceNotes) {
+    if (note.path && isSensitivePlainTextFileName(note.path)) {
+      // An imported .env.md is a real note, but becoming a note must not
+      // bypass the sensitive-content search quarantine.
+      await database.searchDocuments.delete(note.id);
+      addSkipped(skipped, 'sensitive', note.path);
+      completed += 1;
+      onProgress?.({ completed, total, currentTitle: searchTitle('note', note.path, note.title) });
+      continue;
+    }
     const cached = await database.searchDocuments.get(note.id);
     if (!cached || cached.repositoryId !== repositoryId || cached.documentType !== 'note' || cached.sourceUpdatedAt !== note.updatedAt || cached.text !== note.content || !hasCurrentSearchGrams(cached.grams, note.content) || !hasCurrentWorkspaceGrams(cached.workspaceGrams, repositoryId, note.content)) {
       await saveSearchDocument(note, 'note', 'markdown', note.content);

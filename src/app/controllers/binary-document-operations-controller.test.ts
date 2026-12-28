@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { documentVersionOf, StaleDocumentWriteError, type BinaryDocumentRecord } from '../../core/domain/document-source';
+import {
+  documentVersionOf,
+  StaleDocumentWriteError,
+  type BinaryDocumentRecord,
+  type DocumentRecord,
+} from '../../core/domain/document-source';
 import {
   GITHUB_FILE_SIZE_MAX_BYTES,
   GITHUB_FILE_SIZE_WARNING_BYTES,
@@ -51,9 +56,18 @@ function createHarness(overrides: Partial<BinaryDocumentOperationsDependencies> 
     canImport: vi.fn(() => true),
     listFolder: vi.fn().mockResolvedValue([]),
     createBinaryDocument: vi.fn().mockResolvedValue(undefined),
+    createNoteDocument: vi.fn(async (note: DocumentRecord) => note),
+    onNoteImported: vi.fn(),
+    flushPendingNoteSaves: vi.fn().mockResolvedValue(undefined),
     listWorkspaceNodes: vi.fn().mockResolvedValue([]),
     replaceWorkspaceFile: vi.fn(async (_repo: string, path: string, content: Blob) => ({
       ...binaryDocument, path, title: path.split('/').at(-1)!, content, size: content.size,
+    })),
+    replaceWorkspaceNote: vi.fn(async (_repo: string, path: string, content: string) => ({
+      note: {
+        id: 'note-1', repositoryId: _repo, title: path.split('/').at(-1)!.replace(/\.md$/i, ''),
+        path, content, syncState: 'dirty' as const, createdAt: 1, updatedAt: 2,
+      },
     })),
     createFolder: vi.fn().mockResolvedValue(undefined),
     setStorageNotice: vi.fn(),
@@ -207,7 +221,8 @@ describe('binary document operations controller', () => {
     ], 'Documents');
     expect(harness.dependencies.createFolder).toHaveBeenCalledWith('local-workspace', 'Documents', 'Notes');
     expect(harness.dependencies.createFolder).toHaveBeenCalledWith('local-workspace', 'Documents/Notes', 'Sub');
-    expect(harness.dependencies.createBinaryDocument).toHaveBeenCalledTimes(2);
+    expect(harness.dependencies.createNoteDocument).toHaveBeenCalledTimes(2);
+    expect(harness.dependencies.createBinaryDocument).not.toHaveBeenCalled();
     const report = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
     expect(report.title).toBe('Результат імпорту');
     expect(report.message).toContain('Цільова папка: Documents');
@@ -245,7 +260,8 @@ describe('binary document operations controller', () => {
     expect(choice.details).toContain('.git/config');
     expect(choice.details).toContain('key.pem');
     expect(choice.message).toContain('публічний');
-    expect(harness.dependencies.createBinaryDocument).toHaveBeenCalledTimes(1);
+    expect(harness.dependencies.createNoteDocument).toHaveBeenCalledTimes(1);
+    expect(harness.dependencies.createBinaryDocument).not.toHaveBeenCalled();
     expect(harness.dependencies.createFolder).not.toHaveBeenCalled();
     const report = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
     expect(report.details).toContain('Пропущено: .env — схоже на секрети');
@@ -259,9 +275,10 @@ describe('binary document operations controller', () => {
       requestChoice: vi.fn().mockResolvedValue('include'),
     });
     await harness.controller.importExternalFiles(dropFiles, '');
-    const created = (harness.dependencies.createBinaryDocument as ReturnType<typeof vi.fn>).mock.calls
-      .map(call => call[1]);
-    expect(created).toEqual(['a.md', '.env']);
+    expect((harness.dependencies.createNoteDocument as ReturnType<typeof vi.fn>).mock.calls
+      .map(call => call[1])).toEqual(['a.md']);
+    expect((harness.dependencies.createBinaryDocument as ReturnType<typeof vi.fn>).mock.calls
+      .map(call => call[1])).toEqual(['.env']);
   });
 
   it('cancel creates nothing at all, including folders', async () => {
@@ -271,6 +288,7 @@ describe('binary document operations controller', () => {
       requestChoice: vi.fn().mockResolvedValue(null),
     });
     await harness.controller.importExternalFiles(dropFiles, 'Docs');
+    expect(harness.dependencies.createNoteDocument).not.toHaveBeenCalled();
     expect(harness.dependencies.createBinaryDocument).not.toHaveBeenCalled();
     expect(harness.dependencies.createFolder).not.toHaveBeenCalled();
   });
@@ -280,9 +298,10 @@ describe('binary document operations controller', () => {
       canImport: vi.fn(name => name.endsWith('.md') || name === '.env' || name === 'config'),
     });
     await harness.controller.importExternalFiles(dropFiles, 'Documents');
-    const created = (harness.dependencies.createBinaryDocument as ReturnType<typeof vi.fn>).mock.calls
-      .map(call => call[1]);
-    expect(created).toEqual(['Documents/a.md', 'Documents/.env']);
+    expect((harness.dependencies.createNoteDocument as ReturnType<typeof vi.fn>).mock.calls
+      .map(call => call[1])).toEqual(['Documents/a.md']);
+    expect((harness.dependencies.createBinaryDocument as ReturnType<typeof vi.fn>).mock.calls
+      .map(call => call[1])).toEqual(['Documents/.env']);
     const report = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
     expect(report.title).toBe('Результат імпорту');
     expect(report.message).toContain('Схоже на секрети імпортовано лише в цей браузер');
@@ -319,8 +338,13 @@ describe('binary document operations controller', () => {
     id: `node-${path}`, repositoryId: 'local-workspace', path,
     parentPath: path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '',
     name: path.split('/').at(-1)!, kind: 'file' as const,
-    documentId: documentKind === 'remote' ? undefined : 'binary-1',
-    documentKind, documentUpdatedAt: 1, createdAt: 1, updatedAt: 1,
+    documentId: documentKind === 'remote' ? undefined : documentKind === 'note' ? 'note-1' : 'binary-1',
+    documentKind, documentUpdatedAt: 1,
+    documentVersion: documentKind === 'remote' ? undefined : {
+      updatedAt: 1, baseSha: 'base-sha', syncState: 'clean' as const, path,
+    },
+    documentSyncState: documentKind === 'remote' ? undefined : 'clean' as const,
+    createdAt: 1, updatedAt: 1,
   });
 
   it('picker collision: skip writes nothing, keep-both renames, replace overwrites in place', async () => {
@@ -378,14 +402,14 @@ describe('binary document operations controller', () => {
       { file: new File(['d'], 'new.md'), relativePath: 'new.md' },
       { file: new File(['x'], 'x.exe'), relativePath: 'x.exe' },
     ], 'Documents');
-    const created = (harness.dependencies.createBinaryDocument as ReturnType<typeof vi.fn>).mock.calls
-      .map(call => call[1]);
-    expect(created).toEqual([
+    expect((harness.dependencies.createNoteDocument as ReturnType<typeof vi.fn>).mock.calls
+      .map(call => call[1])).toEqual([
       'Documents/Note (2).md',
-      'Documents/Folder (2)',
       'Documents/new.md',
       'Documents/new (2).md',
     ]);
+    expect((harness.dependencies.createBinaryDocument as ReturnType<typeof vi.fn>).mock.calls
+      .map(call => call[1])).toEqual(['Documents/Folder (2)']);
     const report = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
     expect(report.details).toContain('Залишено обидва: Documents/Note.md → Documents/Note (2).md');
     expect(report.details).toContain('дубль у цьому ж імпорті');
@@ -398,8 +422,135 @@ describe('binary document operations controller', () => {
     await cancelled.controller.importExternalFiles(
       [{ file: new File(['a'], 'Note.md'), relativePath: 'Note.md' }], 'Documents',
     );
+    expect(cancelled.dependencies.createNoteDocument).not.toHaveBeenCalled();
     expect(cancelled.dependencies.createBinaryDocument).not.toHaveBeenCalled();
     expect(cancelled.dependencies.createFolder).not.toHaveBeenCalled();
+  });
+
+  it('picker .md creates and opens a real note, stripping BOM and preserving CRLF', async () => {
+    const harness = createHarness();
+    const bytes = new Uint8Array([
+      0xef, 0xbb, 0xbf, ...new TextEncoder().encode('# Заголовок\r\n\r\nТекст\r\n'),
+    ]);
+    await harness.controller.importBinaryDocument(new File([bytes], 'Imported.md'));
+    expect(harness.dependencies.flushPendingNoteSaves).toHaveBeenCalledOnce();
+    expect(harness.dependencies.createNoteDocument).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Imported',
+        path: 'Documents/Imported.md',
+        content: '# Заголовок\r\n\r\nТекст\r\n',
+        syncState: 'local',
+      }),
+      'Documents/Imported.md',
+    );
+    expect(harness.dependencies.createBinaryDocument).not.toHaveBeenCalled();
+    expect(harness.dependencies.openTab).toHaveBeenCalledWith(
+      expect.objectContaining({ documentType: 'note', title: 'Imported' }),
+    );
+  });
+
+  it('invalid UTF-8 .md is named and skipped without folders, while valid batch files import', async () => {
+    const harness = createHarness({ canImport: vi.fn(() => true) });
+    await harness.controller.importExternalFiles([
+      {
+        file: new File([new Uint8Array([0xff, 0xfe, 0x41])], 'broken.md'),
+        relativePath: 'Nested/broken.md',
+      },
+      { file: new File(['valid'], 'broken.md'), relativePath: 'Nested/broken.md' },
+      { file: new File(['ok'], 'ok.md'), relativePath: 'ok.md' },
+    ], 'Documents');
+    expect((harness.dependencies.createNoteDocument as ReturnType<typeof vi.fn>).mock.calls
+      .map(call => call[1])).toEqual(['Documents/Nested/broken.md', 'Documents/ok.md']);
+    expect(harness.dependencies.createBinaryDocument).not.toHaveBeenCalled();
+    const report = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
+    expect(report.details).toContain('Пропущено: Documents/Nested/broken.md — не є коректним UTF-8');
+    expect(report.details).toContain('Імпортовано: Documents/Nested/broken.md');
+    expect(report.details).toContain('Імпортовано: Documents/ok.md');
+  });
+
+  it('.md collision skip/keep-both/replace use note paths and replace carries the CAS version', async () => {
+    const nodes = [existingNode('Documents/Note.md', 'note')];
+    const skip = createHarness({
+      listWorkspaceNodes: vi.fn().mockResolvedValue(nodes),
+      requestChoice: vi.fn().mockResolvedValue('skip'),
+    });
+    await skip.controller.importBinaryDocument(new File(['new'], 'Note.md'));
+    expect(skip.dependencies.createNoteDocument).not.toHaveBeenCalled();
+    expect(skip.dependencies.replaceWorkspaceNote).not.toHaveBeenCalled();
+
+    const keep = createHarness({
+      listWorkspaceNodes: vi.fn().mockResolvedValue(nodes),
+      requestChoice: vi.fn().mockResolvedValue('keep-both'),
+    });
+    await keep.controller.importBinaryDocument(new File(['new'], 'Note.md'));
+    expect(keep.dependencies.createNoteDocument).toHaveBeenCalledWith(
+      expect.objectContaining({ path: 'Documents/Note (2).md', content: 'new' }),
+      'Documents/Note (2).md',
+    );
+
+    const replace = createHarness({
+      listWorkspaceNodes: vi.fn().mockResolvedValue(nodes),
+      requestChoice: vi.fn().mockResolvedValue('replace'),
+    });
+    await replace.controller.importBinaryDocument(new File(['new'], 'Note.md'));
+    expect(replace.dependencies.replaceWorkspaceNote).toHaveBeenCalledWith(
+      'local-workspace',
+      'Documents/Note.md',
+      'new',
+      { updatedAt: 1, baseSha: 'base-sha', syncState: 'clean', path: 'Documents/Note.md' },
+    );
+    expect(replace.dependencies.onNoteImported).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'note-1', content: 'new' }), undefined,
+    );
+    expect(replace.dependencies.openTab).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'note:note-1', documentType: 'note' }),
+    );
+  });
+
+  it('explicit .md replace may convert a legacy binary, but dirty binary replace is unavailable', async () => {
+    const nodes = [existingNode('Documents/Legacy.md', 'binary')];
+    const replace = createHarness({
+      listWorkspaceNodes: vi.fn().mockResolvedValue(nodes),
+      requestChoice: vi.fn().mockResolvedValue('replace'),
+      replaceWorkspaceNote: vi.fn().mockResolvedValue({
+        note: {
+          id: 'note-new', repositoryId: 'local-workspace', title: 'Legacy',
+          path: 'Documents/Legacy.md', content: 'new', syncState: 'dirty',
+          createdAt: 1, updatedAt: 2,
+        },
+        replacedBinaryId: 'binary-1',
+      }),
+    });
+    await replace.controller.importBinaryDocument(new File(['new'], 'Legacy.md'));
+    const choice = (replace.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(choice.details).toContain('явна заміна перетворить його на нотатку');
+    expect(replace.dependencies.onNoteImported).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'note-new' }), 'binary-1',
+    );
+
+    const dirty = createHarness({
+      listWorkspaceNodes: vi.fn().mockResolvedValue([{ ...nodes[0], documentDirty: true }]),
+      requestChoice: vi.fn().mockResolvedValue('keep-both'),
+    });
+    await dirty.controller.importBinaryDocument(new File(['new'], 'Legacy.md'));
+    const dirtyChoice = (dirty.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(dirtyChoice.details).toContain('незбереженими змінами');
+    expect(dirtyChoice.choices.map((item: { id: string }) => item.id)).not.toContain('replace');
+    expect(dirty.dependencies.replaceWorkspaceNote).not.toHaveBeenCalled();
+  });
+
+  it('non-Markdown import still cannot replace a note', async () => {
+    const harness = createHarness({
+      listWorkspaceNodes: vi.fn().mockResolvedValue([existingNode('Documents/Report.docx', 'note')]),
+      canImport: vi.fn(() => true),
+      requestChoice: vi.fn().mockResolvedValue('keep-both'),
+    });
+    await harness.controller.importExternalFiles([
+      { file: new File(['x'], 'Report.docx'), relativePath: 'Report.docx' },
+    ], 'Documents');
+    const choice = (harness.dependencies.requestChoice as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(choice.choices.map((item: { id: string }) => item.id)).not.toContain('replace');
+    expect(harness.dependencies.replaceWorkspaceFile).not.toHaveBeenCalled();
   });
 
   it('keep-both skips blocked and whole-name collisions without creating parent folders', async () => {

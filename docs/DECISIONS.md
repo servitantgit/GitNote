@@ -28,6 +28,7 @@
 - Preserve IndexedDB database name `gitnote-local`.
 - Maintain one-way MD-Editor interoperability through a separate legacy read/compatibility adapter; do not constrain native GitNotes writes to legacy conventions.
 - Local workspace persistence, UI, templates, ZIP backup, tabs and workflows must not be removed as an architectural cleanup shortcut. Unchanged/opened/demo/autosaved local notes are not unsaved/unpublished during GitHub account actions; only genuinely dirty in-window local edits are named separately.
+- Imported `.md` files are real Markdown notes, not binary documents. Import decoding is fatal UTF-8 exactly like GitHub-opened notes (BOM removed, line endings preserved); invalid UTF-8 is named and skipped before writes rather than lossily converted. Collision replace is explicit and compare-and-swap protected, preserves note identity/attachments/GitHub baseline, and is the only import path that may convert a legacy binary `.md` record or materialize remote-only Markdown onto its baseline. Markdown aliases (`.markdown`, `.mdown`, `.mkd`) are not silently added to the import allowlist by this decision.
 
 
 ## Working Tree commit messages

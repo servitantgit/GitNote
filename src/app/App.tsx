@@ -1413,24 +1413,66 @@ export function App() {
     canImport: canImportDocument,
     listFolder: (repositoryId: string, path: string) => workspaceFileSystem.list(repositoryId, path),
     createBinaryDocument: (document: BinaryDocumentRecord, path: string) => workspaceFileSystem.createBinaryDocument(document, path),
+    createNoteDocument: async (note: DocumentRecord, path: string) => {
+      await workspaceFileSystem.createDocument(note, path);
+      return await database.notes.get(note.id).catch(() => undefined) ?? note;
+    },
+    onNoteImported: (note: DocumentRecord, replacedBinaryId?: string) => {
+      setNotes(current => [note, ...current.filter(item => item.id !== note.id)]);
+      rememberPersistedVersion(note.id, documentVersionOf(note), true);
+      clearDirty(note.id);
+      if (replacedBinaryId) {
+        setBinaryDocumentRecords(current => {
+          const next = { ...current };
+          delete next[replacedBinaryId];
+          return next;
+        });
+        setBinaryUiState(current => {
+          const next = { ...current };
+          delete next[replacedBinaryId];
+          return next;
+        });
+        const snapshot = workspaceSession.commands.getSnapshot();
+        const oldTab = snapshot.tabs.find(tab => tab.id === `binary:${replacedBinaryId}`);
+        if (oldTab) {
+          const previousActiveTabId = snapshot.activeTabId;
+          workspaceSession.commands.closeTab(oldTab.id);
+          workspaceSession.commands.openTab(tabForNote(note, oldTab.branch));
+          if (previousActiveTabId && previousActiveTabId !== oldTab.id) {
+            workspaceSession.commands.selectTab(previousActiveTabId);
+          }
+        }
+      }
+    },
+    flushPendingNoteSaves,
     listWorkspaceNodes: async (repositoryId: string) => {
       const [nodes, noteMetas, binaryMetas] = await Promise.all([
         listWorkspaceTree(repositoryId),
         database.notes.where('repositoryId').equals(repositoryId).toArray(),
         database.binaryDocuments.where('repositoryId').equals(repositoryId).toArray(),
       ]);
-      const noteIds = new Set(noteMetas.map(note => note.id));
+      const noteById = new Map(noteMetas.map(note => [note.id, note]));
       const binaryById = new Map(binaryMetas.map(document => [document.id, document]));
-      return nodes.map(node => ({
-        ...node,
-        documentKind: node.documentId
-          ? noteIds.has(node.documentId) ? 'note' as const : 'binary' as const
-          : 'remote' as const,
-        documentUpdatedAt: node.documentId ? binaryById.get(node.documentId)?.updatedAt : undefined,
-      }));
+      return nodes.map(node => {
+        const document = node.documentId
+          ? noteById.get(node.documentId) ?? binaryById.get(node.documentId)
+          : undefined;
+        return {
+          ...node,
+          documentKind: node.documentId
+            ? noteById.has(node.documentId) ? 'note' as const : 'binary' as const
+            : 'remote' as const,
+          documentUpdatedAt: document?.updatedAt,
+          documentVersion: document ? documentVersionOf(document) : undefined,
+          documentSyncState: document?.syncState,
+          documentDirty: Boolean(node.documentId && binaryUiState[node.documentId]?.dirty),
+        };
+      });
     },
     replaceWorkspaceFile: (repositoryId: string, path: string, content: Blob, mediaType: string, expectedUpdatedAt?: number) =>
       workspaceFileSystem.replaceWorkspaceFile(repositoryId, path, content, mediaType, expectedUpdatedAt),
+    replaceWorkspaceNote: (repositoryId: string, path: string, content: string, expectedVersion?: DocumentVersion) =>
+      workspaceFileSystem.replaceWorkspaceNote(repositoryId, path, content, expectedVersion),
     createFolder: (repositoryId: string, parentPath: string, name: string) => workspaceFileSystem.createFolder(repositoryId, parentPath, name),
     setStorageNotice,
     readBinaryDocument: (id: string) => binaryDocumentSource.read(id),
@@ -1448,8 +1490,9 @@ export function App() {
     setStorageError,
   }), [
     saveState, activeRepositoryId, activeRepository, selectedFolderPath, binaryDocumentRecords,
-    activeBinaryDocument, workingTreeCommitting, refreshFileNodes, requestWorkspaceConfirmation,
-    requestWorkspaceChoice, workspaceSession.commands, persistWorkspace,
+    binaryUiState, activeBinaryDocument, workingTreeCommitting, refreshFileNodes,
+    requestWorkspaceConfirmation, requestWorkspaceChoice, workspaceSession.commands,
+    persistWorkspace, rememberPersistedVersion, clearDirty, flushPendingNoteSaves,
   ]);
 
   const githubCommitWorkflowsDependencies = useMemo(() => ({

@@ -1,5 +1,12 @@
 import type { SetStateAction } from 'react';
-import { documentVersionOf, StaleDocumentWriteError, type BinaryDocumentRecord, type DocumentVersion } from '../../core/domain/document-source';
+import {
+  documentVersionOf,
+  StaleDocumentWriteError,
+  type BinaryDocumentRecord,
+  type DocumentRecord,
+  type DocumentSyncState,
+  type DocumentVersion,
+} from '../../core/domain/document-source';
 import {
   classifySensitiveWorkspacePath,
   isConfirmableSensitiveReason,
@@ -49,9 +56,15 @@ export interface BinaryDocumentOperationsDependencies {
   listFolder(repositoryId: string, path: string): Promise<Array<{ name: string }>>;
   requestCreate(options: import('../../modules/workspace/WorkspaceActionDialog').WorkspaceCreateDialogOptions): Promise<string | null>;
   createBinaryDocument(document: BinaryDocumentRecord, path: string): Promise<unknown>;
+  createNoteDocument?(document: DocumentRecord, path: string): Promise<DocumentRecord>;
+  onNoteImported?(note: DocumentRecord, replacedBinaryId?: string): void;
+  flushPendingNoteSaves?(): Promise<void>;
   listWorkspaceNodes?(repositoryId: string): Promise<Array<WorkspaceFileNode & {
     documentKind?: 'note' | 'binary' | 'remote';
     documentUpdatedAt?: number;
+    documentVersion?: DocumentVersion;
+    documentSyncState?: DocumentSyncState;
+    documentDirty?: boolean;
   }>>;
   replaceWorkspaceFile?(
     repositoryId: string,
@@ -60,6 +73,12 @@ export interface BinaryDocumentOperationsDependencies {
     mediaType: string,
     expectedUpdatedAt?: number,
   ): Promise<BinaryDocumentRecord>;
+  replaceWorkspaceNote?(
+    repositoryId: string,
+    path: string,
+    content: string,
+    expectedVersion?: DocumentVersion,
+  ): Promise<{ note: DocumentRecord; replacedBinaryId?: string }>;
   createFolder(repositoryId: string, parentPath: string, name: string): Promise<unknown>;
   setStorageNotice(value: string | null): void;
   readBinaryDocument(id: string): Promise<BinaryDocumentRecord>;
@@ -99,6 +118,33 @@ function binaryTab(document: BinaryDocumentRecord, branch: string): WorkspaceSna
     title: document.title,
     openedAt: Date.now(),
   };
+}
+
+function noteTab(document: DocumentRecord, branch: string): WorkspaceSnapshot['tabs'][number] {
+  return {
+    id: `note:${document.id}`,
+    repositoryId: document.repositoryId,
+    branch,
+    documentType: 'note',
+    documentId: document.id,
+    noteId: document.id,
+    title: document.title,
+    openedAt: Date.now(),
+  };
+}
+
+function isImportedMarkdownName(name: string): boolean {
+  return /\.md$/i.test(name);
+}
+
+async function readImportedFileBytes(file: File): Promise<ArrayBuffer> {
+  if (typeof file.arrayBuffer === 'function') return file.arrayBuffer();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error ?? new Error('Не вдалося прочитати файл.'));
+    reader.readAsArrayBuffer(file);
+  });
 }
 
 function initialBinaryUiState(): BinaryDocumentUiState {
@@ -254,6 +300,7 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
     sourcePath: string;
     reason: SensitivePathReason | null;
     duplicate: boolean;
+    markdownContent?: string;
   }
 
   const reportLines = (entries: ImportReportEntry[]): string[] => entries.map(entry => {
@@ -318,6 +365,20 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
     for (const item of prepared) {
       if (quarantine.proceed.has(item.path)) active.push(item);
       else report.push({ sourcePath: item.path, outcome: 'skipped', reason: 'схоже на секрети' });
+    }
+
+    // An open note may hold edits not yet autosaved. Flush before taking the
+    // collision snapshot so replace CAS compares the stored version the user
+    // actually sees; a stale/conflicting note stops the import unwritten.
+    if (active.length > 0 && dependencies.flushPendingNoteSaves) {
+      try {
+        await dependencies.flushPendingNoteSaves();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Не вдалося зберегти відкриту нотатку.';
+        dependencies.setStorageError(message);
+        dependencies.setStorageNotice('Імпорт зупинено до запису файлів: спочатку розв’яжіть збереження відкритої нотатки.');
+        return;
+      }
     }
 
     // Preflight against one tree snapshot, before creating folders/files.
@@ -405,6 +466,59 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
       }
     }
 
+    // Markdown becomes a real note, decoded exactly like a note opened from
+    // GitHub: fatal UTF-8, BOM removed by TextDecoder, line endings kept.
+    // This runs after quarantine and large-file preflight, but before
+    // collision choices or writes, so invalid UTF-8 is named and skipped
+    // without creating a corrupt note or its parent folders.
+    const decodable: PreparedImport[] = [];
+    for (const item of active) {
+      if (!isImportedMarkdownName(item.name)) {
+        decodable.push(item);
+        continue;
+      }
+      if (!dependencies.createNoteDocument) {
+        report.push({
+          sourcePath: item.path,
+          outcome: 'skipped',
+          reason: 'імпорт Markdown-нотаток недоступний у цьому робочому просторі',
+        });
+        continue;
+      }
+      let bytes: ArrayBuffer;
+      try {
+        bytes = await readImportedFileBytes(item.file);
+      } catch (error) {
+        report.push({
+          sourcePath: item.path,
+          outcome: 'failed',
+          reason: error instanceof Error ? error.message : 'не вдалося прочитати файл',
+        });
+        continue;
+      }
+      try {
+        item.markdownContent = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        decodable.push(item);
+      } catch {
+        report.push({
+          sourcePath: item.path,
+          outcome: 'skipped',
+          reason: 'не є коректним UTF-8; файл не імпортовано й вміст не змінено',
+        });
+      }
+    }
+    active = decodable;
+
+    // Duplicate flags were assigned before quarantine/large-file/UTF-8
+    // filtering. Recompute them over files that can actually be written, so
+    // a skipped first copy does not turn a valid second copy into a duplicate.
+    const activeKeys = new Set<string>();
+    for (const item of active) {
+      const key = pathKey(item.path);
+      item.duplicate = activeKeys.has(key);
+      activeKeys.add(key);
+    }
+
     interface Collision {
       item: PreparedImport;
       existingPath: string;
@@ -436,14 +550,28 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
         });
       } else if (existing) {
         const isNote = existing.documentKind === 'note';
+        const isMarkdown = isImportedMarkdownName(item.name);
+        const dirtyBinary = existing.documentKind === 'binary' && existing.documentDirty;
         collisions.push({
           item,
           existingPath: existing.path,
-          replaceable: !isNote && Boolean(dependencies.replaceWorkspaceFile),
+          replaceable: !dirtyBinary && (isMarkdown
+            ? Boolean(dependencies.replaceWorkspaceNote)
+            : !isNote && Boolean(dependencies.replaceWorkspaceFile)),
           keepBoth: !splitWorkspaceRenameName(item.name, 'file').wholeNameProtected,
-          reason: isNote
-            ? 'на цьому шляху нотатка; заміна не перетворює її на інший тип файла'
-            : 'файл уже існує',
+          reason: dirtyBinary
+            ? 'на цьому шляху відкритий файл із незбереженими змінами; заміна недоступна, доки їх не збережено'
+            : isMarkdown && isNote
+              ? existing.documentSyncState === 'conflict'
+                ? 'на цьому шляху нотатка з конфліктом версій; заміна перезапише її вміст'
+                : 'на цьому шляху нотатка'
+              : isMarkdown && existing.documentKind === 'binary'
+                ? 'на цьому шляху файл іншого типу; явна заміна перетворить його на нотатку'
+                : isMarkdown
+                  ? 'на цьому шляху файл із GitHub'
+                  : isNote
+                    ? 'на цьому шляху нотатка; заміна не перетворює її на інший тип файла'
+                    : 'файл уже існує',
         });
       }
     }
@@ -511,7 +639,8 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
       }
     };
 
-    let opened: BinaryDocumentRecord | null = null;
+    let opened: { kind: 'binary'; document: BinaryDocumentRecord }
+      | { kind: 'note'; document: DocumentRecord } | null = null;
     for (const item of active) {
       const collision = collisionByItem.get(item);
       try {
@@ -528,6 +657,21 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
         }
         if (collision && collisionChoice === 'replace') {
           const existing = nodeByKey.get(pathKey(item.path));
+          if (isImportedMarkdownName(item.name)) {
+            const replaced = await dependencies.replaceWorkspaceNote!(
+              context.activeRepositoryId,
+              collision.existingPath,
+              item.markdownContent!,
+              existing?.documentVersion,
+            );
+            dependencies.onNoteImported?.(replaced.note, replaced.replacedBinaryId);
+            report.push({
+              sourcePath: item.path, destinationPath: collision.existingPath, outcome: 'replaced',
+              reason: collision.reason,
+            });
+            opened = { kind: 'note', document: replaced.note };
+            continue;
+          }
           const replaced = await dependencies.replaceWorkspaceFile!(
             context.activeRepositoryId,
             collision.existingPath,
@@ -540,7 +684,7 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
           report.push({
             sourcePath: item.path, destinationPath: collision.existingPath, outcome: 'replaced',
           });
-          opened = replaced;
+          opened = { kind: 'binary', document: replaced };
           continue;
         }
         let destinationPath = item.path;
@@ -559,6 +703,23 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
         }
         await ensureFolder(item.folderPath);
         const now = Date.now();
+        if (isImportedMarkdownName(item.name)) {
+          const note: DocumentRecord = {
+            id: crypto.randomUUID(),
+            repositoryId: context.activeRepositoryId,
+            title: workspacePathName(destinationPath).replace(/\.md$/i, ''),
+            path: destinationPath,
+            content: item.markdownContent!,
+            syncState: 'local',
+            createdAt: now,
+            updatedAt: now,
+          };
+          const stored = await dependencies.createNoteDocument!(note, destinationPath);
+          dependencies.onNoteImported?.(stored);
+          report.push({ sourcePath: item.path, destinationPath, outcome, reason: collision?.reason });
+          opened = { kind: 'note', document: stored };
+          continue;
+        }
         const document: BinaryDocumentRecord = {
           id: crypto.randomUUID(),
           repositoryId: context.activeRepositoryId,
@@ -576,7 +737,7 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
         dependencies.setBinaryDocuments(current => ({ ...current, [document.id]: stored }));
         dependencies.setBinaryUiState(current => ({ ...current, [document.id]: initialBinaryUiState() }));
         report.push({ sourcePath: item.path, destinationPath, outcome, reason: collision?.reason });
-        opened = stored;
+        opened = { kind: 'binary', document: stored };
       } catch (error) {
         report.push({
           sourcePath: item.path,
@@ -589,7 +750,9 @@ export function createBinaryDocumentOperationsController(dependencies: BinaryDoc
     await dependencies.refreshFileNodes();
     dependencies.setStorageError(null);
     if (options.openSingle && opened && report.length === 1 && report[0].outcome !== 'skipped') {
-      dependencies.openTab(binaryTab(opened, context.selectedBranch ?? context.defaultBranch ?? 'main'));
+      dependencies.openTab(opened.kind === 'note'
+        ? noteTab(opened.document, context.selectedBranch ?? context.defaultBranch ?? 'main')
+        : binaryTab(opened.document, context.selectedBranch ?? context.defaultBranch ?? 'main'));
       dependencies.persistWorkspace();
     }
     const counts = {

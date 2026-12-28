@@ -347,18 +347,22 @@ test('creates blank DOCX, XLSX and PPTX files in the workspace', async ({ page }
   }
 });
 
-test('imports a local document, opens it and restores its Blob after reload', async ({ page }) => {
+test('imports Markdown as a real note, opens it and restores it after reload', async ({ page }) => {
   const chooserPromise = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Імпортувати документ' }).click();
   const chooser = await chooserPromise;
   await chooser.setFiles({
     name: 'Browser import.md',
     mimeType: 'text/markdown',
-    buffer: Buffer.from('Imported text remains binary-backed'),
+    buffer: Buffer.concat([
+      Buffer.from([0xef, 0xbb, 0xbf]),
+      Buffer.from('# Imported note\r\n\r\nImported text is a real note'),
+    ]),
   });
   await expect(page.getByRole('button', { name: 'Browser import.md', exact: true })).toBeVisible();
-  await expect(page.getByTestId('office-document-viewer')).toBeVisible();
-  await expect.poll(() => page.locator('.binary-document-header').evaluate(element => element.getBoundingClientRect().height)).toBeLessThan(50);
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Browser import');
+  await expect(page.getByTestId('office-document-viewer')).toHaveCount(0);
+  await expect(page.locator('body')).toContainText('Imported text is a real note');
   await expect(page.getByRole('alert')).toHaveCount(0);
 
   const stored = await page.evaluate(async () => {
@@ -367,33 +371,37 @@ test('imports a local document, opens it and restores its Blob after reload', as
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    return new Promise<{ document: { path: string; size: number; contentText: string } | undefined; node: { path: string; documentId?: string } | undefined }>((resolve, reject) => {
-      const transaction = db.transaction(['binaryDocuments', 'fileNodes'], 'readonly');
-      const documentsRequest = transaction.objectStore('binaryDocuments').getAll();
+    return new Promise<{
+      document: { id: string; path: string; content: string } | undefined;
+      binaryCount: number;
+      node: { path: string; documentId?: string } | undefined;
+    }>((resolve, reject) => {
+      const transaction = db.transaction(['notes', 'binaryDocuments', 'fileNodes'], 'readonly');
+      const notesRequest = transaction.objectStore('notes').getAll();
+      const binariesRequest = transaction.objectStore('binaryDocuments').getAll();
       const nodesRequest = transaction.objectStore('fileNodes').getAll();
       transaction.oncomplete = () => {
-        const document = documentsRequest.result.find((item: { title: string }) => item.title === 'Browser import.md');
+        const document = notesRequest.result.find((item: { path: string }) => item.path === 'Documents/Browser import.md');
         const node = nodesRequest.result.find((item: { path: string }) => item.path === 'Documents/Browser import.md');
-        if (!document) {
-          resolve({ document: undefined, node });
-          return;
-        }
-        void document.content.text().then((contentText: string) => {
-          resolve({ document: { path: document.path, size: document.size, contentText }, node });
-        }, reject);
+        resolve({
+          document: document && { id: document.id, path: document.path, content: document.content },
+          binaryCount: binariesRequest.result.filter((item: { path: string }) => item.path === 'Documents/Browser import.md').length,
+          node,
+        });
       };
       transaction.onerror = () => reject(transaction.error);
     });
   });
   expect(stored.document?.path).toBe('Documents/Browser import.md');
-  expect(stored.document?.size).toBe(Buffer.byteLength('Imported text remains binary-backed'));
-  expect(stored.document?.contentText).toBe('Imported text remains binary-backed');
-  expect(stored.node?.documentId).toBeTruthy();
+  expect(stored.document?.content).toBe('# Imported note\r\n\r\nImported text is a real note');
+  expect(stored.binaryCount).toBe(0);
+  expect(stored.node?.documentId).toBe(stored.document?.id);
 
   await page.reload();
   await expect(page.getByRole('button', { name: 'Browser import.md', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Browser import.md', exact: true }).click();
-  await expect(page.getByTestId('office-document-viewer')).toBeVisible();
+  await expect(page.getByLabel('Назва нотатки')).toHaveValue('Browser import');
+  await expect(page.getByTestId('office-document-viewer')).toHaveCount(0);
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
