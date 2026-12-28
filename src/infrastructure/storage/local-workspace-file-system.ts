@@ -1,5 +1,12 @@
 import type { WorkspaceFileNode, WorkspaceFileSystem, WorkspaceRelocationResult } from '../../core/domain/workspace-file-system';
-import type { BinaryDocumentRecord, DocumentRecord } from '../../core/domain/document-source';
+import {
+  documentVersionOf,
+  sameDocumentVersion,
+  StaleDocumentWriteError,
+  type BinaryDocumentRecord,
+  type DocumentRecord,
+  type DocumentVersion,
+} from '../../core/domain/document-source';
 import type { RemoteFileBaseline } from '../../core/domain/working-tree';
 import type { RemotePathOperation } from '../../core/domain/remote-path-operations';
 import type { DocumentAttachmentRecord } from '../../core/domain/document-source';
@@ -447,6 +454,12 @@ export interface WorkspaceDeletionSnapshot {
   remotePathOperations: RemotePathOperation[];
 }
 
+export interface WorkspaceNoteReplacement {
+  note: DocumentRecord;
+  /** Set only when an explicit import replace converted a binary record. */
+  replacedBinaryId?: string;
+}
+
 /** IndexedDB-backed virtual file system for the local workspace. */
 export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
   async list(repositoryId: string, parentPath = ''): Promise<WorkspaceFileNode[]> {
@@ -574,7 +587,7 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
     const normalized = normalizeWorkspacePath(path);
     return database.transaction('rw', [
       database.fileNodes, database.notes, database.binaryDocuments,
-      database.remoteFiles, database.remotePathOperations,
+      database.remoteFiles, database.remotePathOperations, database.remoteManifests,
     ], async () => {
       const nodes = await database.fileNodes.where('repositoryId').equals(repositoryId).toArray();
       const node = nodes.find(item => item.path === normalized);
@@ -604,10 +617,18 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
         await database.fileNodes.put({ ...node, updatedAt: replaced.updatedAt });
         return replaced;
       }
-      const operations = await database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray();
+      const [operations, baselines, manifests] = await Promise.all([
+        database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray(),
+        database.remoteFiles.where('repositoryId').equals(repositoryId).toArray(),
+        database.remoteManifests.where('repositoryId').equals(repositoryId).toArray(),
+      ]);
       const operation = operations.find(item => item.currentPath === normalized);
-      const baselines = await database.remoteFiles.where('repositoryId').equals(repositoryId).toArray();
-      const baseline = baselines.find(item => item.path === (operation?.sourcePath ?? normalized));
+      const sourcePath = operation?.sourcePath ?? normalized;
+      const baseline = baselines.find(item => item.path === sourcePath);
+      const manifestFile = manifests.flatMap(manifest => manifest.files)
+        .find(file => file.path === sourcePath);
+      const baseSha = baseline?.sha ?? operation?.sha ?? manifestFile?.sha;
+      const baseMode = baseline?.mode ?? operation?.mode ?? manifestFile?.mode;
       const record: BinaryDocumentRecord = {
         id: makeId(),
         repositoryId,
@@ -616,14 +637,121 @@ export class LocalWorkspaceFileSystem implements WorkspaceFileSystem {
         content,
         mediaType: content.type || mediaType || 'application/octet-stream',
         size: content.size,
-        ...(baseline ? { baseSha: baseline.sha, baseMode: baseline.mode } : {}),
-        syncState: baseline ? 'dirty' : 'local',
+        ...(baseSha ? { baseSha } : {}),
+        ...(baseMode ? { baseMode } : {}),
+        syncState: baseSha ? 'dirty' : 'local',
         createdAt: node.createdAt,
         updatedAt: now,
       };
       await database.binaryDocuments.add(record);
       await database.fileNodes.put({ ...node, documentId: record.id, updatedAt: now });
+      if (baseSha && baseMode) {
+        await database.remoteFiles.put({
+          id: baseline?.id ?? `${repositoryId}:${sourcePath}`,
+          repositoryId,
+          path: baseline?.path ?? sourcePath,
+          sha: baseSha,
+          mode: baseMode,
+          documentId: record.id,
+          kind: 'binary',
+        });
+      }
+      if (operation) await database.remotePathOperations.delete(operation.id);
       return record;
+    });
+  }
+
+  /**
+   * Explicit import replace for Markdown. An existing note keeps its id,
+   * attachments, tab identity and GitHub baseline; a legacy binary at the
+   * same .md path is converted only by this explicit replace. Remote-only
+   * notes materialize onto their node with the manifest/operation baseline,
+   * so Working Tree reports a modification (or rename + modification), not
+   * an unrelated addition.
+   */
+  async replaceWorkspaceNote(
+    repositoryId: string,
+    path: string,
+    content: string,
+    expectedVersion?: DocumentVersion,
+  ): Promise<WorkspaceNoteReplacement> {
+    const normalized = normalizeWorkspacePath(path);
+    return database.transaction('rw', [
+      database.fileNodes, database.notes, database.binaryDocuments,
+      database.remoteFiles, database.remotePathOperations, database.remoteManifests,
+      database.workspaceLinkIndex, database.workspaceLinkDependencies,
+      database.workspaceLinkIndexVersions,
+    ], async () => {
+      const nodes = await database.fileNodes.where('repositoryId').equals(repositoryId).toArray();
+      const node = nodes.find(item => item.path === normalized);
+      if (!node || node.kind !== 'file') {
+        throw new Error(`Не вдалося замінити «${normalized}»: файла вже немає на цьому шляху.`);
+      }
+      const [existingNote, existingBinary] = node.documentId
+        ? await Promise.all([
+          database.notes.get(node.documentId),
+          database.binaryDocuments.get(node.documentId),
+        ])
+        : [undefined, undefined];
+      const existing = existingNote ?? existingBinary;
+      if (expectedVersion && (!existing || !sameDocumentVersion(documentVersionOf(existing), expectedVersion))) {
+        if (existing) throw new StaleDocumentWriteError(existing.id, expectedVersion, existing);
+        throw new Error(`Не вдалося замінити «${normalized}»: файл змінився в іншому вікні після перевірки. Нічого не перезаписано.`);
+      }
+      if (existingNote && existingNote.content === content
+        && existingNote.path === normalized
+        && existingNote.title === noteTitleFromPath(normalized)) {
+        return { note: existingNote };
+      }
+
+      const [operations, baselines, manifests] = await Promise.all([
+        database.remotePathOperations.where('repositoryId').equals(repositoryId).toArray(),
+        database.remoteFiles.where('repositoryId').equals(repositoryId).toArray(),
+        database.remoteManifests.where('repositoryId').equals(repositoryId).toArray(),
+      ]);
+      const operation = operations.find(item => item.currentPath === normalized);
+      const sourcePath = operation?.sourcePath ?? normalized;
+      const baseline = baselines.find(item => item.path === sourcePath)
+        ?? (existing ? baselines.find(item => item.documentId === existing.id) : undefined);
+      const manifestFile = manifests
+        .flatMap(manifest => manifest.files)
+        .find(file => file.path === sourcePath);
+      const baseSha = existing?.baseSha ?? baseline?.sha ?? operation?.sha ?? manifestFile?.sha;
+      const baseMode = existing?.baseMode ?? baseline?.mode ?? operation?.mode ?? manifestFile?.mode;
+      const now = Date.now();
+      const note: DocumentRecord = {
+        id: existingNote?.id ?? makeId(),
+        repositoryId,
+        title: noteTitleFromPath(normalized),
+        path: normalized,
+        content,
+        ...(baseSha ? { baseSha } : {}),
+        ...(baseMode ? { baseMode } : {}),
+        syncState: existing?.syncState === 'conflict' ? 'conflict' : baseSha ? 'dirty' : 'local',
+        createdAt: existing?.createdAt ?? node.createdAt,
+        updatedAt: Math.max(now, (existing?.updatedAt ?? 0) + 1),
+      };
+      if (existingBinary) await database.binaryDocuments.delete(existingBinary.id);
+      if (existingNote) await database.notes.put(note);
+      else await database.notes.add(note);
+      await database.fileNodes.put({ ...node, documentId: note.id, updatedAt: note.updatedAt });
+      if (baseSha && baseMode) {
+        await database.remoteFiles.put({
+          id: baseline?.id ?? `${repositoryId}:${sourcePath}`,
+          repositoryId,
+          path: baseline?.path ?? sourcePath,
+          sha: baseSha,
+          mode: baseMode,
+          documentId: note.id,
+          kind: 'note',
+        });
+      }
+      if (operation) await database.remotePathOperations.delete(operation.id);
+      await indexWorkspaceMarkdownNote(note);
+      return {
+        note,
+        ...(existingBinary ? { replacedBinaryId: existingBinary.id } : {}),
+      };
     });
   }
 

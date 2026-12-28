@@ -708,6 +708,122 @@ describe('import replace', () => {
     expect(records.fileNodes.get('remote-1')?.documentId).toBe(replaced.id);
   });
 
+  it('replaces an existing note preserving id, attachments and baseline, with stale CAS writing nothing', async () => {
+    records.fileNodes.set('node-1', { ...remoteNode('node-1', 'docs/note.md'), documentId: 'note-1' });
+    records.notes.set('note-1', {
+      id: 'note-1', repositoryId, title: 'note', path: 'docs/note.md', content: 'old',
+      baseSha: 'sha-old', baseMode: '100644', syncState: 'clean', createdAt: 1, updatedAt: 5,
+    });
+    records.noteAttachments.set('att-1', {
+      id: 'att-1', noteId: 'note-1', name: 'a.png', mediaType: 'image/png', size: 1,
+      content: new Blob(['x']), createdAt: 1, updatedAt: 1,
+    });
+    records.remoteFiles.set('baseline', {
+      id: 'baseline', repositoryId, path: 'docs/note.md', sha: 'sha-old',
+      mode: '100644', documentId: 'note-1', kind: 'note',
+    });
+    const expected = { updatedAt: 5, baseSha: 'sha-old', syncState: 'clean' as const, path: 'docs/note.md' };
+
+    const { note } = await fileSystem.replaceWorkspaceNote(
+      repositoryId, 'docs/note.md', 'new [link](other.md)', expected,
+    );
+
+    expect(note).toMatchObject({
+      id: 'note-1', content: 'new [link](other.md)', baseSha: 'sha-old',
+      baseMode: '100644', syncState: 'dirty', createdAt: 1,
+    });
+    expect(records.noteAttachments.get('att-1')).toMatchObject({ noteId: 'note-1', name: 'a.png' });
+    expect(records.fileNodes.get('node-1')?.documentId).toBe('note-1');
+    expect([...records.workspaceLinkIndex.values()]).toEqual([
+      expect.objectContaining({ path: 'docs/note.md', targets: ['docs/other.md'] }),
+    ]);
+
+    await expect(fileSystem.replaceWorkspaceNote(
+      repositoryId, 'docs/note.md', 'stale overwrite', expected,
+    )).rejects.toThrow('Документ змінено в іншому вікні');
+    expect(records.notes.get('note-1')?.content).toBe('new [link](other.md)');
+  });
+
+  it('explicit Markdown replace converts a legacy binary and preserves its baseline', async () => {
+    records.fileNodes.set('node-1', { ...remoteNode('node-1', 'docs/legacy.md'), documentId: 'binary-1' });
+    records.binaryDocuments.set('binary-1', {
+      id: 'binary-1', repositoryId, title: 'legacy.md', path: 'docs/legacy.md',
+      content: new Blob(['old']), mediaType: 'text/markdown', size: 3,
+      baseSha: 'sha-old', baseMode: '100755', syncState: 'clean', createdAt: 1, updatedAt: 5,
+    });
+    records.remoteFiles.set('baseline', {
+      id: 'baseline', repositoryId, path: 'docs/legacy.md', sha: 'sha-old',
+      mode: '100755', documentId: 'binary-1', kind: 'binary',
+    });
+
+    const result = await fileSystem.replaceWorkspaceNote(
+      repositoryId, 'docs/legacy.md', '# New',
+      { updatedAt: 5, baseSha: 'sha-old', syncState: 'clean', path: 'docs/legacy.md' },
+    );
+
+    expect(result.replacedBinaryId).toBe('binary-1');
+    expect(result.note).toMatchObject({
+      title: 'legacy', content: '# New', baseSha: 'sha-old', baseMode: '100755', syncState: 'dirty',
+    });
+    expect(result.note.id).not.toBe('binary-1');
+    expect(records.binaryDocuments.has('binary-1')).toBe(false);
+    expect(records.fileNodes.get('node-1')?.documentId).toBe(result.note.id);
+    expect(records.remoteFiles.get('baseline')).toMatchObject({
+      documentId: result.note.id, kind: 'note', sha: 'sha-old',
+    });
+  });
+
+  it('materializes remote-only Markdown from the manifest baseline', async () => {
+    records.fileNodes.set('remote-1', remoteNode('remote-1', 'docs/readme.md'));
+    records.remoteManifests.set(manifest.id, manifest);
+
+    const { note } = await fileSystem.replaceWorkspaceNote(
+      repositoryId, 'docs/readme.md', '# Imported',
+    );
+
+    expect(note).toMatchObject({ baseSha: 'sha-a', baseMode: '100644', syncState: 'dirty' });
+    expect(records.fileNodes.get('remote-1')?.documentId).toBe(note.id);
+    expect([...records.remoteFiles.values()]).toEqual([expect.objectContaining({
+      path: 'docs/readme.md', sha: 'sha-a', documentId: note.id, kind: 'note',
+    })]);
+  });
+
+  it('materializes renamed remote-only Markdown onto its original baseline path', async () => {
+    records.fileNodes.set('remote-1', remoteNode('remote-1', 'Archive/readme.md'));
+    records.remoteManifests.set(manifest.id, manifest);
+    records.remotePathOperations.set('op-1', {
+      id: 'op-1', repositoryId, sourcePath: 'docs/readme.md', currentPath: 'Archive/readme.md',
+      sha: 'sha-a', mode: '100644', size: 10, kind: 'note', createdAt: 1, updatedAt: 1,
+    });
+
+    const { note } = await fileSystem.replaceWorkspaceNote(
+      repositoryId, 'Archive/readme.md', '# Imported',
+    );
+
+    expect(note).toMatchObject({ path: 'Archive/readme.md', baseSha: 'sha-a', syncState: 'dirty' });
+    expect(records.remotePathOperations.size).toBe(0);
+    expect([...records.remoteFiles.values()]).toEqual([expect.objectContaining({
+      path: 'docs/readme.md', sha: 'sha-a', documentId: note.id, kind: 'note',
+    })]);
+  });
+
+  it('remote-only binary replace also materializes the manifest baseline', async () => {
+    records.fileNodes.set('remote-1', remoteNode('remote-1', 'docs/report.docx'));
+    records.remoteManifests.set('manifest-binary', {
+      id: 'manifest-binary', repositoryId, branch: 'main', headSha: 'head', capturedAt: 1,
+      files: [{ path: 'docs/report.docx', sha: 'sha-docx', size: 3, mode: '100644', kind: 'binary' }],
+    });
+
+    const replaced = await fileSystem.replaceWorkspaceFile(
+      repositoryId, 'docs/report.docx', new Blob(['new']), 'application/octet-stream',
+    );
+
+    expect(replaced).toMatchObject({ baseSha: 'sha-docx', syncState: 'dirty' });
+    expect([...records.remoteFiles.values()]).toEqual([expect.objectContaining({
+      path: 'docs/report.docx', sha: 'sha-docx', documentId: replaced.id, kind: 'binary',
+    })]);
+  });
+
   it('refuses to convert a note', async () => {
     records.fileNodes.set('node-1', { ...remoteNode('node-1', 'docs/note.md'), documentId: 'note-1' });
     records.notes.set('note-1', { id: 'note-1', repositoryId, path: 'docs/note.md' });

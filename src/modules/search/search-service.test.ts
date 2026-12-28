@@ -90,6 +90,21 @@ describe('workspace-scoped document search', () => {
     expect(report.results[0].snippet).toBe('docs/agent.md');
   });
 
+  it('does not index sensitive Markdown note content and purges a stale cache entry', async () => {
+    records.set('env-note', {
+      id: 'env-note', repositoryId: 'local-workspace', documentType: 'note',
+      title: '.env', path: '.env.md', format: 'markdown', text: 'needle secret',
+      grams: [], workspaceGrams: [], sourceUpdatedAt: 1,
+    });
+    const report = await searchWorkspaceDocuments('local-workspace', [
+      { ...note('env-note', 'local-workspace', 'needle secret'), title: '.env', path: '.env.md' },
+      note('public', 'local-workspace', 'needle public'),
+    ], 'needle');
+    expect(report.results.map(result => result.documentId)).toEqual(['public']);
+    expect(report.skipped).toContainEqual({ reason: 'sensitive', count: 1, examples: ['.env.md'] });
+    expect(records.has('env-note')).toBe(false);
+  });
+
   it('finds a remote-only file by path before it is ever opened', async () => {
     const report = await searchWorkspaceDocuments('github:owner/repo#main', [], 'agent', undefined, [
       { id: 'node-1', repositoryId: 'github:owner/repo#main', path: 'docs/agent.md', name: 'agent.md', kind: 'file' },
