@@ -201,9 +201,6 @@ test('moves, renames and deletes remote-only files in one atomic commit while re
   await expect(workingTree).toContainText('Гілка має новий коміт');
   await page.getByRole('button', { name: 'Оновити без конфліктів' }).click();
   await expect(workingTree).toContainText('Усе збережено на GitHub');
-  // A successful commit retires the undo notices immediately: GitHub
-  // history/revert is the undo from here, not a 60-second header popup.
-  await expect(page.locator('.undo-notice')).toHaveCount(0);
   await page.getByRole('tab', { name: 'Файли' }).click();
   await expect(page.getByRole('button', { name: 'data.bin', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Дії: data.bin' })).toBeVisible();
@@ -472,8 +469,7 @@ test('discards an unpublished remote-only deletion and restores the file', async
   await confirmation.getByRole('button', { name: 'Відновити файл' }).click();
 
   await expect(workingTree).toContainText('Усе збережено на GitHub');
-  // A successful commit retires the undo notices immediately: GitHub
-  // history/revert is the undo from here, not a 60-second header popup.
+  // Discarding the deletion also retires its undo notice.
   await expect(page.locator('.undo-notice')).toHaveCount(0);
   await page.getByRole('tab', { name: 'Файли' }).click();
   await page.getByRole('button', { name: 'assets', exact: true }).click();

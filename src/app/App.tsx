@@ -2111,6 +2111,9 @@ export function App() {
       setNotes(refreshedNotes.filter(note => note.repositoryId === activeRepositoryId));
       await refreshFileNodes();
       await refreshWorkingTree(() => readWorkingTree(activeRepositoryId)).catch(() => undefined);
+      // Discarding the change makes its undo notice obsolete too.
+      clearCommittedUndoEntries(activeRepositoryId,
+        change.previousPath ? [change.path, change.previousPath] : [change.path]);
       setWorkingTreeNotice(change.kind === 'deleted'
         ? `Файл «${change.path}» відновлено з GitHub.`
         : `Зміну «${change.path}» скасовано.`);
