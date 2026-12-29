@@ -2159,7 +2159,7 @@ export function App() {
 
   const { selectLocalWorkspace, connectGitHubRepository } = applicationController.repository;
   const { logout } = applicationController;
-  const { inspectRemoteRepository, refreshRemoteRepository, resolveRemoteConflict } = applicationController.remote;
+  const { refreshRemoteRepository, resolveRemoteConflict } = applicationController.remote;
 
   const createWorkingTreeCommit = applicationController.githubCommits.createWorkingTreeCommit;
 
@@ -2456,7 +2456,6 @@ export function App() {
           remoteChecked: Boolean(remoteInspection),
           remoteChecking,
           remoteError: remoteCheckError,
-          onCheckRemote: () => void inspectRemoteRepository(),
           onRefreshRemote: () => void refreshRemoteRepository(),
           onResolveRemoteChange: (change, resolution) => void resolveRemoteConflict(change, resolution),
           resolvingRemoteChangeId,

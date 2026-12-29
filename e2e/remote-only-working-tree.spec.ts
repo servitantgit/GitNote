@@ -197,9 +197,13 @@ test('moves, renames and deletes remote-only files in one atomic commit while re
     { path: 'data.bin', type: 'blob', sha: 'binary-blob', size: binaryBytes.length, mode: '100644' },
     { path: 'assets/renamed.bin', type: 'blob', sha: 'rename-blob', size: 3, mode: '100644' },
   ];
-  await page.getByRole('button', { name: 'Перевірити GitHub' }).click();
-  await expect(workingTree).toContainText('Гілка має новий коміт');
-  await page.getByRole('button', { name: 'Оновити без конфліктів' }).click();
+  // No manual check button: connectivity returning triggers the automatic
+  // check, which absorbs the new head with the same file set by itself.
+  await expect(page.getByRole('button', { name: 'Перевірити GitHub' })).toHaveCount(0);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('offline'));
+    window.dispatchEvent(new Event('online'));
+  });
   await expect(workingTree).toContainText('Усе збережено на GitHub');
   await page.getByRole('tab', { name: 'Файли' }).click();
   await expect(page.getByRole('button', { name: 'data.bin', exact: true })).toBeVisible();

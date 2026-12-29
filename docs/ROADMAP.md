@@ -176,7 +176,7 @@ Markdown — один із форматів, а CodeMirror 6 — редакто�
 - вибір GitHub repository/branch;
 - branch-scoped робочі простори;
 - manifest дерева;
-- Working Tree, commit preview, явний Commit;
+- Working Tree, явний Commit;
 - історія комітів лише для читання;
 - explicit refresh і явне вирішення конфліктів;
 - захист від stale HEAD і non-fast-forward;

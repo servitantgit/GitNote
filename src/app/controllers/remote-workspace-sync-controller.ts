@@ -328,7 +328,7 @@ export function createRemoteWorkspaceSyncController(dependencies: RemoteWorkspac
       }
     } catch (error) {
       // Automatic checks must never trap the user or hide the local workspace.
-      // The cached tree stays usable and manual «Перевірити GitHub» remains.
+      // The cached tree stays usable and the next automatic check retries.
       dependencies.setRemoteCheckError(error instanceof Error ? error.message : 'Не вдалося автоматично перевірити GitHub.');
     } finally {
       dependencies.setRemoteChecking(false);
