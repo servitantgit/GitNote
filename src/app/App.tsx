@@ -24,6 +24,7 @@ import {
 import { DEFAULT_PREFERENCES, type AppPreferences } from '../modules/settings/preferences';
 import type { WorkspaceActionDialogRequest, WorkspaceActionDialogResult, WorkspaceActionDialogProgressRequest, WorkspaceRenameDialogResult } from '../modules/workspace/WorkspaceActionDialog';
 import type { GitHubRepositorySelection } from '../modules/github/GitHubConnectionDialog';
+import { gitBlobSha } from '../core/domain/git-blob-sha';
 import { documentVersionOf, StaleDocumentWriteError, type BinaryDocumentRecord, type DocumentRecord, type DocumentVersion } from '../core/domain/document-source';
 import { githubRepositoryCanPush, projectLocalWorkspaceSnapshot, type WorkspaceSnapshot } from '../core/domain/workspace';
 import type { ApplicationStartupResult } from './controllers/application-startup';
@@ -196,6 +197,11 @@ export function App() {
     dirtyNoteIds,
     dirtyTitleNoteIds,
     markContentDirty,
+    captureCleanContent,
+    getCleanContent,
+    getDirtyGeneration,
+    clearContentDirty,
+    hasPending,
     clearDirty,
     scheduleAutosave,
     flushSave,
@@ -742,10 +748,20 @@ export function App() {
 
   const writeNoteWithCas = useCallback(async (note: DocumentRecord): Promise<void> => {
     const expected = getPersistedVersion(note.id) ?? documentVersionOf(note);
+    // An autosave snapshot can be superseded while it waits: the user typed
+    // back to the clean baseline and content dirtiness was already cleared.
+    // Writing the intermediate snapshot would resurrect the phantom change
+    // in storage, so write the current content as the clean baseline.
+    const latest = notesRef.current.find(item => item.id === note.id);
+    const returnedToBaseline = Boolean(latest && latest.content !== note.content
+      && !dirtyNoteIds.current.has(note.id)
+      && latest.syncState !== 'dirty' && latest.syncState !== 'conflict'
+      && getCleanContent(note.id) === latest.content);
     try {
       const result = await documentSource.writeNote(note.id, {
-        content: dirtyNoteIds.current.has(note.id) ? note.content : undefined,
+        content: dirtyNoteIds.current.has(note.id) ? note.content : returnedToBaseline ? latest!.content : undefined,
         title: dirtyTitleNoteIds.current.has(note.id) ? note.title : undefined,
+        cleanBaseline: returnedToBaseline || undefined,
       }, expected);
       rememberPersistedVersion(note.id, result.version, true);
     } catch (error) {
@@ -761,7 +777,70 @@ export function App() {
       }
       throw error;
     }
-  }, [dirtyNoteIds, dirtyTitleNoteIds, enqueueStaleConflict, getPersistedVersion, pauseNoteSave, rememberPersistedVersion]);
+  }, [dirtyNoteIds, dirtyTitleNoteIds, enqueueStaleConflict, getCleanContent, getPersistedVersion, pauseNoteSave, rememberPersistedVersion]);
+
+
+  // Persist "content is back at the committed baseline" so a reload does not
+  // resurrect the phantom modified state autosave may have stored for the
+  // intermediate edit. Guarded by the dirty generation: typing again before
+  // this lands makes the clean write obsolete and it must not clear anything.
+  const persistReturnedToBaseline = useCallback(async (note: DocumentRecord, generation: number) => {
+    const stillBaseline = () => {
+      const latest = notesRef.current.find(item => item.id === note.id);
+      return latest?.content === note.content
+        && !dirtyNoteIds.current.has(note.id)
+        && getDirtyGeneration(note.id) === generation;
+    };
+    try {
+      // Let the render that cleared dirtiness land first: notesRef still
+      // holds the intermediate edit in the same tick as the editor event.
+      await new Promise(resolve => window.setTimeout(resolve, 0));
+      let expected = getPersistedVersion(note.id) ?? documentVersionOf(note);
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (!stillBaseline()) return;
+        try {
+          const result = await documentSource.writeNote(note.id, {
+            content: note.content,
+            cleanBaseline: true,
+          }, expected);
+          rememberPersistedVersion(note.id, result.version, true);
+          if (stillBaseline()) setSaveState(current => current === 'loading' ? current : hasPending() ? 'pending' : 'saved');
+          return;
+        } catch (error) {
+          if (!(error instanceof StaleDocumentWriteError) || !error.current || attempt === 2) throw error;
+          // Autosave of the intermediate edit landed first; retry against
+          // the stored version it produced, still writing the baseline.
+          expected = documentVersionOf(error.current as DocumentRecord);
+          rememberPersistedVersion(note.id, expected, true);
+        }
+      }
+    } catch (error) {
+      if (stillBaseline()) {
+        setSaveState('error');
+        setStorageError(error instanceof Error ? error.message : 'Не вдалося зберегти нотатку.');
+      }
+    }
+  }, [dirtyNoteIds, getDirtyGeneration, getPersistedVersion, hasPending, rememberPersistedVersion, setSaveState, setStorageError]);
+
+  // Heal phantom dirty notes stored before this fix (or by an intermediate
+  // autosave): content whose Git blob SHA equals the committed baseline is
+  // clean, whatever the stored syncState says. Conflict is never healed.
+  const healPhantomDirtyNotes = useCallback((loaded: DocumentRecord[]) => {
+    for (const note of loaded) {
+      if (note.syncState !== 'dirty' || !note.baseSha) continue;
+      void gitBlobSha(note.content).then(async sha => {
+        if (sha !== note.baseSha) return;
+        const latest = notesRef.current.find(item => item.id === note.id);
+        if (!latest || latest.content !== note.content || latest.syncState !== 'dirty'
+          || dirtyNoteIds.current.has(note.id)) return;
+        captureCleanContent(note.id, note.content);
+        setNotes(current => current.map(item => item.id === note.id && item.content === note.content
+          ? { ...item, syncState: 'clean' as const }
+          : item));
+        await persistReturnedToBaseline({ ...note, syncState: 'clean' }, getDirtyGeneration(note.id));
+      }).catch(() => undefined);
+    }
+  }, [captureCleanContent, dirtyNoteIds, getDirtyGeneration, persistReturnedToBaseline]);
 
   const setLinkRewriteProgress = useCallback((progress: RemoteMarkdownLinkRewriteProgress | null) => {
     if (!progress) {
@@ -871,9 +950,10 @@ export function App() {
   }, []);
   const handleStartupLoaded = useCallback((result: ApplicationStartupResult) => {
     setNotes(result.notes);
+    healPhantomDirtyNotes(result.notes);
     setFileNodes(result.fileNodes);
     setBinaryDocumentRecords(result.binaryDocumentRecords);
-  }, []);
+  }, [healPhantomDirtyNotes]);
   const handleStartupError = useCallback((error: unknown) => {
     setStorageError(error instanceof Error ? error.message : 'Не вдалося відкрити локальне сховище.');
     setSaveState('error');
@@ -2033,8 +2113,33 @@ export function App() {
     const noteId = activeNoteIdRef.current;
     if (!noteId) return;
     const before = notesRef.current.find(note => note.id === noteId);
-    if (before?.content === content) return;
-    markContentDirty(noteId, before ? documentVersionOf(before) : undefined);
+    if (!before || before.content === content) return;
+    // First edit of a burst from a clean state fixes the baseline content;
+    // later keystrokes compare against it, not only against the previous
+    // editor state. A note loaded already dirty has no captured baseline
+    // here: startup healing by Git blob SHA covers the phantom case.
+    if (!dirtyNoteIds.current.has(noteId)
+      && (before.syncState === 'clean' || before.syncState === 'local')) {
+      captureCleanContent(noteId, before.content);
+    }
+    if (before.syncState !== 'conflict' && getCleanContent(noteId) === content) {
+      // Typed back to exactly the baseline: not a change. Clear content
+      // dirtiness (title dirtiness stays separate), restore the clean
+      // syncState so Working Tree and the save button agree, and persist
+      // the clean state autosave may have overwritten with the edit.
+      clearContentDirty(noteId);
+      const restored: DocumentRecord = {
+        ...before,
+        content,
+        syncState: before.repositoryId === LOCAL_REPOSITORY_ID || !before.baseSha ? 'local' : 'clean',
+        updatedAt: Date.now(),
+      };
+      setNotes(current => current.map(note => note.id === noteId ? restored : note));
+      setSaveState('pending');
+      void persistReturnedToBaseline(restored, getDirtyGeneration(noteId));
+      return;
+    }
+    markContentDirty(noteId, documentVersionOf(before));
     setNotes(current => current.map(note => note.id === noteId
       ? {
         ...note,
@@ -2045,7 +2150,7 @@ export function App() {
         updatedAt: Date.now(),
       }
       : note));
-  }, [markContentDirty]);
+  }, [captureCleanContent, clearContentDirty, dirtyNoteIds, getCleanContent, getDirtyGeneration, markContentDirty, persistReturnedToBaseline, setSaveState]);
 
   const handleScrollPositionChange = useCallback((documentId: string, position: DocumentScrollPosition) => {
     if (!notes.some(note => note.id === documentId)) return;

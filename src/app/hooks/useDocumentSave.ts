@@ -12,6 +12,11 @@ export function useDocumentSave() {
   const dirtyTitleNoteIds = useRef(new Set<string>());
   const dirtyGenerations = useRef(new Map<string, number>());
   const persistedVersions = useRef(new Map<string, DocumentVersion>());
+  // Content as of the last clean state, captured before the first edit of a
+  // burst. Typing back to exactly this text is not a change: the editor
+  // compares against it and clears content dirtiness instead of leaving a
+  // phantom modified file whose diff is empty.
+  const cleanContentBaselines = useRef(new Map<string, string>());
   const [pausedNoteIds, setPausedNoteIds] = useState<ReadonlySet<string>>(new Set());
   const pausedNoteIdsRef = useRef<ReadonlySet<string>>(new Set());
   const [documentStatuses, setDocumentStatuses] = useState<Record<string, DocumentWorkflowStatus>>({});
@@ -78,6 +83,19 @@ export function useDocumentSave() {
     dirtyTitleNoteIds.current.add(id);
     transitionDocument(id, { type: 'edit' });
   }, [capturePersistedVersion, transitionDocument]);
+  const captureCleanContent = useCallback((id: string, content: string) => {
+    cleanContentBaselines.current.set(id, content);
+  }, []);
+  const getCleanContent = useCallback((id: string) => cleanContentBaselines.current.get(id), []);
+  const getDirtyGeneration = useCallback((id: string) => dirtyGenerations.current.get(id) ?? 0, []);
+  /** Content returned to the clean baseline: clear only content dirtiness. */
+  const clearContentDirty = useCallback((id: string) => {
+    dirtyNoteIds.current.delete(id);
+    // Invalidate any autosave snapshot of the intermediate edit still in
+    // flight, so its completion cannot resurrect the phantom change.
+    dirtyGenerations.current.set(id, (dirtyGenerations.current.get(id) ?? 0) + 1);
+    if (!dirtyTitleNoteIds.current.has(id)) transitionDocument(id, { type: 'save-success' });
+  }, [transitionDocument]);
   const clearDirty = useCallback((id: string) => {
     dirtyNoteIds.current.delete(id);
     dirtyTitleNoteIds.current.delete(id);
@@ -192,6 +210,10 @@ export function useDocumentSave() {
     dirtyTitleNoteIds,
     markContentDirty,
     markTitleDirty,
+    captureCleanContent,
+    getCleanContent,
+    getDirtyGeneration,
+    clearContentDirty,
     capturePersistedVersion,
     rememberPersistedVersion,
     getPersistedVersion,

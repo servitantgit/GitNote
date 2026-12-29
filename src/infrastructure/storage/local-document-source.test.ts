@@ -60,6 +60,25 @@ describe('LocalIndexedDbDocumentSource compare-and-swap', () => {
     expect(result.version.baseSha).toBe('sha-old');
   });
 
+  it('returns to clean when the caller verified content equals the baseline', async () => {
+    const dirty = { ...baseNote, content: 'originalx', syncState: 'dirty' as const, updatedAt: 11 };
+    const { db, noteRows } = fakeDatabase([dirty]);
+    const source = new LocalIndexedDbDocumentSource(db);
+    const result = await source.writeNote('note-1',
+      { content: 'original', cleanBaseline: true }, documentVersionOf(dirty));
+    expect(noteRows.get('note-1')).toMatchObject({ content: 'original', baseSha: 'sha-old', syncState: 'clean' });
+    expect(result.version.syncState).toBe('clean');
+  });
+
+  it('never clears conflict through a clean-baseline write', async () => {
+    const conflict = { ...baseNote, content: 'originalx', syncState: 'conflict' as const, updatedAt: 11 };
+    const { db, noteRows } = fakeDatabase([conflict]);
+    const source = new LocalIndexedDbDocumentSource(db);
+    await source.writeNote('note-1',
+      { content: 'original', cleanBaseline: true }, documentVersionOf(conflict));
+    expect(noteRows.get('note-1')).toMatchObject({ content: 'original', syncState: 'conflict' });
+  });
+
   it('rejects a stale window without touching content or rolling back baseSha', async () => {
     // Another window edited and committed: newer content, new baseline, clean.
     const committed = { ...baseNote, content: 'newer', baseSha: 'sha-new', syncState: 'clean' as const, updatedAt: 20 };

@@ -35,7 +35,7 @@ export class LocalIndexedDbDocumentSource implements MutableDocumentSource {
 
   async writeNote(
     id: string,
-    updates: { content?: string; title?: string },
+    updates: { content?: string; title?: string; cleanBaseline?: boolean },
     expected: DocumentVersion,
   ): Promise<DocumentWriteResult> {
     const db = this.database;
@@ -53,7 +53,11 @@ export class LocalIndexedDbDocumentSource implements MutableDocumentSource {
       note.title = noteTitleFromPath(note.path, updates.title ?? note.title);
       // baseSha belongs to the stored record: a stale window must never roll
       // back the baseline another window committed.
-      note.syncState = note.syncState === 'conflict' ? 'conflict' : note.baseSha ? 'dirty' : 'local';
+      note.syncState = note.syncState === 'conflict'
+        ? 'conflict'
+        : updates.cleanBaseline
+          ? (note.baseSha ? 'clean' : 'local')
+          : note.baseSha ? 'dirty' : 'local';
       note.updatedAt = Math.max(Date.now(), note.updatedAt + 1);
       await db.notes.put(note);
       if (db === database) await indexWorkspaceMarkdownNote(note);
