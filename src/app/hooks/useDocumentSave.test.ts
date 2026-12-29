@@ -28,6 +28,28 @@ describe('useDocumentSave', () => {
   });
 
 
+  it('captures the clean baseline and clears only content dirtiness on return to it', () => {
+    const { result } = renderHook(() => useDocumentSave());
+    act(() => {
+      result.current.captureCleanContent('note-a', 'original');
+      result.current.markContentDirty('note-a');
+      result.current.markTitleDirty('note-a');
+    });
+    expect(result.current.getCleanContent('note-a')).toBe('original');
+    const generation = result.current.getDirtyGeneration('note-a');
+
+    act(() => result.current.clearContentDirty('note-a'));
+
+    expect([...result.current.dirtyNoteIds.current]).toEqual([]);
+    // Title dirtiness is a separate state and survives.
+    expect([...result.current.dirtyTitleNoteIds.current]).toEqual(['note-a']);
+    expect(result.current.hasPending()).toBe(true);
+    // The generation moved, invalidating an in-flight intermediate autosave.
+    expect(result.current.getDirtyGeneration('note-a')).toBeGreaterThan(generation);
+    // Baseline stays captured for the next edit burst.
+    expect(result.current.getCleanContent('note-a')).toBe('original');
+  });
+
   it('owns the debounced autosave lifecycle and marks documents saved', async () => {
     vi.useFakeTimers();
     const { result } = renderHook(() => useDocumentSave());

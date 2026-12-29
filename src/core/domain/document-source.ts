@@ -95,7 +95,16 @@ export interface MutableDocumentSource extends DocumentSource {
   /** Content and title in one compare-and-swap write. */
   writeNote(
     id: string,
-    updates: { content?: string; title?: string },
+    updates: {
+      content?: string;
+      title?: string;
+      /**
+       * The caller verified the content equals the committed baseline
+       * (captured clean content or matching Git blob SHA), so the stored
+       * record returns to clean instead of dirty. Conflict is never cleared.
+       */
+      cleanBaseline?: boolean;
+    },
     expected: DocumentVersion,
   ): Promise<DocumentWriteResult>;
 }
