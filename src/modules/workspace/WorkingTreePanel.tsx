@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowRightLeft, FilePlus2, Pencil, Trash2, X } from 'lucide-react';
 import type { WorkingTreeChange } from '../../core/domain/working-tree';
 import type { RemoteConflictResolution, RemoteRepositoryChange } from '../../core/domain/remote-repository';
@@ -26,7 +26,6 @@ interface Props {
   remoteChecked?: boolean;
   remoteChecking?: boolean;
   remoteError?: string | null;
-  onCheckRemote?: () => void;
   onRefreshRemote?: () => void;
   onResolveRemoteChange?: (change: RemoteRepositoryChange, resolution: RemoteConflictResolution) => void;
   resolvingRemoteChangeId?: string | null;
@@ -41,71 +40,6 @@ function changeLabel(change: WorkingTreeChange): string {
   if (change.kind === 'modified') return 'Змінено';
   if (change.kind === 'deleted') return 'Видалено';
   return change.modifiedAfterRename ? 'Переміщено та змінено' : 'Перейменовано';
-}
-
-interface CommitPreviewProps {
-  changes: WorkingTreeChange[];
-  onClose: () => void;
-}
-
-function CommitPreviewDialog({ changes, onClose }: CommitPreviewProps) {
-  const dialogRef = useModalDialog<HTMLElement>();
-  const closeOnBackdrop = (event: MouseEvent<HTMLDivElement>) => {
-    if (event.target === event.currentTarget) onClose();
-  };
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') onClose();
-  };
-
-  return (
-    <div className="commit-preview-backdrop" onMouseDown={closeOnBackdrop} onKeyDown={handleKeyDown}>
-      <section ref={dialogRef} className="commit-preview-dialog" role="dialog" aria-modal="true"
-        aria-labelledby="commit-preview-title" tabIndex={-1}>
-        <header className="commit-preview-header">
-          <div>
-            <strong id="commit-preview-title">Попередній перегляд коміту</strong>
-            <span>{changes.length} {changes.length === 1 ? 'зміна' : 'змін'}</span>
-          </div>
-          <button type="button" className="icon-button" aria-label="Закрити вікно" onClick={onClose}><X size={18} /></button>
-        </header>
-        <div className="commit-preview-content">
-          <p className="commit-preview-notice">Ці операції увійдуть до одного коміту. Це лише перегляд: GitHub і віддалений репозиторій не змінюються.</p>
-          <ul className="commit-preview-list">
-            {changes.map(change => (
-              <li key={change.id} className={`commit-preview-item ${change.kind}`}>
-                <span className="commit-preview-status">
-                  {change.kind === 'added' ? <FilePlus2 size={15} />
-                    : change.kind === 'modified' ? <Pencil size={15} />
-                      : change.kind === 'deleted' ? <Trash2 size={15} />
-                        : <ArrowRightLeft size={15} />}
-                </span>
-                <span className="commit-preview-entry">
-                  <strong>{change.kind === 'added' ? 'Додати'
-                    : change.kind === 'modified' ? 'Оновити'
-                      : change.kind === 'deleted' ? 'Видалити' : 'Перемістити'}</strong>
-                  {change.kind === 'renamed' && change.previousPath ? (
-                    <span className="commit-preview-move">
-                      <span title={change.previousPath}>{change.previousPath}</span>
-                      <span aria-hidden="true">→</span>
-                      <span title={change.path}>{change.path}</span>
-                    </span>
-                  ) : <span className="commit-preview-path" title={change.path}>{change.path}</span>}
-                  {change.kind === 'renamed' && (
-                    <span className="commit-preview-detail">
-                      {change.modifiedAfterRename ? 'Новий вміст буде записано за новим шляхом' : 'Буде використано наявний Git blob'}
-                    </span>
-                  )}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <footer className="commit-preview-footer">
-          <button type="button" className="secondary" onClick={onClose}>Закрити</button>
-        </footer>
-      </section>
-    </div>
-  );
 }
 
 function ChangeDiffDialog({ change, onLoadDiff, onClose }: { change: WorkingTreeChange; onLoadDiff: NonNullable<Props['onLoadDiff']>; onClose: () => void }) {
@@ -185,8 +119,7 @@ function ConflictDiffDialog({ change, onLoadConflictDiff, onResolve, onClose }: 
   );
 }
 
-export function WorkingTreePanel({ changes, unsavedDocuments = [], onSaveUnsavedDocument, changeCount, loading = false, error = null, notice = null, committing = false, onCommit, onShowHistory, remoteChanges = [], remoteHeadChanged = false, remoteChecked = false, remoteChecking = false, remoteError = null, onCheckRemote, onRefreshRemote, onResolveRemoteChange, resolvingRemoteChangeId = null, onLoadDiff, onLoadConflictDiff, onDiscardChange, discardingChangeId = null }: Props) {
-  const [previewOpen, setPreviewOpen] = useState(false);
+export function WorkingTreePanel({ changes, unsavedDocuments = [], onSaveUnsavedDocument, changeCount, loading = false, error = null, notice = null, committing = false, onCommit, onShowHistory, remoteChanges = [], remoteHeadChanged = false, remoteChecked = false, remoteChecking = false, remoteError = null, onRefreshRemote, onResolveRemoteChange, resolvingRemoteChangeId = null, onLoadDiff, onLoadConflictDiff, onDiscardChange, discardingChangeId = null }: Props) {
   const [diffChange, setDiffChange] = useState<WorkingTreeChange | null>(null);
   const [conflictChange, setConflictChange] = useState<RemoteRepositoryChange | null>(null);
   const added = changes.filter(change => change.kind === 'added').length;
@@ -202,11 +135,9 @@ export function WorkingTreePanel({ changes, unsavedDocuments = [], onSaveUnsaved
           <strong>Зміни, ще не збережені на GitHub</strong>
           <div className="working-tree-actions">
             {onShowHistory && <button type="button" className="working-tree-preview-button" disabled={committing} onClick={onShowHistory}>Історія</button>}
-            {onCheckRemote && <button type="button" className="working-tree-preview-button" disabled={remoteChecking || committing} onClick={onCheckRemote}>{remoteChecking ? 'Перевірка…' : 'Перевірити GitHub'}</button>}
             {onRefreshRemote && (remoteChanges.some(change => !change.conflictsWithLocal) || (remoteHeadChanged && remoteChanges.length === 0)) && <button type="button" className="working-tree-preview-button" disabled={remoteChecking || committing} onClick={onRefreshRemote}>{remoteChecking ? 'Оновлення…' : 'Оновити без конфліктів'}</button>}
             <span className={totalCount ? 'working-tree-count has-changes' : 'working-tree-count'} aria-label={`Кількість змін: ${totalCount}`}>{totalCount}</span>
             {changes.length > 0 && <>
-              <button type="button" className="working-tree-preview-button" onClick={() => setPreviewOpen(true)}>Попередній перегляд коміту</button>
               <button type="button" className="working-tree-commit-button" disabled={committing || loading || !onCommit}
                 onClick={onCommit}>{committing ? 'Збереження на GitHub…' : 'Зберегти всі зміни на GitHub'}</button>
             </>}
@@ -333,7 +264,6 @@ export function WorkingTreePanel({ changes, unsavedDocuments = [], onSaveUnsaved
           </section>
         )}
       </section>
-      {previewOpen && <CommitPreviewDialog changes={changes} onClose={() => setPreviewOpen(false)} />}
       {diffChange && onLoadDiff && <ChangeDiffDialog change={diffChange} onLoadDiff={onLoadDiff} onClose={() => setDiffChange(null)} />}
       {conflictChange && onLoadConflictDiff && <ConflictDiffDialog change={conflictChange} onLoadConflictDiff={onLoadConflictDiff} onResolve={onResolveRemoteChange} onClose={() => setConflictChange(null)} />}
     </>

@@ -131,15 +131,18 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
     { path: 'remote-only.md', type: 'blob', sha: 'added-v1', size: Buffer.byteLength(contents['added-v1']), mode: '100644' },
   ];
   await page.getByRole('tab', { name: 'Git' }).click();
-  await page.getByRole('button', { name: 'Перевірити GitHub' }).click();
+  // No manual check button: connectivity returning triggers the automatic
+  // check, which applies safe changes and leaves overlaps as conflicts.
+  await expect(page.getByRole('button', { name: 'Перевірити GitHub' })).toHaveCount(0);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('offline'));
+    window.dispatchEvent(new Event('online'));
+  });
+  await expect(page.getByTestId('working-tree-panel')).toContainText('Конфліктів: 2');
   const panel = page.getByTestId('remote-changes');
   await expect(panel).toContainText('README.md');
+  await expect(panel).toContainText('second.md');
   await expect(panel).toContainText('Конфлікт із локальними змінами');
-  await expect(panel).toContainText('clean.md');
-  await expect(panel).toContainText('deleted.md');
-  await expect(panel).toContainText('remote-only.md');
-  await page.getByRole('button', { name: 'Оновити без конфліктів' }).click();
-  await expect(page.getByTestId('working-tree-panel')).toContainText('Конфліктів: 2');
 
   const state = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -169,14 +172,13 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
   expect(state.notes.find(note => note.path === 'clean.md')).toMatchObject({
     content: '# Clean v2', baseSha: 'clean-v2', syncState: 'clean',
   });
-  expect(state.notes.find(note => note.path === 'remote-only.md')).toMatchObject({
-    content: '# Added remotely', baseSha: 'added-v1', syncState: 'clean',
-  });
+  // The automatic check adds the remote file lazily through the manifest;
+  // its body is not materialized until opened.
+  expect(state.notes.some(note => note.path === 'remote-only.md')).toBe(false);
   expect(state.notes.some(note => note.path === 'deleted.md')).toBe(false);
   expect(state.baseline).toEqual(expect.arrayContaining([
     expect.objectContaining({ path: 'README.md', sha: 'readme-v1' }),
     expect.objectContaining({ path: 'clean.md', sha: 'clean-v2' }),
-    expect.objectContaining({ path: 'remote-only.md', sha: 'added-v1' }),
   ]));
   expect(state.baseline.some(file => file.path === 'deleted.md')).toBe(false);
 
@@ -226,7 +228,6 @@ test('refresh applies non-conflicting GitHub changes and preserves local conflic
     expect.objectContaining({ path: 'README.md', sha: 'readme-v2' }),
     expect.objectContaining({ path: 'second.md', sha: 'second-v2' }),
     expect.objectContaining({ path: 'clean.md', sha: 'clean-v2' }),
-    expect.objectContaining({ path: 'remote-only.md', sha: 'added-v1' }),
   ]));
   await expect(page.getByTestId('remote-changes')).toContainText('0');
   await page.getByRole('tab', { name: 'Історія', exact: true }).click();

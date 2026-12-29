@@ -190,18 +190,6 @@
   font-size: 12px;
   line-height: 1.5;
 }
-.commit-preview-list { display: flex; flex-direction: column; gap: 9px; margin: 0; padding: 0; list-style: none; }
-.commit-preview-item { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px; }
-.commit-preview-status { display: grid; place-items: center; flex: none; width: 18px; height: 20px; color: var(--muted); }
-.commit-preview-item.added .commit-preview-status { color: var(--success, #36865b); }
-.commit-preview-item.modified .commit-preview-status { color: var(--accent); }
-.commit-preview-item.deleted .commit-preview-status { color: var(--danger); }
-.commit-preview-entry { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 12px; }
-.commit-preview-entry > strong { font-size: 11px; }
-.commit-preview-path, .commit-preview-move { overflow-wrap: anywhere; color: var(--text); }
-.commit-preview-move { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.commit-preview-move > span:nth-child(2) { color: var(--muted); }
-.commit-preview-detail { color: var(--muted); font-size: 10px; }
 .commit-preview-footer { display: flex; justify-content: flex-end; padding: 12px 18px; border-top: 1px solid var(--border); }
 .commit-preview-footer button {
   min-height: 33px;

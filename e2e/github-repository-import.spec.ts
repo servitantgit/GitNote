@@ -247,12 +247,9 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
   await page.getByRole('tab', { name: 'Git' }).click();
   await expect(page.getByTestId('working-tree-panel')).toContainText('Змінено');
   await expect(page.getByTestId('working-tree-panel')).toContainText('README.md');
-  await page.getByRole('button', { name: 'Попередній перегляд коміту' }).click();
-  const firstPreview = page.getByRole('dialog', { name: 'Попередній перегляд коміту' });
-  await expect(firstPreview).toContainText('Оновити');
-  await expect(firstPreview).toContainText('README.md');
-  await expect(firstPreview).toContainText('GitHub і віддалений репозиторій не змінюються');
-  await firstPreview.getByRole('button', { name: 'Закрити', exact: true }).click();
+  // The Working Tree list itself is the commit review; no preview dialog.
+  await expect(page.getByRole('button', { name: 'Попередній перегляд коміту' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Перевірити GitHub' })).toHaveCount(0);
 
   remoteHead = 'remote-head-2';
   remoteTree = 'remote-tree-2';
@@ -264,13 +261,17 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
     { path: 'large.bin', type: 'blob', sha: 'large-blob', size: 60 * 1024 * 1024, mode: '100644' },
   ];
   const writesBeforeRemoteCheck = gitWrites.length;
-  await page.getByRole('button', { name: 'Перевірити GitHub' }).click();
+  // Connectivity returning triggers the automatic check: the safe addition
+  // is applied, the overlapping edit stays an explicit conflict, and the
+  // check itself writes nothing to GitHub.
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('offline'));
+    window.dispatchEvent(new Event('online'));
+  });
   const remoteChanges = page.getByTestId('remote-changes');
-  await expect(remoteChanges).toContainText('Змінено на GitHub');
   await expect(remoteChanges).toContainText('README.md');
   await expect(remoteChanges).toContainText('Конфлікт із локальними змінами');
-  await expect(remoteChanges).toContainText('Додано на GitHub');
-  await expect(remoteChanges).toContainText('remote-only.md');
+  await expect(page.getByTestId('working-tree-panel')).toContainText('Конфліктів: 1');
   expect(gitWrites).toHaveLength(writesBeforeRemoteCheck);
   remoteHead = 'remote-head';
   remoteTree = 'remote-tree';
@@ -303,13 +304,7 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
   await page.getByRole('tab', { name: 'Git' }).click();
   await expect(page.getByTestId('working-tree-panel')).toContainText('Переміщено та змінено');
   await expect(page.getByTestId('working-tree-panel')).toContainText('README-renamed.md');
-  await page.getByRole('button', { name: 'Попередній перегляд коміту' }).click();
-  const renamePreview = page.getByRole('dialog', { name: 'Попередній перегляд коміту' });
-  await expect(renamePreview).toContainText('Перемістити');
-  await expect(renamePreview).toContainText('README.md');
-  await expect(renamePreview).toContainText('README-renamed.md');
-  await expect(renamePreview).toContainText('Новий вміст буде записано за новим шляхом');
-  await renamePreview.getByRole('button', { name: 'Закрити', exact: true }).click();
+  await expect(page.getByTestId('working-tree-panel')).toContainText('README.md →');
 
   const renamedState = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -364,11 +359,6 @@ test('loads a GitHub repository tree and lazily materializes opened files withou
   await page.getByRole('tab', { name: 'Git' }).click();
   await expect(page.getByTestId('working-tree-panel')).toContainText('Видалено');
   await expect(page.getByTestId('working-tree-panel')).toContainText('README.md');
-  await page.getByRole('button', { name: 'Попередній перегляд коміту' }).click();
-  const deletePreview = page.getByRole('dialog', { name: 'Попередній перегляд коміту' });
-  await expect(deletePreview).toContainText('Видалити');
-  await expect(deletePreview).toContainText('README.md');
-  await deletePreview.getByRole('button', { name: 'Закрити', exact: true }).click();
 
   await page.getByRole('button', { name: 'Зберегти всі зміни на GitHub', exact: true }).click();
   await page.getByLabel('Повідомлення коміту').fill('Remove deleted README');
