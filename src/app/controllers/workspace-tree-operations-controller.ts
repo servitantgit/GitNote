@@ -78,7 +78,7 @@ export interface WorkspaceTreeOperationsDependencies {
   captureDeletionSnapshot?(repositoryId: string, path: string): Promise<unknown>;
   restoreDeletionSnapshot?(snapshot: unknown): Promise<void>;
   restoreDeletionSnapshots?(snapshots: unknown[]): Promise<void>;
-  showUndoNotice?(message: string, undo: () => Promise<void>, workspaceId?: string): void;
+  showUndoNotice?(message: string, undo: () => Promise<void>, workspaceId?: string, paths?: string[]): void;
   prepareRemoteMarkdownLinkRewrite(repositoryId: string, pathChanges: ReadonlyMap<string, string>): Promise<PreparedRemoteMarkdownLinkRewrite | null>;
   setLinkRewriteProgress(progress: RemoteMarkdownLinkRewriteProgress | null): void;
   setStorageNotice(value: string | null): void;
@@ -463,6 +463,7 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
           await finishRelocation(inverse, undoPrepared, undoRelocation?.updatedNotePaths ?? []);
         }),
         context.activeRepositoryId,
+        [node.path, nextPath],
       );
       return true;
     }
@@ -509,7 +510,7 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
           if (!undoPrepared) throw new Error('Скасування переміщення не підтверджено.');
           const relocation = await dependencies.move(context.activeRepositoryId, target, node.parentPath);
           await finishRelocation(inverse, undoPrepared, relocation?.updatedNotePaths ?? []);
-        }), context.activeRepositoryId);
+        }), context.activeRepositoryId, [node.path, target]);
       }
     } catch (error) {
       dependencies.setStorageError(error instanceof Error ? error.message : 'Не вдалося перемістити елемент.');
@@ -588,6 +589,7 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
           await finishRelocation(inverse, undoPrepared, undoUpdated);
           }),
           context.activeRepositoryId,
+          roots.flatMap(node => [node.path, targetParentPath ? `${targetParentPath}/${node.name}` : node.name]),
         );
       }
     } catch (error) {
@@ -668,6 +670,7 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
           dependencies.persistWorkspace();
           },
           context.activeRepositoryId,
+          roots.map(root => root.path),
         );
       }
     } catch (error) {
@@ -743,7 +746,7 @@ export function createWorkspaceTreeOperationsController(dependencies: WorkspaceT
           }));
           await dependencies.refreshFileNodes();
           dependencies.persistWorkspace();
-        }, context.activeRepositoryId);
+        }, context.activeRepositoryId, [node.path]);
       }
     } catch (error) {
       dependencies.setStorageError(error instanceof Error ? error.message : 'Не вдалося видалити елемент.');

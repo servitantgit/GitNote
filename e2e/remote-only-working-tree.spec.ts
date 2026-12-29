@@ -163,11 +163,16 @@ test('moves, renames and deletes remote-only files in one atomic commit while re
   await expect(workingTree).toContainText('Змінено');
   await expect(workingTree).toContainText('data.bin');
   await expect(workingTree).toContainText('README.md');
+  // Undo notices for the rename/delete hang in the header until the commit.
+  await expect(page.locator('.undo-notice')).not.toHaveCount(0);
   await page.getByRole('button', { name: 'Зберегти всі зміни на GitHub', exact: true }).click();
   await page.getByLabel('Повідомлення коміту').fill('Move remote-only binary and update links');
   await page.getByRole('button', { name: 'Створити коміт', exact: true }).click();
   await expect(workingTree).toContainText('Коміт створено: committ');
   await expect(workingTree).toContainText('Усе збережено на GitHub');
+  // A successful commit retires the undo notices immediately: GitHub
+  // history/revert is the undo from here, not a 60-second header popup.
+  await expect(page.locator('.undo-notice')).toHaveCount(0);
 
   const treeWrite = gitWrites.find(write => write.method === 'POST' && write.path.endsWith('/git/trees'));
   expect(treeWrite).toBeDefined();
@@ -464,6 +469,8 @@ test('discards an unpublished remote-only deletion and restores the file', async
   await confirmation.getByRole('button', { name: 'Відновити файл' }).click();
 
   await expect(workingTree).toContainText('Усе збережено на GitHub');
+  // Discarding the deletion also retires its undo notice.
+  await expect(page.locator('.undo-notice')).toHaveCount(0);
   await page.getByRole('tab', { name: 'Файли' }).click();
   await page.getByRole('button', { name: 'assets', exact: true }).click();
   await expect(page.getByRole('button', { name: 'delete.bin', exact: true })).toBeVisible();
