@@ -79,6 +79,8 @@ export interface GitHubCommitWorkflowDependencies {
   setStorageError(value: string | null): void;
   setWorkingTreeNotice(value: string | null): void;
   setWorkingTreeError(value: string | null): void;
+  /** Retire undo notices a successful commit made obsolete (see undo-queue). */
+  clearUndoEntries(repositoryId: string, paths?: string[]): void;
 }
 
 /** Owns explicit GitHub commits for one document and for the complete Working Tree. */
@@ -289,6 +291,8 @@ export function createGitHubCommitWorkflowController(dependencies: GitHubCommitW
         dependencies.persistWorkspace();
         dependencies.refreshCommitHistory();
         dependencies.clearRemoteInspection();
+        dependencies.clearUndoEntries(repository.id, ownChanges.flatMap(change =>
+          change.previousPath ? [change.path, change.previousPath] : [change.path]));
         dependencies.setWorkingTreeNotice(`Збережено на GitHub: ${result.commit.sha.slice(0, 7)}`);
         dependencies.setWorkingTreeError(null);
       });
@@ -387,6 +391,7 @@ export function createGitHubCommitWorkflowController(dependencies: GitHubCommitW
           if (!committed || committed.kind !== 'binary') return [id, document];
           return [id, { ...document, baseSha: committed.baseSha, baseMode: committed.mode, syncState: context.binaryUiState[id]?.dirty ? 'dirty' : 'clean' }];
         })));
+        dependencies.clearUndoEntries(activeRepositoryId);
         dependencies.registerRepository({ ...activeRepository, lastKnownHead: result.commit.sha });
         dependencies.persistWorkspace();
         dependencies.refreshCommitHistory();

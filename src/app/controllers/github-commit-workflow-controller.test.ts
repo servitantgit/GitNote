@@ -85,6 +85,7 @@ function createHarness(overrides: Partial<GitHubCommitWorkflowDependencies> = {}
     setStorageError: vi.fn(),
     setWorkingTreeNotice: vi.fn(),
     setWorkingTreeError: vi.fn(),
+    clearUndoEntries: vi.fn(),
     ...overrides,
   };
   return { controller: createGitHubCommitWorkflowController(dependencies), dependencies, context, committed };
@@ -372,4 +373,33 @@ describe('GitHub commit workflow controller', () => {
     expect(harness.dependencies.executeTreeCommit).toHaveBeenCalledOnce();
   });
 
+  it('retires undo notices of the repository after a successful Working Tree commit', async () => {
+    const harness = createHarness();
+    await harness.controller.createWorkingTreeCommit();
+    expect(harness.dependencies.clearUndoEntries).toHaveBeenCalledWith(repository.id);
+  });
+
+  it('keeps undo notices when the Working Tree commit fails', async () => {
+    const harness = createHarness({
+      executeTreeCommit: vi.fn().mockRejectedValue(new Error('boom')),
+    });
+    await harness.controller.createWorkingTreeCommit().catch(() => undefined);
+    expect(harness.dependencies.clearUndoEntries).not.toHaveBeenCalled();
+  });
+
+  it('retires only the saved document paths after a single-file commit', async () => {
+    const harness = createHarness();
+    await harness.controller.saveActiveDocumentToGitHub(note.id, 'note');
+    expect(harness.dependencies.clearUndoEntries).toHaveBeenCalledWith(repository.id, [note.path]);
+  });
+
+  it('keeps undo notices when a single-file save commits nothing or fails', async () => {
+    const nothing = createHarness({ commitDocument: vi.fn().mockResolvedValue(null) });
+    await nothing.controller.saveActiveDocumentToGitHub(note.id, 'note');
+    expect(nothing.dependencies.clearUndoEntries).not.toHaveBeenCalled();
+
+    const failed = createHarness({ commitDocument: vi.fn().mockRejectedValue(new Error('boom')) });
+    await failed.controller.saveActiveDocumentToGitHub(note.id, 'note');
+    expect(failed.dependencies.clearUndoEntries).not.toHaveBeenCalled();
+  });
 });

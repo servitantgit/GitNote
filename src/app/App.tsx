@@ -84,7 +84,7 @@ import {
   localAttachmentDownloadConfirmation,
 } from '../core/domain/local-attachment-references';
 import { extensionOfPath, saveCustomTemplate, type DocumentTemplate } from '../modules/templates/document-templates';
-import { pruneUndoEntries, pushUndoEntry, UNDO_WINDOW_MS, type UndoQueueEntry } from './undo-queue';
+import { clearUndoEntries, pruneUndoEntries, pushUndoEntry, UNDO_WINDOW_MS, type UndoQueueEntry } from './undo-queue';
 import './app.css';
 
 const LOCAL_REPOSITORY_ID = 'local-workspace';
@@ -228,11 +228,14 @@ export function App() {
   const [storageNotice, setStorageNotice] = useState<string | null>(null);
   const [undoEntries, setUndoEntries] = useState<UndoQueueEntry[]>([]);
   const [undoBusyIds, setUndoBusyIds] = useState<ReadonlySet<string>>(new Set());
-  const showUndoNotice = useCallback((message: string, undo: () => Promise<void>, workspaceId = '') => {
+  const showUndoNotice = useCallback((message: string, undo: () => Promise<void>, workspaceId = '', paths?: string[]) => {
     const now = Date.now();
     setUndoEntries(current => pushUndoEntry(current, {
-      id: crypto.randomUUID(), message, workspaceId, expiresAt: now + UNDO_WINDOW_MS, undo,
+      id: crypto.randomUUID(), message, workspaceId, paths, expiresAt: now + UNDO_WINDOW_MS, undo,
     }, now));
+  }, []);
+  const clearCommittedUndoEntries = useCallback((repositoryId: string, paths?: string[]) => {
+    setUndoEntries(current => clearUndoEntries(current, repositoryId, paths));
   }, []);
   useEffect(() => {
     if (undoEntries.length === 0) return;
@@ -1538,11 +1541,13 @@ export function App() {
     setStorageError,
     setWorkingTreeNotice,
     setWorkingTreeError,
+    clearUndoEntries: clearCommittedUndoEntries,
   }), [
     workspace, activeRepositoryId, activeRepository, binaryDocumentRecords, binaryUiState, saveState,
     workingTreeCommitting, flushPendingNoteSaves, refreshWorkingTree, requestWorkspacePrompt,
     requestWorkspaceConfirmation, workingTree.runCommit, workspaceSession.commands.registerRepository, persistWorkspace,
     setNotes, setBinaryDocumentRecords, setBinaryUiState, setStorageError, setWorkingTreeNotice, setWorkingTreeError,
+    clearCommittedUndoEntries,
   ]);
 
   const documentOpenWorkflowDependencies = useMemo(() => ({

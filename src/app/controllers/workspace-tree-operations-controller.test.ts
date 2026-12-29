@@ -333,7 +333,7 @@ describe('workspace tree operations controller', () => {
       message: '«Folder»',
       details: expect.stringContaining('Вкладення нотаток (1):\n• photo.png'),
     }));
-    expect(harness.dependencies.showUndoNotice).toHaveBeenCalledWith('Видалено «Folder»', expect.any(Function), 'repo-1');
+    expect(harness.dependencies.showUndoNotice).toHaveBeenCalledWith('Видалено «Folder»', expect.any(Function), 'repo-1', ['Folder']);
     await undo!();
     expect(harness.dependencies.restoreDeletionSnapshot).toHaveBeenCalledWith(snapshot);
     const setNotesUpdater = vi.mocked(harness.dependencies.setNotes).mock.calls.at(-1)![0];
@@ -393,7 +393,7 @@ describe('workspace tree operations controller', () => {
     });
     await harness.controller.moveTreeNode(folder, 'Archive');
     expect(harness.dependencies.showUndoNotice).toHaveBeenCalledWith(
-      'Переміщено «Folder» → «Archive/Folder»', expect.any(Function), 'repo-1',
+      'Переміщено «Folder» → «Archive/Folder»', expect.any(Function), 'repo-1', ['Folder', 'Archive/Folder'],
     );
     harness.context.fileNodes = harness.context.fileNodes.map(node => node.path === 'Folder'
       ? { ...node, path: 'Archive/Folder', parentPath: 'Archive' }
@@ -410,7 +410,7 @@ describe('workspace tree operations controller', () => {
     });
     await harness.controller.renameTreeNode(noteNode);
     expect(harness.dependencies.showUndoNotice).toHaveBeenCalledWith(
-      'Перейменовано «Folder/Note.md» → «Folder/Renamed.md»', expect.any(Function), 'repo-1',
+      'Перейменовано «Folder/Note.md» → «Folder/Renamed.md»', expect.any(Function), 'repo-1', ['Folder/Note.md', 'Folder/Renamed.md'],
     );
     harness.context.fileNodes = [
       folder,
